@@ -50,16 +50,28 @@ export function transaction<T>(db: Db, fn: () => T): T {
   }
 }
 
-/** Applies migrations/NNN_*.sql in order; user_version records how many have run. */
+/**
+ * Applies migrations/NNN_*.sql in order, each one once. They are remembered by name, because two branches
+ * can add files at the same time, and 006 may only arrive after 007 has run.
+ */
 function migrate(db: Db) {
   const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()
-  const version = () => (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-  if (version() >= files.length) return
-  transaction(db, () => {
-    // Re-read inside the lock: the server and the CLI may start at the same time.
-    for (let i = version(); i < files.length; i++) {
-      db.exec(readFileSync(new URL(files[i], MIGRATIONS), 'utf8'))
-      db.exec(`PRAGMA user_version = ${i + 1}`)
+  const missing = () => {
+    if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'migrations'").get()) {
+      const done = new Set(db.prepare('SELECT name FROM migrations').all().map((m) => m.name))
+      return files.filter((f) => !done.has(f))
     }
+    // Before that table, user_version counted how many had run.
+    return files.slice((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
+  }
+  if (missing().length === 0) return
+  transaction(db, () => {
+    // Asked again inside the lock: the server and the CLI may start at the same time.
+    const todo = missing()
+    for (const file of todo) db.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8'))
+    db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY) WITHOUT ROWID')
+    const remember = db.prepare('INSERT OR IGNORE INTO migrations VALUES (?)')
+    for (const file of files) remember.run(file)
+    db.exec(`PRAGMA user_version = ${files.length}`)
   })
 }
