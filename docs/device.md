@@ -12,8 +12,8 @@ pnpm ingest:device --clean                        # delete the exported files
 ```
 
 Everything it prints is a count, a date range or a size, never a name or a text. `--no-llm` imports without sending
-anything to a model. A later `pnpm ingest` or `pnpm embed` without it does send cleaned messages, so look at the dry run first:
-it says how many and how many tokens.
+anything to a model. A source that is new stays off for AI until you [switch it on](guide.md#keep-people-and-sources-away-from-ai) under **Sources**,
+where you see how many messages and tokens that is. After that, `pnpm ingest` and `pnpm embed` send its cleaned messages.
 
 ## Permission
 

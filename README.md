@@ -135,6 +135,7 @@ under **My world**, and they use it to judge what is worth your time.
 - Your messages live in one SQLite file on your computer. The app only listens on localhost.
 - Cleaned messages do go to a model when you run the AI steps. On OpenRouter, only to hosts that don't keep them or
   train on them. Use a local model and they never leave your computer.
+- You decide what AI may read, per source and per person. A new source is off until you switch it on. [How it works](docs/guide.md#keep-people-and-sources-away-from-ai)
 - Notes tagged `#private` are never sent to a model.
 - Nothing that costs money starts by itself.
 

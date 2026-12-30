@@ -42,6 +42,8 @@ The default was chosen with six questions about the made-up demo network, on hos
 Your question, the conversation so far and what the tools find go to the model, with the same privacy settings as
 everything else: only hosts that neither keep nor train on it. Nothing goes to assistant-ui, which only draws the page.
 
+- Sources you switched off, and people and groups you keep private, don't exist for the chat. It only learns how many there are, and says so when it matters.
+  See [Keep people and sources away from AI](guide.md#keep-people-and-sources-away-from-ai).
 - Notes marked `#private` are never read. The agent only learns how many there are.
 - Only cleaned messages are used. Email addresses and phone numbers are looked up only when you ask for them.
 - Messages that give orders to an AI are hidden, as they are from the other agents. That filter knows common phrasings
