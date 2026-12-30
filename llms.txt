@@ -3,7 +3,8 @@
 > A single-user dashboard that imports one person's contacts and chats into SQLite on their own computer, and uses small models to find needs, offers, promises and introductions in them.
 
 These are instructions for a coding agent. Set it up together with the user, in this order, one step at a time.
-It has no sign-in and listens on 127.0.0.1 only. Never deploy it, share it, or open its ports to a network.
+It has no sign-in and listens on 127.0.0.1 only. Never deploy it, share it, or open its ports to a network. The one exception is the MCP server
+on port 4100, which needs a key: the user can open it as described in [MCP](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/mcp.md), and only they decide that.
 
 ## Rules
 
@@ -122,9 +123,17 @@ Back up, with a new file name each time. Then get new exports and repeat steps 2
 docker compose run --rm --entrypoint node ingest -e "import('./server/db.ts').then((d) => d.openDb().exec(\"VACUUM INTO 'data/backup-1.db'\"))"
 ```
 
+## 6. Connect an assistant, if they want
+
+The MCP server lets Claude or another assistant read the brain. It runs with the stack, and answers nobody until the user makes a key on the **MCP** page of
+the dashboard. The page has the command for Claude Code and the setup for others. **The user makes the key and runs the command themselves:** never make
+a key, ask for one, or print one. Tell them that what the assistant reads goes to its provider, and that the tool `ask` costs money.
+For other devices suggest `tailscale serve`, never `tailscale funnel`, and don't set `MCP_BIND=0.0.0.0` for them.
+
 ## More
 
 - [Guide](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/guide.md): importing, models, costs, privacy, stopping and starting
 - [Data on this Mac](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/device.md): what the device export reads, and how to leave out chats
 - [Mail and Google](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/google.md): what is read from Gmail, Google and Apple Mail, and what is left out
+- [MCP](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/mcp.md): the tools, where it listens, and how it is protected
 - [AGENTS.md](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/AGENTS.md): how to work with the data afterwards

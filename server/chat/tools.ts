@@ -16,8 +16,8 @@ export type ToolContext = {
   db: Db
   today: Date
   signal: AbortSignal
-  /** The answer being written, which suggested changes belong to */
-  answerId: number
+  /** The answer being written, which suggested changes belong to. Null if there is no conversation: then nothing can be suggested. */
+  answerId: number | null
   seen: Seen
   onStart: (step: { id: string; args: object; summary: string }) => void
   onDone: (part: Extract<Part, { type: 'tool' | 'change' }>) => void
@@ -87,6 +87,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
   }
 
   const suggest = (change: Change) => {
+    if (ctx.answerId === null) throw new Error('Nothing can be suggested here')
     if (++changes > MAX_CHANGES) throw new Error('That is enough suggestions for one answer')
     prepared.push(propose(ctx.db, ctx.answerId, change, db))
     return { status: 'Not done yet. The user now sees a card with exactly this change and has to confirm it there. Say so, and never say that it is done.' }
@@ -96,7 +97,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
     define({
       name: 'search_people',
       description:
-        'Find and count people. All filters have to fit. "total" counts everyone who fits, also when the list is cut off, so it answers "how many". "about" looks in names, roles, companies, topics, tags and facts, and is the widest; "topic" is one of the topics listed above. For "not talked to since", use talked_to: true with last_contact_before.',
+        'Find and count people. All filters have to fit. "total" counts everyone who fits, also when the list is cut off, so it answers "how many". "about" looks in names, roles, companies, topics, tags and facts, and is the widest; "topic" is one of the topics that statistics lists. For "not talked to since", use talked_to: true with last_contact_before.',
       shape: {
         about: about.describe('Words that all have to fit, like "climate" or "hospital buyer"'),
         name: z.string().optional(),
@@ -256,7 +257,7 @@ Dates are ISO 8601 text in UTC. role and company are often NULL. To cite people,
       run: ({ person_ids }) => contactDetails(db, person_ids),
       found: (r) => r.people.map((p) => (p as { name?: string }).name).join(', '),
     }),
-    define({
+    ...(ctx.answerId === null ? [] : [define({
       name: 'suggest_note',
       description: 'Suggest adding a task, goal or note to "My world". Only when the user asks for it.',
       shape: { kind: z.enum(['task', 'goal', 'note']), title: z.string().min(1).max(200), body: z.string().max(2_000).optional(), tags: z.array(z.string().max(50)).max(10).optional() },
@@ -283,6 +284,6 @@ Dates are ISO 8601 text in UTC. role and company are often NULL. To cite people,
       label: () => 'Prepared a change to an insight',
       run: (args) => suggest({ kind: 'set_insight_status', args }),
       found: () => 'waiting for you',
-    }),
+    })]),
   ]
 }

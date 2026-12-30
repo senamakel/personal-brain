@@ -3,7 +3,8 @@ import { Check, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useBrain } from '@/store'
 
-export function CopyCommand({ command }: { command: string }) {
+/** `label` names it for a screen reader where the text itself is long, or secret. Line breaks stay. */
+export function CopyCommand({ command, label = command }: { command: string; label?: string }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
@@ -16,8 +17,8 @@ export function CopyCommand({ command }: { command: string }) {
   }
   return (
     <span className="flex w-fit max-w-full items-center gap-1 bg-white/5 py-1 pr-1 pl-3">
-      <code className="min-w-0 font-mono text-xs break-words">{command}</code>
-      <Button variant="ghost" size="icon-xs" aria-label={copied ? 'Copied' : `Copy ${command}`} onClick={() => void copy()}>
+      <code className="min-w-0 font-mono text-xs break-words whitespace-pre-wrap">{command}</code>
+      <Button variant="ghost" size="icon-xs" aria-label={copied ? 'Copied' : `Copy ${label}`} onClick={() => void copy()}>
         {copied ? <Check className="text-confirm" /> : <Copy className="text-edit" />}
       </Button>
     </span>

@@ -1,4 +1,4 @@
-import { openIn } from './open-in.ts'
+import { openInOf } from './open-in.ts'
 import { hideSecrets } from './ingest/secrets.ts'
 import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.ts'
 import { GraphQLError, GraphQLScalarType } from 'graphql'
@@ -11,6 +11,7 @@ import { chatResolvers, chatTypes } from './chat/schema.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
 import { eventResolvers, eventTypes, MET } from './events.ts'
+import { mcpResolvers, mcpTypes } from './mcp/schema.ts'
 import { noteResolvers, noteTypes } from './notes.ts'
 import { rebuild } from './documents/build.ts'
 import { documentResolvers, documentTypes } from './documents/schema.ts'
@@ -270,7 +271,8 @@ const withProps = {
 const toFtsQuery = (q: string) =>
   q.split(/\s+/).filter(Boolean).map((w) => `"${w.replaceAll('"', '""')}"`).join(' ')
 
-export function buildSchema(db: Db) {
+/** `dashboard` adds what only the user may do there: the keys of the MCP server. Never for a schema that a model can reach. */
+export function buildSchema(db: Db, { dashboard = false } = {}) {
   const all = (sql: string, ...args: any[]) => db.prepare(sql).all(...args) as Row[]
   const get = (sql: string, ...args: any[]) => db.prepare(sql).get(...args) as Row | undefined
   const run = (sql: string, ...args: any[]) => db.prepare(sql).run(...args)
@@ -279,8 +281,8 @@ export function buildSchema(db: Db) {
   const { rename, ...groups } = groupResolvers(db, MESSAGES)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), groups, {
+    typeDefs: [typeDefs, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes, ...(dashboard ? [mcpTypes] : [])],
+    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), groups, ...(dashboard ? [mcpResolvers(db)] : []), {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -329,11 +331,7 @@ export function buildSchema(db: Db) {
       Person: {
         ...withProps,
         isMe: (p: Row) => p.source === 'manual' && p.external_id === 'me',
-        openIn: (p: Row) => {
-          const { source, external_id, email } = p as { source: string; external_id: string | null; email: string | null }
-          return openIn({ source, external_id, email }) 
-            ?? openIn({ source, external_id, email, phone: get("SELECT value FROM facts WHERE person_id = ? AND kind = 'phone' AND message_id IS NULL ORDER BY id LIMIT 1", p.id)?.value as string | undefined })
-        },
+        openIn: (p: Row) => openInOf(db, p as Parameters<typeof openInOf>[1]),
         messages: (p: Row, { limit }: Row) =>
           all(`${MESSAGES} WHERE m.person_id = ? AND m.group_id IS NULL ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
         insights: (p: Row) =>

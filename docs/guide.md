@@ -9,6 +9,7 @@ Needs Node 24+ and pnpm.
 ```sh
 pnpm install
 pnpm dev    # UI on http://localhost:5173, GraphQL on http://localhost:4000/graphql
+pnpm mcp    # lets Claude and others read it, see mcp.md
 pnpm demo   # the same with a made-up network, on http://localhost:5174 (separate database)
 ```
 
@@ -50,7 +51,7 @@ while Docker is running. To switch:
 # to Docker: stop "pnpm dev" with Ctrl-C, then
 pnpm stack
 # and back
-docker compose stop api web
+docker compose stop api web mcp
 pnpm dev
 ```
 
@@ -239,7 +240,7 @@ evidence. Finished notes are left out, and so is any note tagged `#private` (or 
 
 ## Privacy
 
-The API has no authentication, so it only listens on localhost. So does Langfuse, with its telemetry and sign-up off. Keep exports in `data/`
+The API has no authentication, so it only listens on localhost. Only the MCP server can be opened to a network, and it needs a key, see [mcp.md](mcp.md). Langfuse also only listens on localhost, with its telemetry and sign-up off. Keep exports in `data/`
 and never commit them.
 
 ## Not built yet

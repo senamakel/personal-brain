@@ -8,7 +8,7 @@ import { startTrace } from '../tracing.ts'
 import { answer, type LIMITS } from './agent.ts'
 import { closeUnfinished, findChat, readMessages, saveAnswer, showParts, startAnswer } from './store.ts'
 
-const MAX_QUESTION = 4_000
+export const MAX_QUESTION = 4_000
 /** Conversations that can be answered at the same time. */
 const MAX_RUNNING = 3
 

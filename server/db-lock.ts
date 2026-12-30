@@ -53,9 +53,9 @@ export function lockDb(path: string, side = thisSide(), silence = SILENCE_MS) {
 const refusal = (path: string, side: Side) =>
   side === 'host'
     ? `${path} is open in Docker. Using it from both sides can corrupt it, so this stops here.\n` +
-      'Run it in Docker ("docker compose run --rm worker" or "ingest"), or stop Docker\'s side first with "docker compose stop api web".'
+      'Run it in Docker ("docker compose run --rm worker" or "ingest"), or stop Docker\'s side first with "docker compose stop api web mcp".'
     : `${path} is open on the host, outside Docker. Using it from both sides can corrupt it, so this stops here.\n` +
-      'Stop "pnpm dev", "pnpm worker" and "pnpm ingest" first, then start this again.'
+      'Stop "pnpm dev", "pnpm mcp", "pnpm worker" and "pnpm ingest" first, then start this again.'
 
 /** The other side's files and what they say right now. */
 function foreign(dir: string, side: Side) {

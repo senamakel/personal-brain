@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createYoga } from 'graphql-yoga'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -28,6 +30,9 @@ import { personMarkdown } from '../documents/person.ts'
 import { search } from '../documents/search.ts'
 import { createExtractor } from '../ingest/llm.ts'
 import { estimateLlm, importBatch, runLlm, runRules } from '../ingest/pipeline.ts'
+import { withSources } from '../mcp/ask.ts'
+import { createKey } from '../mcp/keys.ts'
+import { mcpServer } from '../mcp/tools.ts'
 import { isPrivate, setProps, type Props } from '../props.ts'
 import { buildSchema } from '../schema.ts'
 import { flushTraces, startTrace, startTracing } from '../tracing.ts'
@@ -201,8 +206,26 @@ async function askApi(query: string) {
   return hideNames(db)(JSON.stringify(body))
 }
 
+/** What an assistant gets from the MCP server's tools, asked as in ARGS and for every person and note. */
+async function askMcp(calls: [name: string, args: object][]) {
+  const { id } = createKey(db, 'Test', true)
+  const [near, far] = InMemoryTransport.createLinkedPair()
+  const server = mcpServer({ db, key: { id, name: 'Test', mayAsk: true }, closed: new AbortController().signal, running: { calls: 0, asks: 0 }, model: () => createModel(ENV, 'CHAT') })
+  await server.connect(far)
+  const client = new Client({ name: 'test', version: '1' })
+  await client.connect(near)
+  const out: unknown[] = [client.getInstructions(), await client.listTools()]
+  for (const [name, args] of calls) out.push(await client.callTool({ name, arguments: args as Record<string, unknown> }))
+  await client.close()
+  return JSON.stringify(out)
+}
+const MCP_READS: [string, object][] = [
+  ...['search_people', 'search_messages', 'search_by_meaning', 'search_facts', 'list_insights', 'read_world_notes', 'search_notes', 'statistics'].map((name) => [name, ARGS[name]] as [string, object]),
+  ...[ADA, BEN, ZOE, WALTER].map((person_id) => ['read_person', { person_id }] as [string, object]), ...[50, 51, 52, 53, 54, 55, 56].map((note_id) => ['read_note', { note_id }] as [string, object]),
+]
+
 /** The ways that tell when you met or called somebody. */
-const MET = ['matchmaker', 'follow-up', 'second look', 'chat', 'the API for coding agents', 'pnpm person']
+const MET = ['matchmaker', 'follow-up', 'second look', 'chat', 'the API for coding agents', 'pnpm person', 'the tools of the MCP server', 'a question through the MCP server']
 
 /** The ways that read notes from other apps. */
 const READS_NOTES = ['embedding documents', ...MET]
@@ -228,6 +251,10 @@ const PATHS: Record<string, () => Promise<string | void>> = {
     await ask('And who else?', chatId)
   },
   'the API for coding agents': () => askApi(EVERYTHING),
+  'the tools of the MCP server': () => askMcp(MCP_READS),
+  'a question through the MCP server': async () => {
+    expect(await askMcp([['ask', { question: 'Is Zoe Zebrafish a designer?' }]])).toContain('Nothing more.')
+  },
   'pnpm person': async () => [ADA, ZOE, WALTER].map((id) => personMarkdown(db, id)).join('\n'),
 }
 
@@ -244,10 +271,10 @@ for (const [path, run] of Object.entries(PATHS)) {
     if (!['embedding a question', 'matchmaker', 'follow-up', 'second look'].includes(path)) expect(out).toMatch(/walrus/i)
     // The others never read when you met somebody.
     if (MET.includes(path)) expect(out).toMatch(/1999-07-06[^]*2999-01-02|2999-01-02[^]*1999-07-06/)
-    if (['chat', 'the API for coding agents'].includes(path)) expect(out).toMatch(/1987-06-05[^]*3\.14159|3\.14159[^]*1987-06-05/)
+    if (['chat', 'the API for coding agents', 'a question through the MCP server'].includes(path)) expect(out).toMatch(/1987-06-05[^]*3\.14159|3\.14159[^]*1987-06-05/)
     if (MET.includes(path)) expect(out).toMatch(/okapi lunch[^]*quokka call|quokka call[^]*okapi lunch/i)
     if (READS_NOTES.includes(path)) for (const words of [/capybara plan/i, /capybara design with Ada/i, NOTE]) expect(out).toMatch(words)
-    if (['embedding documents', 'chat', 'the API for coding agents'].includes(path)) expect(out).toMatch(/a capybara/i)
+    if (['embedding documents', 'chat', 'the API for coding agents', 'the tools of the MCP server', 'a question through the MCP server'].includes(path)) expect(out).toMatch(/a capybara/i)
     expect(out).not.toMatch(NEVER)
   })
 
@@ -282,6 +309,16 @@ for (const [path, run] of Object.entries(PATHS)) {
     }
   })
 }
+
+test('the sources below an answer for an assistant name nobody who is private', () => {
+  // As if the model had cited them, or somebody was made private while it was writing.
+  const text = 'See [her](person:4), [him](person:5), [this](message:4), [that](message:6), [the club](message:10), [the family](message:11) and [Ada](person:2).'
+  expect(withSources(db, text)).toMatch(/Zoe Zebrafish, on [^]*Walter Walrus, on [^]*Design club of Zoe Zebrafish[^]*Narwhal family/)
+  hide()
+  const out = withSources(db, text)
+  expect(out).not.toMatch(MARKERS)
+  expect(out).toMatch(/^See her, him, this, that, the club \[1\], the family and Ada \[2\]\.\n\nSources:\n\[1\] .*Design club of \[private\].*\n\[2\] Ada Berg/)
+})
 
 test('marking takes effect at once: documents, vectors, jobs and what a model wrote are gone, what the rules found stays', async () => {
   buildDocuments(db)
@@ -927,7 +964,7 @@ test('the migration for Notion runs on a database that has all the others, and l
   expect(before.schema.length).toBeGreaterThan(20)
   openDb(path).close()
   const after = read()
-  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql'])
+  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', '019_mcp.sql'])
   expect(after.schema).toEqual(before.schema)
   expect(after.rows).toEqual(before.rows)
   // And once more changes nothing.

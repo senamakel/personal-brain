@@ -32,7 +32,8 @@ export type Question = {
   history: ChatMessage[]
   /** The source chosen in the dashboard, or null */
   source: string | null
-  answerId: number
+  /** Null for a question from outside the dashboard, which has no conversation: nothing is stored, and nothing can be suggested. */
+  answerId: number | null
   signal: AbortSignal
   emit: (event: ChatEvent) => void
   trace?: Trace
@@ -41,6 +42,7 @@ export type Question = {
 }
 export type Answer = { parts: Part[]; status: Status; note: string | null; tokens: number; cost: number }
 
+const SUGGEST = "You can't change anything yourself. The suggest_ tools show the user a card to confirm."
 const RULES = `You answer questions about the user's personal brain: a private database of the people they know, their messages, facts taken from those messages, insights that other agents found, their own notes and those from other apps, titles of meetings, and how all of that was processed.
 
 How to answer:
@@ -50,7 +52,7 @@ How to answer:
 - Say what you counted when it could be understood in two ways: everybody in the brain, or only those the user has written to.
 - "Who did I promise something?": always do both, list_insights with found_by "follow-up" and search_messages with promises: true, as the agents only found some of them. A later message ("next_message", or read_person) may show that a promise was kept: leave those out, or say they are settled. "I'll keep an ear open" is not a promise.
 - "Haven't talked to" means people the user has written to before, with no message since that day.
-- You can't change anything yourself. The suggest_ tools show the user a card to confirm.
+- ${SUGGEST}
 
 Citations:
 - Whenever you name a person from the brain, link them with their person_id: [Ada Berg](person:12). Use their name as the text.
@@ -258,7 +260,7 @@ export async function answer(q: Question): Promise<Answer> {
     return { parts: parts.filter((p) => p.type !== 'text' || p.text), status, note, ...spent }
   }
   try {
-    const agent = createAgent({ model: q.model, tools, systemPrompt: hideNames(db)(`${RULES}\n\n${setting(db, today, q.source)}`), middleware: [meter] })
+    const agent = createAgent({ model: q.model, tools, systemPrompt: hideNames(db)(`${q.answerId === null ? RULES.replace(SUGGEST, "You can't change anything, and this is one question without a conversation, so don't ask back.") : RULES}\n\n${setting(db, today, q.source)}`), middleware: [meter] })
     const messages = [...toMessages(db, q.history, seen), new HumanMessage(hideNames(db)(q.text))]
     const tokens = new Tokens((text) => {
       streamed = true
@@ -266,7 +268,7 @@ export async function answer(q: Question): Promise<Answer> {
     })
     await checkedBy(stillAllowed, () => agent.invoke({ messages }, { signal, recursionLimit: 100, callbacks: [tokens] }))
     if (!parts.some((p) => p.type === 'text' && p.text.trim())) return result('failed', 'The model gave no answer. Try again, or choose another CHAT_MODEL.')
-    if (limit) return result('done', `I stopped looking after ${limit}. Say "go on" and I will look further.`)
+    if (limit) return result('done', `I stopped looking after ${limit}. ${q.answerId === null ? 'Ask something narrower to find more.' : 'Say "go on" and I will look further.'}`)
     return result('done', null)
   } catch (err) {
     if (q.signal.aborted) return result('stopped', null)
@@ -277,7 +279,8 @@ export async function answer(q: Question): Promise<Answer> {
     }
     if (outOfTime.aborted) return result('failed', `Stopped after ${seconds(limits.ms)}, the limit for one question. Try a narrower one.`)
     if (err instanceof LimitReached || /LimitReached/.test(String(err))) return result('failed', `This question reached its limit of ${(err as Error).message}. Try a narrower one.`)
-    console.error('Chat:', err instanceof Error ? err.message : err)
+    // Its message could repeat the question, and those from outside are never written to a log.
+    console.error('Chat:', q.answerId === null ? explain(err) : err instanceof Error ? err.message : err)
     return result('failed', explain(err))
   }
 }

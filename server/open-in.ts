@@ -1,3 +1,5 @@
+import type { Db } from './db.ts'
+
 export type OpenIn = { app: string; label: string; url: string }
 type Someone = { source: string; external_id: string | null; email: string | null; phone?: string | null }
 
@@ -24,4 +26,11 @@ export function openIn({ source, external_id: id, email, phone }: Someone): Open
     if (known && PHONE.test(known)) return text(known)
   }
   return null
+}
+
+/** The same for a row of "people". The number from their address book is only looked for if nothing else fits. */
+export function openInOf(db: Db, { id, source, external_id, email }: Omit<Someone, 'phone'> & { id: number }) {
+  const known = { source, external_id, email }
+  return openIn(known)
+    ?? openIn({ ...known, phone: db.prepare("SELECT value FROM facts WHERE person_id = ? AND kind = 'phone' AND message_id IS NULL ORDER BY id LIMIT 1").get(id)?.value as string | undefined })
 }

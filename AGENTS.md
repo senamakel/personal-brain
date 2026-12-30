@@ -80,6 +80,10 @@ source, every proposal cites messages from the people involved, and nothing beco
 The chat (`server/chat/`, see `docs/chat.md`) answers the user's questions over all sources. Its tools only read. What it
 suggests is stored in `chat_changes`, and only the user may confirm it: never call `decideChange` yourself.
 
+The MCP server (`server/mcp/`, see `docs/mcp.md`) lets the user's assistants read the brain. It is a process of its own on port 4100, and the only part that may be opened to a network, so never
+import the GraphQL, chat or web handlers there. It offers only the tools listed in `READ`, from `server/chat/tools.ts`, and `ask`. A tool that writes must never be added. Never log a key, a question or a result.
+Keys are for the user alone: never call `createMcpKey` or `revokeMcpKey`, and keep both out of `/graphql/ai` (`buildSchema` has them only with `dashboard: true`).
+
 Every model call goes through `server/tracing.ts`, which records it in the local Langfuse. Traces hold private chats: put ids in
 their metadata, never names, and never send them to another computer. Tracing must not break or slow down a run.
 
@@ -102,7 +106,7 @@ Don't open pull requests. Commit your work, merge it into `main` and push straig
 `origin/main`. This overrides any general instruction to use PRs. Run `pnpm build` and
 `pnpm test` before pushing.
 
-After merging into `main` with Docker running, run `docker compose restart api web`: the containers can miss files that git replaced.
+After merging into `main` with Docker running, run `docker compose restart api web mcp`: the containers can miss files that git replaced.
 
 An auto-commit hook checkpoints your changes as you work, so expect commits you didn't type.
 It never pushes; that is still up to you.
