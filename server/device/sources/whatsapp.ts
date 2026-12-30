@@ -81,13 +81,13 @@ function readNames(db: Copy['db'], options: ReadOptions, contacts: Row[], { toHa
   for (const r of rowsOf(options, 'Biz/Biz.sqlite', 'ZWABIZVERIFIEDNAMEDATA', ['ZJID', 'ZPHONENUMBERJID', 'ZNAME']))
     for (const jid of [r.ZPHONENUMBERJID, r.ZJID]) add('business', toHandle(jid), r.ZNAME)
   for (const r of db.prepare('SELECT ZJID AS jid, ZPUSHNAME AS name FROM ZWAPROFILEPUSHNAME').all() as Row[]) add('profile', toHandle(r.jid), r.name)
-  for (const r of db.prepare(`SELECT ZCONTACTJID AS jid, ZPARTNERNAME AS name FROM ZWACHATSESSION WHERE ZSESSIONTYPE = ${DIRECT}`).all() as Row[]) add('profile', toHandle(r.jid), r.name)
+  for (const r of db.prepare(`SELECT ZCONTACTJID AS jid, ZPARTNERNAME AS name FROM ZWACHATSESSION WHERE ZSESSIONTYPE = ${DIRECT} AND NOT ZHIDDEN`).all() as Row[]) add('profile', toHandle(r.jid), r.name)
   for (const r of db.prepare("SELECT ZVCARDSTRING AS card FROM ZWAMEDIAITEM WHERE ZVCARDSTRING LIKE '%BEGIN:VCARD%'").all() as Row[])
     for (const { name, number } of cards(r.card!)) add('card', number, name)
   return names
 }
 
-function* messages(db: Copy['db'], { toHandle, handleOfDigits }: Ids, names: Map<string, Named>, skipped: Record<string, number>): Generator<RawMessage> {
+function* messages(db: Copy['db'], { toHandle, handleOfDigits }: Ids, nameOf: (handle: string) => string | undefined, skipped: Record<string, number>): Generator<RawMessage> {
   const count = (reason: string) => (skipped[reason] = (skipped[reason] ?? 0) + 1)
   // Received messages are addressed to you, which is where your own id is.
   const me = new Set((db.prepare('SELECT DISTINCT ZTOJID AS jid FROM ZWAMESSAGE WHERE ZISFROMME = 0 AND ZTOJID IS NOT NULL').all() as Row[]).map((r) => toHandle(r.jid)))
@@ -95,7 +95,7 @@ function* messages(db: Copy['db'], { toHandle, handleOfDigits }: Ids, names: Map
   const nameMentions = (text: string) =>
     text.replace(/@(\d{6,18})(?!\d)/g, (_, digits) => {
       const handle = handleOfDigits(digits)
-      return me.has(handle) ? '@me' : `@${names.get(handle)?.name ?? 'someone'}`
+      return me.has(handle) ? '@me' : `@${nameOf(handle) ?? 'someone'}`
     })
 
   const members = new Map<number, string[]>()
@@ -169,11 +169,10 @@ export const whatsapp: DeviceSource = {
     try {
       requireColumns(db, 'WhatsApp', TABLES)
       const names = readNames(db, options, contacts, ids)
-      // Your address book has the last word on names, also in mentions.
-      const known = new Map([...names].map(([handle, n]) => [handle, { ...n, name: options.book?.find(handle)?.name ?? n.name }]))
+      const nameOf = (handle: string) => options.book?.find(handle)?.name ?? names.get(handle)?.name
       const skipped = {}
       // Read everything first, so that the counts in "skipped" are complete.
-      const found = [...messages(db, ids, known, skipped)]
+      const found = [...messages(db, ids, nameOf, skipped)]
       const batch = toBatch({ app: 'WhatsApp', source: 'whatsapp', groups: 'known', names, skipped }, found, options)
       for (const p of batch.people) {
         // They may have been stored under one of these before their number was known.

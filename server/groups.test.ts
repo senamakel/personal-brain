@@ -83,7 +83,7 @@ test('the follow-up agent never sees what was said in a group', () => {
   expect(problemWith(db, { ...proposal, agent: 'follow-up', messageIds: [messageId('1')] })).toBeNull()
   // There is nothing to follow up with somebody who never wrote to me.
   enqueueExisting(db)
-  expect(all('SELECT kind, person_id FROM jobs')).toEqual([{ kind: 'follow-up', person_id: ada }])
+  expect(all('SELECT kind, person_id FROM jobs ORDER BY kind')).toEqual([{ kind: 'follow-up', person_id: ada }, { kind: 'matchmaker', person_id: ada }])
   db.exec('DELETE FROM jobs')
   enqueueFor(db, ada, 'need', 0, true)
   expect(all('SELECT kind FROM jobs')).toEqual([{ kind: 'matchmaker' }])

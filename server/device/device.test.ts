@@ -160,6 +160,7 @@ test('people are matched by exact phone number, and by name only suggested', () 
     ['+14155550100', 'Ada Example', 'ada@home.example'],
     ['+14155550101', unknown('+14155550101'), undefined],
     ['lid:9009', 'Bo Sample', undefined],
+    ['+14155550104', 'Cy Demo', 'cy@demo.example'], // only from a group
   ])
   expect(batch.maybeSame).toEqual([{ id: 'lid:9009', contact: 'CARD-3', name: 'Bo Sample' }])
 })
@@ -190,7 +191,7 @@ test('from groups come people you know, with your own messages in between', () =
   const known = [
     ['+14155550100', false, 'Ada in the group'], ['+14155550104', false, 'A contact in the group'], ['', true, 'Me in the group'],
     // Numbers and ids become names. Nobody knows the last one.
-    ['+14155550100', false, 'Ask @Ada Example, @someone or @me, not @Hidden'],
+    ['+14155550100', false, 'Ask @Ada Example, @someone or @me, not @someone'],
   ]
   expect(inGroup()).toEqual(known)
   const batch = whatsapp.read(withBook())
@@ -323,7 +324,7 @@ test('contact details are stored, and no agent sees them', () => {
   fixture.makeWhatsapp(home)
   load(contacts)
   load(whatsapp, withBook())
-  expect(all("SELECT f.value FROM facts f JOIN people p ON p.id = f.person_id WHERE p.source = 'whatsapp' AND f.kind = 'phone' ORDER BY 1")).toEqual([{ value: '+14155550100' }, { value: '+14155550101' }])
+  expect(all("SELECT f.value FROM facts f JOIN people p ON p.id = f.person_id WHERE p.source = 'whatsapp' AND f.kind = 'phone' ORDER BY 1")).toEqual([{ value: '+14155550100' }, { value: '+14155550101' }, { value: '+14155550104' }])
   const today = new Date('2026-06-01')
   for (const { id } of all('SELECT id FROM people') as { id: number }[]) expect(JSON.stringify(readPerson(db, today, id))).not.toMatch(/\+?1415555|@\w+\.example/)
 })

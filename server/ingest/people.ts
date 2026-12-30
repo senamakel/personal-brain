@@ -65,7 +65,7 @@ export function mergePeople(db: Db, from: number, into: number) {
       db.prepare(`UPDATE OR IGNORE "${name}" SET "${key.column}" = ? WHERE "${key.column}" = ?`).run(into, from)
 
   // What they had done or cost before still counts.
-  db.prepare(`UPDATE jobs AS j SET tokens = tokens + o.tokens, cost = cost + o.cost, traced_tokens = j.traced_tokens + o.traced_tokens, traced_cost = j.traced_cost + o.traced_cost
+  db.prepare(`UPDATE jobs AS j SET tokens = j.tokens + o.tokens, cost = j.cost + o.cost, traced_tokens = j.traced_tokens + o.traced_tokens, traced_cost = j.traced_cost + o.traced_cost
     FROM (SELECT kind AS k, tokens, cost, traced_tokens, traced_cost FROM jobs WHERE person_id = ?1) o WHERE j.person_id = ?2 AND j.kind = o.k`).run(from, into)
   for (const { kind } of waiting)
     db.prepare("UPDATE jobs SET rerun = (status = 'running'), status = CASE status WHEN 'running' THEN 'running' ELSE 'queued' END, attempts = CASE status WHEN 'running' THEN attempts ELSE 0 END WHERE person_id = ? AND kind = ?").run(into, kind)
