@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createModel } from '../agents/model.ts'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { buildDocuments } from '../documents/build.ts'
 import { llmConfig } from '../llm-config.ts'
 import { isCrossSite } from '../origin.ts'
@@ -43,7 +44,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'brain-chat-'))
   // A real file, because the SQL tool opens it a second time.
-  db = openDb(join(dir, 'brain.db'))
+  db = switchOn(openDb(join(dir, 'brain.db')))
   db.exec(`
     INSERT INTO people (id, name, source, external_id, role) VALUES (1, 'Me', 'manual', 'me', NULL), (2, 'Ada Berg', 'telegram', 'a', 'Angel investor'),
       (3, 'Ben Okoye', 'telegram', 'b', NULL), (4, 'Petra', 'linkedin', 'c', 'Designer'), (5, 'Ivan Petrov', 'linkedin', 'd', NULL);
@@ -382,7 +383,7 @@ test('the chat has its own model, and otherwise uses that of the agents, then th
   expect(chat({ CHAT_MODEL: 'c', AGENT_MODEL: 'a', LLM_MODEL: 'l' }).model).toBe('c')
   expect(chat({ AGENT_MODEL: 'a', LLM_MODEL: 'l' }).model).toBe('a')
   expect(chat({ LLM_MODEL: 'l' }).model).toBe('l')
-  expect(hosts({ CHAT_MODEL: 'c', CHAT_PROVIDER: 'x,y' })).toEqual({ data_collection: 'deny', zdr: true, require_parameters: true, only: ['x', 'y'] })
+  expect(hosts({ CHAT_MODEL: 'c', CHAT_PROVIDER: 'x,y' })).toEqual({ require_parameters: true, only: ['x', 'y'] })
   // A host belongs to its model.
   expect(hosts({ CHAT_MODEL: 'c', AGENT_PROVIDER: 'x' })).not.toHaveProperty('only')
   expect(llmConfig({}, 'CHAT')).toBeNull()

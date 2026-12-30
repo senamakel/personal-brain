@@ -30,11 +30,11 @@ export function llmConfig(env = process.env, use: 'LLM' | 'AGENT' | 'CHAT' = 'LL
     baseUrl,
     model: model || (ownDefault ? CHAT_DEFAULT : 'openai/gpt-oss-20b'),
     headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) },
-    // Private chats: only use hosts that neither retain nor train on prompts.
+    // ai/model-fetch.ts adds that only hosts may be used that neither retain nor train on prompts.
     extraBody: isOpenRouter
       ? {
           reasoning: { effort: 'low' },
-          provider: { data_collection: 'deny', zdr: true, require_parameters: true, ...(hosts?.length && { only: hosts }) },
+          provider: { require_parameters: true, ...(hosts?.length && { only: hosts }) },
         }
       : {},
   }

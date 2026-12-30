@@ -19,6 +19,8 @@ export type PersonIn = {
   emails?: string[]
   /** Other ids of the same person. Whoever is stored under one of them is renamed, or merged with this one. */
   aliases?: string[]
+  /** Only add them if nobody in the brain has one of their `emails` yet */
+  unlessKnown?: boolean
 }
 
 export type GroupIn = {
@@ -33,6 +35,11 @@ export type GroupIn = {
 
 /** Something you wrote yourself in another app. Always stored as private. */
 export type NoteIn = {
+  /** "note", or "task" for a reminder */
+  kind?: 'note' | 'task'
+  done?: boolean
+  /** A day, such as 2026-03-01 */
+  due?: string
   /** The scope it is kept in, never "world". */
   source: string
   id: string
@@ -40,6 +47,16 @@ export type NoteIn = {
   body: string
   /** ISO 8601 */
   createdAt: string
+  /** ISO 8601. A version that is older than the stored one is ignored. */
+  editedAt?: string
+  /** Where to open it in the other app, starting with https:// */
+  url?: string
+  /** What it is in there, such as "Work / Plans" */
+  path?: string
+  /** Some of its text could not be read. It never replaces a complete one. */
+  partial?: boolean
+  /** Email addresses in it. Whoever in the brain has exactly this address is linked. */
+  mentions?: string[]
 }
 
 export type MessageIn = {
@@ -59,11 +76,41 @@ export type MessageIn = {
   replace?: boolean
 }
 
+/** A meeting or a call. There is no text in it, so it is no message. The columns are explained in migrations/011_events.sql. */
+export type EventIn = {
+  source: string
+  id: string
+  kind: 'meeting' | 'call'
+  uid?: string
+  title?: string
+  startsAt: string
+  endsAt?: string
+  allDay?: boolean
+  repeats?: 'daily' | 'weekly' | 'monthly' | 'yearly'
+  lastAt?: string
+  nextAt?: string
+  /** How many others there were, also those not listed below */
+  others: number
+  /**
+   * Others, by exact email or phone number. Whoever is in the brain with that is linked, whatever their source.
+   * Somebody new is only added if they have a name here, and never for a call.
+   */
+  people: { handle: string; name?: string; counts: boolean }[]
+  fromMe?: boolean
+  missed?: boolean
+  private?: boolean
+}
+
 export type Batch = {
   people: PersonIn[]
   messages: MessageIn[]
   groups?: GroupIn[]
   notes?: NoteIn[]
+  events?: EventIn[]
+  /** Ids of tasks that are finished or deleted. Those that are stored become done, the others stay out. */
+  finished?: { source: string; id: string }[]
+  /** This has every event of the source from that moment on, so what is stored after it and not in here was called off. */
+  complete?: { source: string; from: string }[]
   /** Messages left out on purpose, by reason. */
   skipped: Record<string, number>
 }

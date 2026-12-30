@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { isSensitive } from './sensitive.ts'
+import { isSensitive, isSensitiveMail } from './sensitive.ts'
 
 test.each([
   'Your verification code is 482913',
@@ -30,3 +30,19 @@ test.each([
   'Meet at 10:30 on 2026-05-01?',
   `${'We talked about the code base for a long time. '.repeat(12)} 48213 users.`,
 ])('is a normal message: %s', (text) => expect(isSensitive(text)).toBe(false))
+
+test.each([
+  'Click here to reset your password', 'I forgot the password again', 'Password: hunter22', '**Password:** hunter22', 'username - ada\npassword - hunter22', 'The password for the site is hunter22', 'Unser Kennwort lautet hunter22', 'Pin code - 482913',
+  'New sign-in from a phone', 'Please verify your email', 'Your bank statement for March is ready', 'Here is my payslip', 'I sent the tax return',
+  'Account No: 12345678 at Example Bank', '*Account number*\n12345678\n*Name* Ada', 'IFSC code : ABCD0123456', 'Swift: ABCDEFGH', 'DE89 3704 0044 0532 0130 00', 'Card 4111 1111 1111 1111, 12/29',
+  'Attached is a copy of my passport', 'Passport: X1234567', 'My SSN is on the form', 'My doctor called with the test results', 'She was diagnosed with something', 'I am in hospital until Friday', 'Morgen habe ich einen Arzttermin',
+])('mail that never goes to a model: %s', (text) => expect(isSensitiveMail(text)).toBe(true))
+test.each([
+  'We build software for hospitals and doctors', 'Our bank partner wants to see the deck', 'Can you open a second account for the team in the app?', 'Order 4111 1111 1111 1112 has shipped', 'The invoice 2026-03-1234 is attached',
+  'We moved from passwords to passkeys last year', 'I will be at the airport, passport control takes long', 'Call me on +49 30 5550123', 'Our raise is $2,500,000 at a cap of 20,000,000', 'The statement you made on stage was great',
+])('normal mail: %s', (text) => expect(isSensitiveMail(text)).toBe(false))
+test('chats are judged as before', () => expect(isSensitive('Here is my payslip, my doctor and my passport number')).toBe(false))
+test('sees a code in a mail through its Markdown', () => {
+  expect(isSensitiveMail('See you at the flat.\nDoor code: **4821**')).toBe(true)
+  expect(isSensitiveMail('See you at the flat, number **4821**')).toBe(false)
+})

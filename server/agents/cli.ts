@@ -1,6 +1,9 @@
 import { parseArgs } from 'node:util'
 import { Worker } from 'node:worker_threads'
+import { checkSource, skippedLines } from '../ai/access.ts'
+import { warningAbout } from '../ai/model-fetch.ts'
 import { openDb } from '../db.ts'
+import { llmConfig } from '../llm-config.ts'
 import { tracingProblem } from '../tracing.ts'
 import { createModel } from './model.ts'
 import { countJobs, enqueueExisting } from './queue.ts'
@@ -13,8 +16,12 @@ Runs the agents on the jobs "pnpm ingest" queued. Keeps waiting for more until y
   --once             Stop when the queue is empty
   --limit <n>        Start at most n jobs
   --concurrency <n>  Jobs to run at the same time (default 4)
+  --source <name>    Only jobs about people from this source
+  --dry-run          Show how many jobs are waiting, and what is skipped and why. Starts nothing.
   --enqueue          First queue everyone the agents haven't looked at yet
-  --verbose          Print what the critic rejected, and why`
+  --verbose          Print what the critic rejected, and why
+
+Sources you switched off in the dashboard and people you keep private are never looked at.`
 
 async function main() {
   const { values } = parseArgs({
@@ -23,6 +30,8 @@ async function main() {
       limit: { type: 'string', default: '2000000000' },
       concurrency: { type: 'string', default: '4' },
       enqueue: { type: 'boolean' },
+      source: { type: 'string' },
+      'dry-run': { type: 'boolean' },
       verbose: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -37,13 +46,22 @@ async function main() {
   const concurrency = positive('concurrency', 32)
 
   const db = openDb()
-  if (values.enqueue) console.log(`Queued ${enqueueExisting(db)} jobs`)
+  const source = checkSource(db, values.source)
+  if (values['dry-run']) {
+    console.log(`${countJobs(db, source).queued} jobs waiting${values.enqueue ? '. A dry run queues nothing, so --enqueue may add more' : ''}. Nothing was started.`)
+    for (const line of skippedLines(db, source)) console.log(line)
+    return
+  }
+  if (values.enqueue) console.log(`Queued ${enqueueExisting(db, undefined, source)} jobs`)
   const model = createModel()
   if (!model) throw new Error('Set OPENROUTER_API_KEY, or LLM_BASE_URL for a local model')
+  const warning = warningAbout(llmConfig(process.env, 'AGENT')!.baseUrl)
+  if (warning) console.warn(warning)
   const untraced = await tracingProblem()
   if (untraced) console.log(untraced)
-  const before = countJobs(db)
+  const before = countJobs(db, source)
   console.log(`${before.queued} jobs waiting, using ${model.model}`)
+  for (const line of skippedLines(db, source)) console.log(line)
 
   const budget = new Int32Array(new SharedArrayBuffer(4))
   budget[0] = limit
@@ -51,7 +69,7 @@ async function main() {
   let fatal = ''
   let crashed = false
 
-  const workerData: ThreadOptions = { once: values.once, budget }
+  const workerData: ThreadOptions = { once: values.once, budget, source }
   const threads = Array.from({ length: Math.min(concurrency, limit) }, () => new Worker(new URL('./thread.ts', import.meta.url), { workerData }))
   const stopAll = () => threads.forEach((t) => t.postMessage('stop'))
   const onSignal = () => {
@@ -91,7 +109,7 @@ async function main() {
     ),
   )
 
-  const { queued, failed } = countJobs(db)
+  const { queued, failed } = countJobs(db, source)
   console.log(
     `Done: ${total.jobs} jobs, ${total.insights} new insights, ${total.rejected} rejected, ${total.errors} errors, ` +
       `${total.tokens} tokens, $${total.cost.toFixed(4)}. ${queued} jobs waiting, ${failed} failed.`,

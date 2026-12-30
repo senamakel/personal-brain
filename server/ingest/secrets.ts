@@ -65,7 +65,7 @@ function lookedUp(value: string) {
 /** Somebody answering "what is the password?" with nothing else. */
 function isBarePassword(line: string) {
   if (line.length < 8 || line.length > 64 || /\s/.test(line)) return false
-  if (/^(?:https?:|www\.|[@#/])|^[^@]+@[\w-]+(?:\.[\w-]+)+$|^[\w.-]+\.[a-z]{2,6}(?:\/.*)?$|\p{Extended_Pictographic}/iu.test(line)) return false
+  if (/^(?:https?:|www\.|[@#/])|^\[[^\]]*\]\(https?:\/\/[^\s)]+\)$|^[^@]+@[\w-]+(?:\.[\w-]+)+$|^[\w.-]+\.[a-z]{2,6}(?:\/.*)?$|\p{Extended_Pictographic}/iu.test(line)) return false
   // Ends of sentences don't count as a sign.
   const bare = line.replace(/[.,!?…)]+$/, '')
   return bare.length >= 8 && /\d/.test(bare) && /\p{L}/u.test(bare) && kinds(line) === 4 && !/^[\d.,:€$£%/+-]+\p{L}{1,4}$/u.test(bare)
@@ -95,13 +95,13 @@ function hidePhrases(text: string) {
 }
 
 /** Whether the digits of a card number add up, so that an order number isn't taken for one. */
-function isCard(text: string) {
+export function isCard(text: string) {
   const digits = text.replace(/\D/g, '')
-  if (!/^(?:4|5[1-5]|2[2-7]|3[47]|6(?:011|5))/.test(digits)) return false
+  if (!/^(?:4|5[1-5]|2[2-7]|3[47]|6[025])/.test(digits)) return false
   const sum = [...digits].reverse().reduce((s, c, i) => s + (i % 2 ? (Number(c) * 2 > 9 ? Number(c) * 2 - 9 : Number(c) * 2) : Number(c)), 0)
   return sum % 10 === 0 && new Set(digits).size > 1
 }
-const CARD = /(?<![\w.,/+-])\d{4}(?:[ -]?\d){9,15}(?![\w/-])/g
+export const CARD = /(?<![\w.,/+-])\d{4}(?:[ -]?\d){9,15}(?![\w/-])/g
 
 /**
  * Replaces passwords, access keys, private keys, recovery phrases and card numbers, and keeps the rest of the text.
@@ -151,3 +151,7 @@ export function hideSecretsIn<T>(value: T): T {
   if (typeof value !== 'object' || value === null) return value
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, hideSecretsIn(v)])) as T
 }
+
+const ONLY_LABEL = new RegExp(String.raw`^\P{L}*(?:[\p{L}\p{N}]+ ){0,2}${LABEL}\P{L}*$`, 'iu')
+/** Whether a column, a property or a heading is called "Password", "API key" and the like, so that all of what is in it is one. */
+export const namesSecret = (label: string) => label.length <= 60 && ONLY_LABEL.test(label.trim()) && !/^\P{L}*seed\P{L}*$/iu.test(label) // which is also a round of funding

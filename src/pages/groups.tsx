@@ -31,7 +31,7 @@ export function Groups() {
           {({ groups: { total, groups } }) => (
             <>
               {total === 0 ? (
-                <div className="p-8"><Note>{search || scope ? 'No group matches.' : 'No groups yet. They come in with WhatsApp.'}</Note></div>
+                <div className="p-8"><Note>{search || scope ? 'No group matches.' : 'No groups yet. They come in with WhatsApp and Slack.'}</Note></div>
               ) : (
                 <table className="w-full table-fixed text-left text-sm">
                   <thead className="border-b border-white/[0.07] text-xs text-muted-foreground">

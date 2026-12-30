@@ -34,7 +34,7 @@ export function embedConfig(env = process.env): EmbedConfig | null {
     dimensions,
     isOpenRouter,
     headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) },
-    // Private chats: only use hosts that neither retain nor train on them.
-    extraBody: isOpenRouter ? { provider: { data_collection: 'deny', zdr: true, require_parameters: true, ...(hosts?.length && { only: hosts }) } } : {},
+    // ai/model-fetch.ts adds that only hosts may be used that neither retain nor train on them.
+    extraBody: isOpenRouter ? { provider: { require_parameters: true, ...(hosts?.length && { only: hosts }) } } : {},
   }
 }

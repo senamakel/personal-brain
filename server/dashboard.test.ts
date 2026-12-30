@@ -2,6 +2,7 @@
 import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from './db.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { buildSchema } from './schema.ts'
 
 let db: Db
@@ -9,7 +10,7 @@ let gql: (query: string, variables?: object) => Promise<any>
 
 /** Ada and Ben are on Telegram, Cat and Dan on LinkedIn. I only wrote to Ada and Cat. Dan has no messages. */
 beforeEach(() => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   db.exec(`
     INSERT INTO people (id, name, source, external_id, props) VALUES
       (1, 'Me', 'manual', 'me', '{"tags":["vip"]}'), (2, 'Ada', 'telegram', 'a', '{"tags":["vip","seed"]}'),

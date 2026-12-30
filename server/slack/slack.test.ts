@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { setSource } from '../ai/access.ts'
 import { openDb, type Db } from '../db.ts'
 import { chatList, leftOut, main as device } from '../device/cli.ts'
 import { makeContacts } from '../device/fixtures.ts'
@@ -121,6 +122,7 @@ test('a password in the message after the one that announces it is left out, and
 test('a thread stays with the message that started it, for whatever a model reads', async () => {
   await run(['--groups', 'all'])
   load()
+  setSource(db, 'slack', true)
   runRules(db)
   buildDocuments(db)
   expect(all("SELECT body, thread_at FROM messages WHERE body = 'I can bake'")).toEqual([{ body: 'I can bake', thread_at: '2026-03-01T10:21:00.000Z' }])

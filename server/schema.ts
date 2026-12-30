@@ -3,10 +3,14 @@ import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.
 import { GraphQLError, GraphQLScalarType } from 'graphql'
 import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
+import { inheritPrivate } from './ai/access.ts'
+import { aiResolvers, aiTypes } from './ai/schema.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { chatResolvers, chatTypes } from './chat/schema.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
+import { eventResolvers, eventTypes, MET } from './events.ts'
+import { noteResolvers, noteTypes } from './notes.ts'
 import { rebuild } from './documents/build.ts'
 import { documentResolvers, documentTypes } from './documents/schema.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
@@ -266,8 +270,8 @@ export function buildSchema(db: Db) {
   const { rename, ...groups } = groupResolvers(db, MESSAGES)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), groups, {
+    typeDefs: [typeDefs, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes],
+    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), groups, {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -279,7 +283,7 @@ export function buildSchema(db: Db) {
           all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope ?? 'world').filter(
             (n) => wanted == null || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }) === wanted,
           ),
-        graph: () => ({ people: all(PEOPLE), connections: all(CONNECTIONS), topics: () => topics(db) }),
+        graph: () => ({ people: all(`SELECT people.*, coalesce(meetingCount, 0) AS meetingCount, coalesce(callCount, 0) AS callCount, lastMetAt FROM people LEFT JOIN ${MET}`), connections: all(CONNECTIONS), topics: () => topics(db) }),
         people: (_: unknown, args: Row) => all(`${PEOPLE} WHERE ${PEOPLE_FILTER} ORDER BY name`, ...peopleArgs(args)),
         person: (_: unknown, { id }: Row) => personById(id),
         searchMessages: (_: unknown, { query, scope, limit }: Row) => {
@@ -384,6 +388,7 @@ export function buildSchema(db: Db) {
             'INSERT INTO people (name, company, role, email, source, notes) VALUES (?, ?, ?, ?, ?, ?)',
             i.name, i.company ?? null, i.role ?? null, i.email ?? null, i.source, i.notes ?? null,
           )
+          inheritPrivate(db, Number(lastInsertRowid) - 1)
           rebuild(db, 'PERSON', lastInsertRowid)
           return personById(lastInsertRowid)
         },

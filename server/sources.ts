@@ -15,6 +15,11 @@ export const sourceTypes = /* GraphQL */ `
     received: Int!
     sent: Int!
     notes: Int!
+    "Meetings and calls"
+    events: Int!
+    "The first and the latest that has happened"
+    firstEventAt: String
+    lastEventAt: String
     facts: Int!
     "The facts that are needs, offers and plans"
     signals: Int!
@@ -48,6 +53,8 @@ export const sourceTypes = /* GraphQL */ `
     messages: Int!
     "New ones"
     notes: Int!
+    "New ones"
+    events: Int!
     "Nothing is stored when an import fails"
     error: String
   }
@@ -70,12 +77,12 @@ type FactRow = { source: string; n: number; signals: number }
 type InsightRow = { source: string; n: number; open: number }
 type Import = {
   id: number; source: string | null; file: string; startedAt: string; endedAt: string | null
-  people: number; messages: number; notes: number; error: string | null
+  people: number; messages: number; notes: number; events: number; error: string | null
 }
 type Unrecorded = { source: string; people: number; firstAt: string; lastAt: string }
 
 const imports = (db: Db) =>
-  db.prepare('SELECT id, source, file, started_at AS startedAt, ended_at AS endedAt, people, messages, notes, error FROM imports ORDER BY id DESC').all() as Import[]
+  db.prepare('SELECT id, source, file, started_at AS startedAt, ended_at AS endedAt, people, messages, notes, events, error FROM imports ORDER BY id DESC').all() as Import[]
 
 export function sources(db: Db) {
   const all = <T extends { source: string }>(sql: string) => new Map((db.prepare(sql).all() as T[]).map((row) => [row.source, row]))
@@ -100,20 +107,27 @@ export function sources(db: Db) {
   )
   // The world scope is what you write yourself.
   const notes = all<{ source: string; n: number }>("SELECT scope AS source, count(*) AS n FROM notes WHERE scope NOT IN ('world', 'manual') GROUP BY 1")
+  const events = all<{ source: string; n: number; first: string; last: string | null }>(
+    `SELECT source, count(*) AS n, min(starts_at) AS first, max(CASE WHEN repeats IS NULL THEN starts_at WHEN next_at <= now THEN next_at ELSE last_at END) FILTER (WHERE repeats IS NOT NULL OR starts_at <= now) AS last
+     FROM events, (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS now) GROUP BY 1`,
+  )
   const history = imports(db)
 
   const processed = pipelines(db)
-  // Pipelines only knows sources with people or messages, but some have nothing but notes.
+  // Pipelines only knows sources with people or messages, but some have nothing but notes or calls.
   const known = new Set(processed.map((p) => p.source))
-  const onlyNotes = [...notes.keys()].filter((source) => !known.has(source))
+  const others = [...new Set([...notes.keys(), ...events.keys()])].filter((source) => !known.has(source))
     .map((source) => ({ source, label: labelOf(source), status: 'active', command: null, people: 0, stages: [] }))
-  const rows = [...processed.map((p) => (notes.has(p.source) ? { ...p, status: 'active' } : p)), ...onlyNotes]
+  const rows = [...processed.map((p) => (notes.has(p.source) || events.has(p.source) ? { ...p, status: 'active' } : p)), ...others]
   return [...rows.filter((p) => p.status === 'active'), ...rows.filter((p) => p.status !== 'active')].map(({ source, label, status, command, people, stages }) => {
     const { received = 0, sent = 0, first = null, last = null } = messages.get(source) ?? {}
     const mine = history.filter((i) => i.source === source)
     return {
       source, label, status, command, people, received, sent,
       notes: notes.get(source)?.n ?? 0,
+      events: events.get(source)?.n ?? 0,
+      firstEventAt: events.get(source)?.first ?? null,
+      lastEventAt: events.get(source)?.last ?? null,
       facts: facts.get(source)?.n ?? 0,
       signals: facts.get(source)?.signals ?? 0,
       insights: insights.get(source)?.n ?? 0,
@@ -129,7 +143,7 @@ export function sources(db: Db) {
 }
 
 export function strayImports(db: Db) {
-  const active = new Set(db.prepare('SELECT source FROM people UNION SELECT channel FROM messages UNION SELECT scope FROM notes').all().map((row) => row.source))
+  const active = new Set(db.prepare('SELECT source FROM people UNION SELECT channel FROM messages UNION SELECT scope FROM notes UNION SELECT source FROM events').all().map((row) => row.source))
   const history = imports(db)
   return history.filter((i) =>
     i.source === null

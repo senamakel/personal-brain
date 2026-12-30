@@ -1,12 +1,12 @@
 import { useId, type ReactNode } from 'react'
 import {
-  Calendar, Cloud, ContactRound, Database, FileJson, FlaskConical, ListTodo, Mail, MessageCircle, NotebookText, PenLine, type LucideIcon,
+  Calendar, Cloud, ContactRound, Database, FileJson, FlaskConical, ListTodo, Mail, MessageCircle, NotebookText, PenLine, Phone, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /*
  * Where the logos come from. All are bundled: a logo or favicon service would learn which apps you use.
- * - Simple Icons 16.42 (CC0): Telegram, WhatsApp, X, Signal, Discord, Instagram, Facebook, Messenger, GitHub.
+ * - Simple Icons 16.42 (CC0): Telegram, WhatsApp, X, Signal, Notion, Discord, Instagram, Facebook, Messenger, GitHub.
  * - SVG Logos by Gil Barbara 1.2.21 (CC0): LinkedIn, Slack, Google, Gmail, Google Calendar (without its soft shadow).
  * - Apple's apps are not logos: they are Lucide icons (ISC) in a matching colour, and so is everything without a brand.
  * The names and logos are trademarks of their owners, and only say where your data came from.
@@ -101,6 +101,7 @@ export const SOURCES: Record<string, { name: string; logo: ReactNode }> = {
   gmail: { name: 'Gmail', logo: <Gmail /> },
   google: { name: 'Google', logo: google },
   'google-contacts': { name: 'Google Contacts', logo: google },
+  'google-chat': { name: 'Google Chat', logo: google },
   'google-calendar': {
     name: 'Google Calendar',
     logo: (
@@ -112,6 +113,7 @@ export const SOURCES: Record<string, { name: string; logo: ReactNode }> = {
     ),
   },
   email: { name: 'Email', logo: icon(Mail, '#5ac8fa') },
+  'apple-mail': { name: 'Apple Mail', logo: icon(Mail, '#3693f3') },
   twitter: { name: 'Twitter / X', logo: mark('#fff', 'M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z') },
   imessage: { name: 'Messages', logo: icon(MessageCircle, '#34da50', true) },
   'apple-contacts': { name: 'Apple Contacts', logo: icon(ContactRound, '#d9a066') },
@@ -119,6 +121,8 @@ export const SOURCES: Record<string, { name: string; logo: ReactNode }> = {
   'apple-calendar': { name: 'Apple Calendar', logo: icon(Calendar, '#ff453a') },
   calendar: { name: 'Calendar', logo: icon(Calendar, '#ff453a') },
   'apple-reminders': { name: 'Apple Reminders', logo: icon(ListTodo, '#ff9f0a') },
+  notion: { name: 'Notion', logo: mark('#000', 'M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z', <path fill="#fff" d="M1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z" />) },
+  calls: { name: 'Calls', logo: icon(Phone, '#34da50', true) },
   icloud: { name: 'iCloud', logo: icon(Cloud, '#3693f3', true) },
   signal: { name: 'Signal', logo: mark('#3b45fd', 'M12 0q-.934 0-1.83.139l.17 1.111a11 11 0 0 1 3.32 0l.172-1.111A12 12 0 0 0 12 0M9.152.34A12 12 0 0 0 5.77 1.742l.584.961a10.8 10.8 0 0 1 3.066-1.27zm5.696 0-.268 1.094a10.8 10.8 0 0 1 3.066 1.27l.584-.962A12 12 0 0 0 14.848.34M12 2.25a9.75 9.75 0 0 0-8.539 14.459c.074.134.1.292.064.441l-1.013 4.338 4.338-1.013a.62.62 0 0 1 .441.064A9.7 9.7 0 0 0 12 21.75c5.385 0 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25m-7.092.068a12 12 0 0 0-2.59 2.59l.909.664a11 11 0 0 1 2.345-2.345zm14.184 0-.664.909a11 11 0 0 1 2.345 2.345l.909-.664a12 12 0 0 0-2.59-2.59M1.742 5.77A12 12 0 0 0 .34 9.152l1.094.268a10.8 10.8 0 0 1 1.269-3.066zm20.516 0-.961.584a10.8 10.8 0 0 1 1.27 3.066l1.093-.268a12 12 0 0 0-1.402-3.383M.138 10.168A12 12 0 0 0 0 12q0 .934.139 1.83l1.111-.17A11 11 0 0 1 1.125 12q0-.848.125-1.66zm23.723.002-1.111.17q.125.812.125 1.66c0 .848-.042 1.12-.125 1.66l1.111.172a12.1 12.1 0 0 0 0-3.662M1.434 14.58l-1.094.268a12 12 0 0 0 .96 2.591l-.265 1.14 1.096.255.36-1.539-.188-.365a10.8 10.8 0 0 1-.87-2.35m21.133 0a10.8 10.8 0 0 1-1.27 3.067l.962.584a12 12 0 0 0 1.402-3.383zm-1.793 3.848a11 11 0 0 1-2.345 2.345l.664.909a12 12 0 0 0 2.59-2.59zm-19.959 1.1L.357 21.48a1.8 1.8 0 0 0 2.162 2.161l1.954-.455-.256-1.095-1.953.455a.675.675 0 0 1-.81-.81l.454-1.954zm16.832 1.769a10.8 10.8 0 0 1-3.066 1.27l.268 1.093a12 12 0 0 0 3.382-1.402zm-10.94.213-1.54.36.256 1.095 1.139-.266c.814.415 1.683.74 2.591.961l.268-1.094a10.8 10.8 0 0 1-2.35-.869zm3.634 1.24-.172 1.111a12.1 12.1 0 0 0 3.662 0l-.17-1.111q-.812.125-1.66.125a11 11 0 0 1-1.66-.125') },
   slack: {

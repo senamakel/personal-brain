@@ -69,7 +69,9 @@ pnpm ingest path/to/export
 | --- | --- | --- |
 | LinkedIn | Settings, Data privacy, Get a copy of your data | the unzipped folder |
 | Telegram | Telegram Desktop, Settings, Advanced, Export Telegram data, JSON format | `result.json` |
-| Contacts, WhatsApp, Messages and Apple Notes on this Mac | `pnpm ingest:device`, see [Data on this Mac](device.md) | `data/device/<source>.jsonl` |
+| Contacts, WhatsApp, Messages, Mail, Apple Notes, Calendar, Reminders and calls on this Mac | `pnpm ingest:device`, see [Data on this Mac](device.md) | `data/device/<source>.jsonl` |
+| Gmail, Google Contacts and Google Chat | `pnpm ingest:google path/to/takeout`, see [Mail and Google](google.md) | `data/device/<source>.jsonl` |
+| Notion | `pnpm ingest:notion` or, without its API, `pnpm ingest:device notion`, see [Notion](notion.md) | `data/device/notion.jsonl` |
 | Slack | `pnpm ingest:slack`, with a small read-only Slack app you make yourself, see [Slack](slack.md) | `data/device/slack.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | a `.jsonl` file |
 
@@ -79,9 +81,13 @@ The stages are:
 2. **Rules** turn HTML into Markdown, strip code, signatures and blobs, then pull out emails, phone numbers and links.
 3. **LLM** (`openai/gpt-oss-20b` by default) extracts roles, needs, offers, plans and so on, each linked to its message.
 
-Stage 3 sends cleaned chat text to OpenRouter, restricted to hosts that don't retain or train
-on it. Use `--no-llm` to skip it, or point it at a local model (see `.env.example`). Use
-`--limit 5` to try a few requests first. If it stops partway, `pnpm ingest` continues.
+Stage 3 only reads sources you let it read, and **a source that comes in for the first time is off**. Look at the numbers and
+switch it on under **Sources**, then run `pnpm ingest` again. See [Keep people and sources away from AI](#keep-people-and-sources-away-from-ai).
+
+It sends cleaned chat text to OpenRouter, restricted to hosts that don't retain or train
+on it. Use `--no-llm` to skip it, or point it at a local model (see `.env.example`). `--dry-run` shows what would be
+sent and what is skipped and why, `--source whatsapp` reads only that source, and `--limit 5` tries a few requests first.
+If it stops partway, `pnpm ingest` continues.
 
 ### See what is in there
 
@@ -102,6 +108,45 @@ When in doubt it hides. What it can't recognise is a password that looks like a 
 To apply newer rules to what is already in the database, back it up, stop the app, and run `docker compose run --rm scrub --dry-run`, then the same without
 `--dry-run`. Without Docker it is `pnpm scrub`. Older backups and the requests already recorded in Langfuse keep what they had.
 
+## Keep people and sources away from AI
+
+There is one rule for everything that talks to a model: fact extraction, embeddings, the agents and their critic, the chat with
+all its tools, the search bar, `pnpm person`, `/graphql/ai` and so also the traces in Langfuse. A model sees something about a person
+only if their source is switched on **and** you don't keep them private.
+
+- **Sources** has a switch for each source, "AI may read this", with the messages, tokens and rough cost of what a model would get. That is counted
+  on your computer. Turning it on asks first. It sends nothing by itself: the next `pnpm ingest`, `pnpm embed` or `pnpm worker` does, and the chat
+  can look things up in it from then on. Turning it off works at once.
+- **People** is for going through your chats: choose a source, sort by messages, tick rows and press **Keep away from AI**. Shift and
+  a click ticks everything in between, and so do shift and the arrow keys. What you ticked stays ticked when you turn the page. The filter **Kept away from AI**
+  shows everybody you marked, to undo it.
+- The panel of a person has the same switch, **Keep away from AI**. The tag `#private` on a person does the same.
+- A WhatsApp **group** tagged `#private` is kept away as a whole. What a private person wrote in any other group is left out of it.
+- **Meetings and calls** follow the switches of Calendar and Calls. If they are on, a model that looks somebody up gets dates and counts, never a title.
+  A meeting with only private people is left out, and one with others counts for the others.
+- **Imported notes and reminders** have no switch: no model ever reads them. To share one, copy it to My world.
+
+What happens when you keep someone private, in one step, also while something is running:
+
+- Their documents and vectors are deleted, and so are the facts a model wrote about them. What simple rules found on this computer stays, such as an email address.
+- Waiting jobs are dropped. A running one stops before its next request and stores nothing, and so does an answer in the chat.
+- Insights that involve or cite them stay visible to you, but no model reads them again. Earlier chat answers are left out of the conversation the model gets, because they can be about anyone.
+- Their full name is replaced with `[private]` in what others wrote, in your notes and in your questions.
+- You still see and find them everywhere in the dashboard. The chat knows how many people are private, never who, and can't change it.
+- If they turn up again in another source, with the same phone number, email address or full name, they are private there from the start.
+  For somebody who is there already, the dashboard points it out and lets you add them.
+
+**What was sent to a model earlier can't be called back**, and old traces in your own Langfuse stay until you delete them there. If you change your mind, their messages are read again,
+which costs a little. Not covered: a date that an agent wrote into an insight while the calendar was on, a first name or nickname alone, and what others say about somebody without the full name. A name also stays if someone
+the models may read has the same one. To be sure about a chat, keep that chat private too.
+
+**A database from before this existed:** LinkedIn, WhatsApp, Messages and Contacts start switched on, and so does any other source a model has
+already read. Everything else is off, like every source you import from now on. Calendar, Calls and Reminders are off in any case. People who were tagged `#private` are private.
+
+**Which hosts:** every request to OpenRouter asks for zero data retention and no training (`zdr`, `data_collection: deny`). This is added in one place,
+`server/ai/model-fetch.ts`, and no setting turns it off. A model on this computer in `LLM_BASE_URL` is fine as well. For any other address
+the terminal and the Sources page show a warning, because nobody here can promise what that service does.
+
 ## Search by meaning
 
 ```sh
@@ -121,7 +166,8 @@ What leaves your computer:
 
 - The documents, with the same provider settings as the other models: only hosts that don't retain or train on them. Email addresses,
   phone numbers and credentials are taken out first. That is done with patterns, so an unusual spelling can slip through.
-  Tags and properties of people are included, unless you tag that person `#private`.
+  Tags and properties of people are included.
+- Nothing from a source that is switched off or about [somebody you keep private](#keep-people-and-sources-away-from-ai). `--source linkedin` sends only that source.
 - **What you type in the search bar**, once you have run `pnpm embed`. Before that, or without a key, search stays on this computer.
 - Never a note that is private, finished or outside the world scope. If a note becomes one of these, its document and vector are deleted at once.
 
@@ -152,7 +198,8 @@ through them:
 The worker uses the same provider settings and privacy limits as stage 3, only sends cleaned text, and
 keeps LangChain's own tracing off. It costs money, so neither `pnpm dev` nor `pnpm stack` ever starts it. With the default model a
 job costs roughly $0.0003. Use `--limit 10` to try a few first, `--concurrency` to change how many run at
-once and `--verbose` to see what the critic rejected. Set `AGENT_MODEL` to use a different model from the
+once and `--verbose` to see what the critic rejected. `--dry-run` shows how many jobs wait and what is skipped, and
+`--source` works on people from one source. Set `AGENT_MODEL` to use a different model from the
 ingest stage. Expect some weak insights: these are small models.
 
 ## What it costs
@@ -178,7 +225,7 @@ stored as JSON, and importing a newer export keeps them. Tags are saved in lower
 The **world** scope holds short notes about what you are working on: your job, goals and tasks. The worker
 sends the open ones to the model along with each job, to judge what is worth your time. They never count as
 evidence. Finished notes are left out, and so is any note tagged `#private` (or `#private/health`), or with
-`#private` in its title or text. The tag only does this for notes, not for people or insights.
+`#private` in its title or text. On a person or a group the tag [keeps them away from AI](#keep-people-and-sources-away-from-ai). On an insight it does nothing.
 
 ## Layout
 

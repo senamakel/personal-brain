@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import type { Extractor } from '../ingest/llm.ts'
 import { importBatch, runLlm, runRules } from '../ingest/pipeline.ts'
 import { claim, countJobs, enqueueExisting, enqueueFor, fail, finish, LEASE_MS, MAX_ATTEMPTS, release, renew } from './queue.ts'
@@ -12,7 +13,7 @@ import { claim, countJobs, enqueueExisting, enqueueFor, fail, finish, LEASE_MS, 
 const FREE = { tokens: 0, cost: 0 }
 let db: Db
 beforeEach(() => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   addPeople(db, 3)
 })
 /** People I have written to. */
@@ -36,7 +37,7 @@ test('a new need or offer queues both agents, a plan only the follow-up, once ea
 })
 
 test('someone I never wrote to gets a second look, but no match yet', async () => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   importBatch(db, batch('pitch', [[false, 'we need partners, can I get 15 minutes of your time?']]))
   runRules(db)
   await runLlm(db, extractor)
@@ -48,7 +49,7 @@ test('worker threads never claim the same job', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brain-'))
   try {
     const path = join(dir, 'brain.db')
-    const shared = openDb(path)
+    const shared = switchOn(openDb(path))
     addPeople(shared, 200)
     for (let i = 1; i <= 200; i++) enqueueFor(shared, i, 'plan')
     const url = (file: string) => JSON.stringify(new URL(file, import.meta.url).href)
@@ -155,7 +156,7 @@ const extractor: Extractor = {
 }
 
 test('ingesting queues jobs for new facts, and nothing when there is nothing new', async () => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   const ingest = async () => {
     importBatch(db, batch('ada', [[false, 'I need a designer for my shop'], [true, 'noted']]))
     importBatch(db, batch('ben', [[false, 'nothing interesting to say here']]))
@@ -170,7 +171,7 @@ test('ingesting queues jobs for new facts, and nothing when there is nothing new
 })
 
 test('existing data is queued once, and again after new messages', async () => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   importBatch(db, batch('chatty', [[true, 'I will send you the notes'], [false, 'great, looking forward to it']]))
   importBatch(db, batch('friend', [[true, 'hello again'], [false, 'which survey tool did you use?']]))
   importBatch(db, batch('spam', [[false, 'buy my product please today']]))

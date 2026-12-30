@@ -42,6 +42,19 @@ export function nameFrom(id: string, ...candidates: (Named | undefined)[]): Name
   return { name: `Unknown ${createHash('sha256').update(id).digest('hex').slice(0, 6)}`, nameSource: 'none' }
 }
 
+/** Addresses of a team or a machine rather than of somebody. */
+const ROLE = /^(?:accounts?|admin|billing|careers?|contact|events?|founders?|hello|help|hey|hi|hr|info|invoices?|it|jobs|legal|mail|marketing|me|office|ops|people|press|sales|service|support|talent|team|work)$/
+
+/**
+ * "ada.example@orbit.example" -> "Ada Example". Many invitations have nothing but an address. The domain stays out,
+ * because names go to models and addresses must not. Undefined if it doesn't look like a name.
+ */
+export function nameFromEmail(email: string) {
+  const words = email.split('@')[0].replace(/\+.*$/, '').split(/[._-]+/).map((w) => w.replace(/\d+$/, '')).filter(Boolean)
+  if (!words.length || words.length > 3 || !words.every((w) => /^\p{L}+$/u.test(w)) || !words.some((w) => w.length > 2) || ROLE.test(words[0])) return undefined
+  return words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
+}
+
 const sameName = (name: string) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 /** Your address book, to look people up by exact phone number or email. */

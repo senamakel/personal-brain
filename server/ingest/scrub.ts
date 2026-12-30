@@ -12,7 +12,7 @@ New imports never store them. Nothing is sent anywhere, and only totals are prin
 
 const TEXTS: [table: string, columns: string[]][] = [
   ['messages', ['body', 'clean_body']], ['notes', ['title', 'body', 'props']], ['facts', ['value']], ['insights', ['title', 'body', 'props']],
-  ['people', ['name', 'role', 'company', 'notes', 'props']], ['groups', ['name', 'props']], ['documents', ['body']],
+  ['people', ['name', 'role', 'company', 'notes', 'props']], ['groups', ['name', 'props']], ['events', ['title']], ['documents', ['body']],
   ['chats', ['title']], ['chat_messages', ['parts']], ['chat_changes', ['args']],
 ]
 

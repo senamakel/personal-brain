@@ -1,5 +1,4 @@
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 
 // A made-up Slack with made-up people, on this computer, for the tests. Nothing here was copied from a real workspace.
 
@@ -123,5 +122,5 @@ export async function fakeSlack(teams: Record<string, Team>, { pageSize = 2, lim
     return send({ ok: false, error: 'unknown_method' })
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/`, calls, close: () => new Promise((done) => server.close(done)) }
+  return { base: `http://127.0.0.1:${(server.address() as { port: number }).port}/api/`, calls, close: () => new Promise((done) => server.close(done)) }
 }

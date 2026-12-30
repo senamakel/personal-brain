@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { bookOf, chatList, choicesPath, groupsOf, howToImport, leftOut, report, toJsonl } from '../device/cli.ts'
+import { bookOf, chatList, choicesPath, groupsOf, howToImport, leftOut, maybeSameJson, report, toJsonl } from '../device/cli.ts'
 import { DeviceError, deviceDir, writePrivate } from '../device/snapshot.ts'
 import type { Groups } from '../device/types.ts'
 import { checkToken, slackApi, type ApiOptions } from './api.ts'
@@ -105,7 +105,7 @@ export async function main(args: string[], { home = homedir(), dir = deviceDir()
     if (process.stderr.isTTY) process.stderr.write('\r\x1b[K')
   }
 
-  const options = { groups, since, without, book: bookOf({ home, dir }) }
+  const options = { groups, since, without, book: bookOf({ home, dir })?.book }
   const batch = toSlackBatch(workspaces, options)
   if (values.choose) {
     // Also those that are not imported at the moment.
@@ -136,7 +136,7 @@ export async function main(args: string[], { home = homedir(), dir = deviceDir()
   if (values['dry-run']) return
   const path = join(dir, 'slack.jsonl')
   writePrivate(path, toJsonl(batch))
-  if (batch.maybeSame.length) writePrivate(join(dir, 'slack-maybe-same.json'), JSON.stringify(batch.maybeSame, null, 2))
+  if (batch.maybeSame.length) writePrivate(join(dir, 'slack-maybe-same.json'), maybeSameJson(batch))
   howToImport(['data/device/slack.jsonl'])
 }
 

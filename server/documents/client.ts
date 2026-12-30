@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { KeptPrivate, modelFetch } from '../ai/model-fetch.ts'
 import type { EmbedConfig } from './config.ts'
 
 export type Embedded = {
@@ -43,7 +44,7 @@ export function createEmbedder(config: EmbedConfig) {
 
   async function request(texts: string[], { use = 'document', timeout = 60_000, signal }: Options): Promise<Embedded & { vectors: Float32Array[] }> {
     const limit = AbortSignal.timeout(timeout)
-    const res = await fetch(`${baseUrl}/embeddings`, {
+    const res = await modelFetch(`${baseUrl}/embeddings`, {
       method: 'POST',
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
       headers,
@@ -79,7 +80,7 @@ export function createEmbedder(config: EmbedConfig) {
       try {
         return await request(texts, options)
       } catch (err) {
-        if (err instanceof Fatal || signal?.aborted) throw err
+        if (err instanceof Fatal || err instanceof KeptPrivate || signal?.aborted) throw err
         if (err instanceof Refused) {
           if (texts.length === 1) return { vectors: [err], tokens: 0, cost: 0 }
           // One bad text fails them all, so look for it in halves.

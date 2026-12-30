@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { isPlanted } from '../agents/planted.ts'
 import { transaction, type Db } from '../db.ts'
 import { SOURCES } from '../ingest/catalog.ts'
-import { openGroup } from '../groups.ts'
 import { isPrivate, parseProps, tagsOf, type Props } from '../props.ts'
 import { cleaned, estimateTokens, label, line, pieces, quote, safe } from './text.ts'
 
@@ -45,11 +44,13 @@ const hasWords = (text: string) => text.replace(/\[(?:code|blob|secret|hidden|em
 type MessageRow = { id: number; groupId: number | null; groupName: string | null; personId: number; name: string; source: string; fromMe: number; sentAt: string; text: string }
 type Piece = { id: number; key: string; at: string; words: string; block: string }
 
+// All of these read from the ai_ views, because a document is made to be sent.
+
 function* conversations(db: Db): Generator<Doc> {
   const rows = db
     .prepare(
       `SELECT m.id, NULL AS groupId, NULL AS groupName, p.id AS personId, p.name, p.source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
-       FROM direct_messages m JOIN people p ON p.id = m.person_id WHERE ${READABLE} ORDER BY p.id, coalesce(m.thread_at, m.sent_at), m.sent_at, m.id`,
+       FROM ai_direct_messages m JOIN ai_people p ON p.id = m.person_id WHERE ${READABLE} ORDER BY p.id, coalesce(m.thread_at, m.sent_at), m.sent_at, m.id`,
     )
     .iterate() as Iterable<MessageRow>
   yield* chunks(rows)
@@ -60,8 +61,8 @@ function* groupChats(db: Db, id: number | null = null): Generator<Doc> {
   const rows = db
     .prepare(
       `SELECT m.id, g.id AS groupId, g.name AS groupName, p.id AS personId, p.name, g.source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
-       FROM messages m JOIN groups g ON g.id = m.group_id JOIN people p ON p.id = m.person_id
-       WHERE (?1 IS NULL OR g.id = ?1) AND m.clean_body <> '' AND ${openGroup('g.id')} ORDER BY g.id, coalesce(m.thread_at, m.sent_at), m.sent_at, m.id`,
+       FROM ai_messages m JOIN ai_groups g ON g.id = m.group_id JOIN ai_people p ON p.id = m.person_id
+       WHERE (?1 IS NULL OR g.id = ?1) AND m.clean_body <> '' ORDER BY g.id, coalesce(m.thread_at, m.sent_at), m.sent_at, m.id`,
     )
     .iterate(id) as Iterable<MessageRow>
   yield* chunks(rows)
@@ -134,14 +135,14 @@ function propLines(props: Props) {
 /** Who somebody is, one line per fact. Tags and properties stay out if one of them says #private. */
 export function* profiles(db: Db, id: number | null = null): Generator<Doc> {
   const people = db
-    .prepare(`SELECT p.id, p.name, p.source, p.role, p.company, p.props FROM people p WHERE ${NOT_ME} AND (?1 IS NULL OR p.id = ?1) ORDER BY p.id`)
+    .prepare(`SELECT p.id, p.name, p.source, p.role, p.company, p.props FROM ai_people p WHERE ${NOT_ME} AND (?1 IS NULL OR p.id = ?1) ORDER BY p.id`)
     .all(id) as { id: number; name: string; source: string; role: string | null; company: string | null; props: string }[]
   const facts = new Map<number, string[]>()
   const rows = db
     .prepare(
       `SELECT f.person_id AS personId, f.kind, f.value, m.sent_at AS sentAt, coalesce(m.clean_body, '') AS text
-       FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id AND m.channel = p.source
-       WHERE ${openGroup('m.group_id')} AND f.kind NOT IN ('email', 'phone', 'link') AND (?1 IS NULL OR p.id = ?1) ORDER BY m.sent_at DESC, f.id DESC`,
+       FROM ai_facts f JOIN ai_people p ON p.id = f.person_id JOIN ai_messages m ON m.id = f.message_id AND m.channel = p.source
+       WHERE f.kind NOT IN ('email', 'phone', 'link') AND (?1 IS NULL OR p.id = ?1) ORDER BY m.sent_at DESC, f.id DESC`,
     )
     .iterate(id) as Iterable<{ personId: number; kind: string; value: string; sentAt: string; text: string }>
   for (const f of rows) {
@@ -176,7 +177,7 @@ export function* insights(db: Db, id: number | null = null): Generator<Doc> {
       `SELECT i.id, i.person_id AS personId, i.title, i.body, i.created_at AS at, p.source,
          (SELECT json_group_array(q.name) FROM insight_people ip JOIN people q ON q.id = ip.person_id WHERE ip.insight_id = i.id) AS names,
          (SELECT json_group_array(message_id) FROM insight_messages WHERE insight_id = i.id) AS messageIds
-       FROM insights i LEFT JOIN people p ON p.id = coalesce(i.person_id, (SELECT min(person_id) FROM insight_people WHERE insight_id = i.id))
+       FROM ai_insights i LEFT JOIN ai_people p ON p.id = coalesce(i.person_id, (SELECT min(person_id) FROM insight_people WHERE insight_id = i.id))
        WHERE (?1 IS NULL OR i.id = ?1) AND i.props ->> '$.status' IS NOT 'dismissed' ORDER BY i.id`,
     )
     .all(id) as { id: number; personId: number | null; title: string; body: string; at: string; source: string | null; names: string; messageIds: string }[]
@@ -234,9 +235,12 @@ function store(db: Db, docs: Iterable<Doc>, existing: { key: string; hash: strin
     if (same) continue
     result.changed++
     const body = d.text ? `# ${d.title}\n\n${d.text}` : `# ${d.title}`
-    const { id } = upsert.get(
+    const stored = upsert.get(
       d.key, d.kind, d.scope, d.personId ?? null, d.insightId ?? null, d.noteId ?? null, d.title, body, hash, estimateTokens(body), d.firstAt ?? null, d.lastAt ?? null, d.groupId ?? null,
-    ) as { id: number }
+    ) as { id: number } | undefined
+    // Kept away from AI a moment ago, see documents_ai_bi in migrations/012_ai_privacy.sql.
+    if (!stored) continue
+    const { id } = stored
     unlink.run(id)
     for (const message of d.messageIds ?? []) link.run(id, message)
   }

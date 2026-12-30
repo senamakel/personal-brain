@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest'
 import { openDb } from './db.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { setProps } from './props.ts'
 import { topics } from './topics.ts'
 
 test('people are grouped by what most of their facts are about, or by the topic you gave them', () => {
-  const db = openDb(':memory:')
+  const db = switchOn(openDb(':memory:'))
   db.exec(`INSERT INTO people (id, name, role, source, external_id) VALUES (1, 'Me', 'Investor', 'manual', 'me'),
       (2, 'Ada', NULL, 't', 'a'), (3, 'Ben', NULL, 't', 'b'), (4, 'Cat', 'Angel investor', 't', 'c'), (5, 'Dan', 'Designer', 't', 'd'), (6, 'Eve', NULL, 't', 'e'), (7, 'Fay', 'Investor', 't', 'f');
     INSERT INTO messages (id, person_id, channel, from_me, body, sent_at) VALUES (1, 2, 't', 0, 'x', '2026-01-01T00:00:00Z');

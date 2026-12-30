@@ -1,33 +1,41 @@
 import { useState, type FormEvent } from 'react'
 import { Pencil } from 'lucide-react'
+import { PersonAccess } from '@/components/ai-access'
 import { When } from '@/components/when'
 import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
 import { Drawer, DrawerHeader, Title } from '@/components/drawer'
 import { Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
+import { EVENT, EventList } from '@/components/events'
 import { Answer, LINK, Note } from '@/components/panel'
 import { GroupLink, Initials } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
-import { SourceLabel } from '@/components/source-icon'
+import { SourceIcon, SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { INSIGHT, type Contact, type Fact, type Group, type Insight, type Message, type Person, type Props } from '@/lib/api'
+import type { Someone } from '@/lib/ai'
+import { INSIGHT, type BrainEvent, type Contact, type Fact, type Group, type Insight, type Message, type Person, type Props } from '@/lib/api'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
-import { openPerson } from '@/lib/router'
+import { hrefTo, openPerson } from '@/lib/router'
 import { isSignal } from '@/lib/signals'
 import { useBrain } from '@/store'
 
-type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[]
-  nameSource: string | null; groups: Group[]; groupMessageCount: number; groupMessages: (Message & { group: Group })[] }
+type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[]; events: BrainEvent[]
+  aiPrivate: boolean; aiReads: boolean; modelFacts: number; sameElsewhere: Someone[]
+  nameSource: string | null; groups: Group[]; groupMessageCount: number; groupMessages: (Message & { group: Group })[]
+  mentionedIn: { id: string; title: string; scope: string }[] }
 
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
-    id name: displayName nameSource company role email source isMe notes props messageCount lastMessageAt talkedTo
+    id name: displayName nameSource company role email source isMe notes props messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt
+    aiPrivate aiReads modelFacts sameElsewhere { id name source }
     facts { id kind value saidAt stale }
     insights { ${INSIGHT} }
+    events(limit: 30) { ${EVENT} }
     messages(limit: $limit) { id channel fromMe body sentAt }
+    mentionedIn { id title scope }
     groups { id name source memberCount }
     groupMessageCount
     groupMessages(limit: 20) { id channel fromMe body sentAt group { id name } }
@@ -111,11 +119,14 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
       {!person.isMe && (
         <p className="text-muted-foreground">
           From <SourceLabel source={person.source} />. {NAME_FROM[person.nameSource ?? '']}{' '}
-          {person.messageCount === 0
-            ? person.groupMessageCount ? "You've only met in groups." : 'No messages yet.'
-            : `${plural(person.messageCount, 'message')}. Last contact ${ago(person.lastMessageAt!)}.${person.talkedTo ? '' : " You've never written back."}`}
+          {[
+            [person.messageCount && plural(person.messageCount, 'message'), person.meetingCount && plural(person.meetingCount, 'meeting'), person.callCount && plural(person.callCount, 'call')].filter(Boolean).join(', ') || (person.groupMessageCount ? "You've only met in groups" : 'No messages yet'),
+            person.lastContactAt && `Last contact ${ago(person.lastContactAt)}`,
+            person.messageCount > 0 && !person.talkedTo && "You've never written back",
+          ].filter(Boolean).join('. ')}.
         </p>
       )}
+      {!person.isMe && <PersonAccess person={person} />}
       <PropsEditor on="PERSON" id={person.id} props={person.props} name={person.name} />
       {person.notes && <p className="break-words whitespace-pre-line">{person.notes}</p>}
 
@@ -150,6 +161,20 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
                   </p>
                   <p className="break-words text-muted-foreground"><LinkedText>{i.body}</LinkedText></p>
                 </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {person.events.length > 0 && <Meetings events={person.events} />}
+      {person.mentionedIn.length > 0 && (
+        <section>
+          <Title>Mentioned in your notes</Title>
+          <ul className="flex flex-col gap-1.5">
+            {person.mentionedIn.map((n) => (
+              <li key={n.id} className="flex items-start gap-2.5">
+                <SourceIcon source={n.scope} alone className="mt-[0.15em]" />
+                <a href={hrefTo('notes', { note: n.id })} className={`${LINK} min-w-0 truncate hover:underline`}>{n.title}</a>
               </li>
             ))}
           </ul>
@@ -211,5 +236,21 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
         </section>
       )}
     </div>
+  )
+}
+
+const FIRST_MEETINGS = 5
+function Meetings({ events }: { events: BrainEvent[] }) {
+  const [all, setAll] = useState(false)
+  return (
+    <section>
+      <Title>{events.every((e) => e.kind === 'call') ? 'Calls' : events.every((e) => e.kind === 'meeting') ? 'Meetings' : 'Meetings and calls'}</Title>
+      <EventList events={all ? events : events.slice(0, FIRST_MEETINGS)} />
+      {!all && events.length > FIRST_MEETINGS && (
+        <button type="button" onClick={() => setAll(true)} className={`${LINK} mt-2 text-foreground`}>
+          Show more
+        </button>
+      )}
+    </section>
   )
 }

@@ -28,6 +28,9 @@ docker compose run --rm ingest data/device/slack.jsonl --no-llm
 pnpm ingest:device --clean      # delete the file, and what was kept from Slack
 ```
 
+Slack starts switched off for AI: no model reads any of it until you [switch it on](guide.md#keep-people-and-sources-away-from-ai) under **Sources**. Before you do, tag channels
+that should never be read `#private` on the **Groups** page, and keep people away from AI under **People**.
+
 | Option | |
 | --- | --- |
 | `--groups known` | the default: channels and group chats in which you wrote something, with what people you know wrote there and your own words in between. People you know are those you have a direct chat with, and your contacts |
