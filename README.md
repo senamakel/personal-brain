@@ -42,9 +42,32 @@ Stage 3 sends cleaned chat text to OpenRouter, restricted to hosts that don't re
 on it. Use `--no-llm` to skip it, or point it at a local model (see `.env.example`). Use
 `--limit 5` to try a few requests first. If it stops partway, `pnpm ingest` continues.
 
+## Find insights
+
+```sh
+pnpm worker --once     # work through the queue, then stop
+pnpm worker            # keep running and pick up new jobs as you ingest
+pnpm worker --enqueue  # also queue people the agents haven't looked at since their last messages
+```
+
+Ingesting a new need, offer or plan queues a job for that person. Three small LangChain agents work
+through them:
+
+- The **matchmaker** looks for someone who offers what they need, or needs what they offer.
+- The **follow-up** agent looks for a promise you haven't kept, a question you never answered,
+  or a plan with a date coming up.
+- The **critic** rereads the cited messages and rejects whatever they don't support. Only what
+  it approves shows up under Insights.
+
+The worker uses the same provider settings and privacy limits as stage 3, only sends cleaned text, and
+keeps LangChain's tracing off. It costs money, so `pnpm dev` never starts it. With the default model a
+job costs roughly $0.0004. Use `--limit 10` to try a few first, `--concurrency` to change how many run at
+once and `--verbose` to see what the critic rejected. Set `AGENT_MODEL` to use a different model from the
+ingest stage. Expect some weak insights: these are small models.
+
 ## Layout
 
-- `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`.
+- `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`, the agents and their queue in `agents/`.
 - `src/`: Vite, React, shadcn/ui, a Zustand store, and a three.js graph (`react-force-graph-3d`).
 - `data/`: your database and raw exports. Gitignored. Set `BRAIN_DB` to use another path.
 
@@ -55,8 +78,8 @@ and never commit them.
 
 ## Not built yet
 
-A WhatsApp reader, merging the same person across sources, and a built-in agent runner. For now, point
-any coding agent at this repo; `AGENTS.md` tells it how to use the data.
+A WhatsApp reader, and merging the same person across sources. You can also point any coding agent at
+this repo; `AGENTS.md` tells it how to use the data.
 
 ## License
 
