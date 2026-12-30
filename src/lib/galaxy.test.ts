@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { GraphPerson } from './api.ts'
-import { armColor, layOut, type Star } from './galaxy.ts'
+import { armColor, layOut, orbit, type Star } from './galaxy.ts'
 import { SIGNALS } from './signals'
 
 const NOW = Date.parse('2026-12-30T00:00:00Z')
@@ -50,4 +50,13 @@ test('constellations next to each other differ in colour, and none looks like a 
     expect(apart(armColor(i), armColor(i + 1))).toBeGreaterThan(50)
     for (const { color } of Object.values(SIGNALS)) expect(apart(armColor(i), color)).toBeGreaterThan(90)
   }
+})
+
+test('the sources go around you, evenly and all at the same distance', () => {
+  const planets = orbit([{ source: 'linkedin', count: 9, notes: false }, { source: 'whatsapp', count: 5, notes: false }, { source: 'notion', count: 7, notes: true }])
+  expect(planets.map((p) => p.source)).toEqual(['linkedin', 'whatsapp', 'notion'])
+  const gaps = planets.map((p, i) => Math.hypot(p.at.x - planets[(i + 1) % 3].at.x, p.at.z - planets[(i + 1) % 3].at.z))
+  for (const gap of gaps) expect(gap).toBeCloseTo(gaps[0])
+  for (const { at } of planets) expect(Math.hypot(at.x, at.z)).toBeCloseTo(50)
+  expect(orbit([])).toEqual([])
 })

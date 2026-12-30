@@ -9,6 +9,9 @@ import { toDate } from '@/lib/format'
  */
 export type Star = { id: string; index: number; x: number; y: number; z: number; place: 'me' | 'talked' | 'heard' | 'quiet'; topic: string | null }
 export type Constellation = { name: string; people: string[]; lines: [Star, Star][]; label: Point; color: string }
+/** A source, with people or else only notes */
+export type Network = { source: string; count: number; notes: boolean }
+export type Planet = Network & { at: Point }
 export type Ring = { radius: number; label: string }
 export type Galaxy = { stars: Star[]; byId: Map<string, Star>; constellations: Constellation[]; rings: Ring[] }
 type Point = { x: number; y: number; z: number }
@@ -38,6 +41,11 @@ export function chance(id: string, salt: number) {
 export const twist = (radius: number) => 1.25 * Math.log(radius / TALKED[0])
 const at = (radius: number, angle: number, y = 0): Point => ({ x: Math.cos(angle) * radius, y, z: Math.sin(angle) * radius })
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+
+const ORBIT = 50
+/** The sources go around you like planets, a little above the stars, biggest first. */
+export const orbit = (networks: Network[]): Planet[] =>
+  networks.map((n, i) => ({ ...n, at: at(ORBIT, ((i + 0.5) / networks.length) * Math.PI * 2, 6) }))
 
 /** Joins the stars with the shortest lines that connect them all. */
 function join(stars: Star[]) {

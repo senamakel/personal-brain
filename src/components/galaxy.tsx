@@ -1,26 +1,32 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Color } from 'three'
 import { createScene, type Intro } from '@/components/galaxy-scene'
+import { SourceIcon, sourceName } from '@/components/source-icon'
+import type { NameCount } from '@/lib/api'
 import type { Lead } from '@/pages/overview'
-import { ago } from '@/lib/format'
-import { inTouch, layOut, type Star } from '@/lib/galaxy'
-import { openPerson, useRoute } from '@/lib/router'
+import { ago, plural } from '@/lib/format'
+import { inTouch, layOut, orbit, type Star } from '@/lib/galaxy'
+import { hrefTo, openPerson, useRoute } from '@/lib/router'
 import { isSignal, SIGNALS, type SignalKind } from '@/lib/signals'
 import { cn } from '@/lib/utils'
 import { useBrain, useFocus, useNetwork } from '@/store'
 
 const CALM_LABELS = 14
 const MAX_LABELS = 40
+const LOGO = 'pointer-events-auto flex size-7 cursor-pointer items-center justify-center border border-white/15 bg-[#060606]/85 transition hover:border-white/60 hover:bg-[#1c1c1c] focus-visible:outline-2 focus-visible:outline-ring'
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type Spot = { x: number; y: number; z: number }
 /** Earlier ones win when two would overlap. */
 type Tag = { key: string; at: Spot; lift: number; content: ReactNode }
 
-export default function Galaxy({ leads, intros }: { leads: Lead[]; intros: Intro[] }) {
+export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros: Intro[]; notes: NameCount[] }) {
   const network = useNetwork()
   const { people, connections } = network
   const topics = useBrain((s) => s.topics)
+  const scopes = useBrain((s) => s.scopes)
+  const scope = useBrain((s) => s.scope)
+  const setScope = useBrain((s) => s.setScope)
   const found = useFocus(network)
   const selected = useRoute().params.get('person')
   const [chosen, setTopic] = useState<string | null>(null)
@@ -84,12 +90,20 @@ export default function Galaxy({ leads, intros }: { leads: Lead[]; intros: Intro
 
   useEffect(() => scene.current?.visit(selected), [galaxy, selected])
 
+  const planets = useMemo(
+    () => orbit([
+      ...scopes.filter((s) => s.people > 0 && s.name !== 'manual').map((s) => ({ source: s.name, count: s.people, notes: false })),
+      ...notes.filter((n) => n.count > 0 && !scopes.some((s) => s.name === n.name && s.people > 0)).map((n) => ({ source: n.name, count: n.count, notes: true })),
+    ]),
+    [scopes, notes],
+  )
+
   const labels = useMemo((): Tag[] => {
     const name = (id: string, strong = false): Tag[] => {
       const star = galaxy.byId.get(id)
       if (!star) return []
-      const { isMe, name } = people[star.index]
-      return [{ key: id, at: star, lift: isMe ? 16 : 11, content: <span className={cn('text-[11px] text-[#cfcfcf]', (strong || isMe) && 'text-[13px] font-medium text-white')}>{isMe ? 'You' : name}</span> }]
+      const { isMe, name, source } = people[star.index]
+      return [{ key: id, at: star, lift: isMe ? 16 : 11, content: <span className={cn('text-[11px] text-[#cfcfcf]', (strong || isMe) && 'text-[13px] font-medium text-white')}>{isMe ? 'You' : <><SourceIcon source={source} className="mr-1 size-2.5 align-[-0.1em]" />{name}</>}</span> }]
     }
     const me = galaxy.stars.find((s) => s.place === 'me')
     // Those with the most messages are the ones you'd recognise.
@@ -101,6 +115,22 @@ export default function Galaxy({ leads, intros }: { leads: Lead[]; intros: Intro
     return [
       ...(selected ? name(selected, true) : []),
       ...(me ? name(me.id) : []),
+      ...(selected || lit ? [] : planets.map((p): Tag => {
+        const label = `${sourceName(p.source)}, ${p.notes ? plural(p.count, 'note') : plural(p.count, 'person', 'people')}`
+        const look = cn(LOGO, scope && scope !== p.source && 'opacity-40', scope === p.source && 'border-foreground')
+        return {
+          key: `source ${p.source}`,
+          at: p.at,
+          lift: 0,
+          content: p.notes ? (
+            <a href={hrefTo('notes', { source: p.source })} aria-label={label} title={label} className={look}><SourceIcon source={p.source} className="size-4" /></a>
+          ) : (
+            <button type="button" aria-pressed={scope === p.source} aria-label={label} title={label} onClick={() => setScope(scope === p.source ? null : p.source)} className={look}>
+              <SourceIcon source={p.source} className="size-4" />
+            </button>
+          ),
+        }
+      })),
       ...(lit ? [] : galaxy.rings.map((r): Tag => ({
         key: r.label,
         // On the side that faces the camera at first.
@@ -129,7 +159,7 @@ export default function Galaxy({ leads, intros }: { leads: Lead[]; intros: Intro
       }))),
       ...names.flatMap((id) => name(id)),
     ]
-  }, [galaxy, people, signalOf, found, constellation, topic, selected, lit])
+  }, [galaxy, people, signalOf, found, constellation, topic, selected, lit, planets, scope, setScope])
 
   // Moves the labels along with the stars, without React rendering every frame.
   useLayoutEffect(() => {

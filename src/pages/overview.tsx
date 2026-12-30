@@ -7,7 +7,7 @@ import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/com
 import { PersonLink } from '@/components/person'
 import { SourceLabel } from '@/components/source-icon'
 import { When } from '@/components/when'
-import { FACT, INSIGHT, type BrainEvent, type FactWithPerson, type PersonRef, type Insight, type Stats } from '@/lib/api'
+import { FACT, INSIGHT, type BrainEvent, type FactWithPerson, type NameCount, type PersonRef, type Insight, type Stats } from '@/lib/api'
 import { plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo, useRoute } from '@/lib/router'
@@ -19,12 +19,13 @@ const Galaxy = lazy(() => import('@/components/galaxy'))
 
 /** Only what is shown, because there are hundreds of them. */
 export type Lead = Pick<FactWithPerson, 'id' | 'kind' | 'value' | 'saidAt'> & { person: PersonRef }
-type Data = { stats: Stats; insights: Insight[]; leads: Lead[]; matches: { people: { id: string }[] }[]; events: BrainEvent[] }
+type Data = { stats: Stats; insights: Insight[]; leads: Lead[]; matches: { people: { id: string }[] }[]; events: BrainEvent[]; importedNotes: { sources: NameCount[] } }
 const QUERY = `query ($scope: String) {
   stats(scope: $scope) { people talkedTo messages facts insights activity { month sent received } factKinds { name count } }
   insights(scope: $scope, status: "open", limit: 5) { ${INSIGHT} }
   leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { id kind value saidAt person { id name: displayName } }
   matches: insights(scope: $scope, status: "open", limit: 500) { people { id } }
+  importedNotes(limit: 0) { sources { name count } }
   events(scope: $scope, upcoming: true, limit: 5) { ${EVENT} }
 }`
 
@@ -38,6 +39,7 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 
+const NO_NOTES: NameCount[] = []
 const NO_LEADS: Lead[] = []
 
 const More = ({ to, params, children }: { to: string; params?: Record<string, string>; children: string }) => (
@@ -78,7 +80,7 @@ export function Overview() {
             {graphLoaded && (
               <SceneBoundary>
                 <Suspense>
-                  <Galaxy leads={data?.leads ?? NO_LEADS} intros={intros} />
+                  <Galaxy leads={data?.leads ?? NO_LEADS} intros={intros} notes={data?.importedNotes.sources ?? NO_NOTES} />
                 </Suspense>
               </SceneBoundary>
             )}

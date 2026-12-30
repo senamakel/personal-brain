@@ -13,7 +13,8 @@ pnpm mcp    # lets Claude and others read it, see mcp.md
 pnpm demo   # the same with a made-up network, on http://localhost:5174 (separate database)
 ```
 
-In the galaxy, you are the star in the middle and the sooner you last talked to someone, the closer
+The logos around you in the galaxy are your sources: click one to see only its people, or its notes if it has no people.
+You are the star in the middle and the sooner you last talked to someone, the closer
 they are. People with something in common share an arm, joined as a constellation: click its name to
 light it up. Give someone a `topic: Climate` property to put them in a constellation of your own.
 Orange people need something, green ones offer something and pink ones have plans. Arcs are introductions
