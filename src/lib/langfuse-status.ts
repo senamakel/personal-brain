@@ -14,11 +14,11 @@ export function describe({ status, problem, traced }: LangfuseDay): { level: 'go
   if (!traced.last) return { level: 'good', title: 'Langfuse is running', lines: ['No model calls yet'] }
   const sum = (key: 'calls' | 'errors' | 'cost') => traced.groups.reduce((n, g) => n + g[key], 0)
   const [calls, errors] = [sum('calls'), sum('errors')]
-  const last = `Last call ${ago(traced.last.at)}`
+  const last = `Last ${ago(traced.last.at)}`
   if (calls === 0) return { level: 'good', title: 'Langfuse is running', lines: [last] }
   return {
     level: errors > 0 ? 'warn' : 'good',
-    title: errors > 0 ? `${plural(errors, 'call')} failed in 24 h` : 'Langfuse is running',
-    lines: [`${plural(calls, 'call')}, ${dollars(sum('cost'))} in 24 h`, last],
+    title: errors > 0 ? `${plural(errors, 'call')} failed (24 h)` : 'Langfuse is running',
+    lines: [`${plural(calls, 'call')}, ${dollars(sum('cost'))}`, last],
   }
 }
