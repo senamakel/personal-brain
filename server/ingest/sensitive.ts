@@ -1,10 +1,14 @@
 /** A number that could be a code: "482913", "482 913", "G-482913". */
-const CODE = String.raw`(?<![\p{L}\p{N}.,+/-])(?:[A-Z]{1,3}-)?\d(?:[ -]?\d){3,7}(?![\p{N}/])(?![.,]\d)`
-/** What such a code is called. Not zip, area or discount codes. */
-const CODE_NAME = String.raw`(?:(?<!(?:zip|postal|area|country|dress|promo|discount|voucher|referral|invite|source|qr|error|coupon)[ -]?)\bcode\b|\botp\b|\bpasscode\b|one[- ]?time (?:password|pin|passcode)|verification|\b(?:m?tan|pin)\b|\bc[oó]digo\b|\bcodice\b|\bkod(?:u|unuz)?\b|[\p{L}]*code\b(?<=(?:bestätigungs|sicherheits|verifizierungs|anmelde|einmal|zugangs)code)|код|验证码|驗證碼|認証コード|認証番号|인증번호)`
+const CODE = String.raw`(?<![\p{Script=Latin}\p{Script=Cyrillic}\p{N}.,+/-])(?:[A-Z]{1,3}-)?\d(?:[ -]?\d){3,7}(?![\p{N}/])(?![.,]\d)`
+/** What only such a code is called. */
+const NAME = String.raw`(?:\botp\b|\bpasscode\b|one[- ]?time (?:password|pin|passcode|code)|\bverification\b|\b(?:login|log-?in|sign-?in|security|access|confirmation|activation|authentication) code\b|\bm?tan\b|(?:bestätigungs|sicherheits|verifizierungs|anmelde|einmal|zugangs)code|verificaci[oó]n|di verifica|doğrulama|подтверждения|验证码|驗證碼|認証コード|認証番号|인증번호)`
+/** "Code" can also be a program, so here the number has to come right after or before it. Not zip or discount codes. */
+const WORD = String.raw`(?<![\p{L}\p{N}])(?<!(?:zip|postal|post|area|country|dress|promo|discount|voucher|referral|invite|source|qr|error|coupon)[ -]?)(?:code|pin|c[oó]digo|codice|kodu?|код)(?![\p{L}\p{N}])`
 const ONE_TIME = [
-  new RegExp(`${CODE_NAME}[^\\n]{0,60}?${CODE}`, 'iu'),
-  new RegExp(`${CODE}[^\\n]{0,60}?${CODE_NAME}`, 'iu'),
+  new RegExp(`${NAME}[^\\n]{0,60}?${CODE}`, 'iu'),
+  new RegExp(`${CODE}[^\\n]{0,60}?${NAME}`, 'iu'),
+  new RegExp(`${WORD}\\s*(?:is|was|ist|es|è)?\\s*[:=-]?\\s*${CODE}`, 'iu'),
+  new RegExp(`${CODE}\\s+(?:is|as|ist|es|è)\\s+[^\\n]{0,30}?${WORD}`, 'iu'),
 ]
 /** Nobody chats about a code in a whole page, but such a page may well have a number in it. */
 const MAX_CODE_CHARS = 400

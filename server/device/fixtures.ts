@@ -13,8 +13,8 @@ export function makeDb(path: string, tables: Record<string, Row[]>, keepOpen = f
   const db = new DatabaseSync(path)
   if (keepOpen) db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0')
   for (const [table, rows] of Object.entries(tables)) {
-    const columns = Object.keys(rows[0]).filter((c) => c !== 'ROWID')
-    db.exec(`CREATE TABLE "${table}" (${columns.map((c) => `"${c}"`).join(', ')})`)
+    const columns = Object.keys(rows[0]).map((c) => (c === 'ROWID' ? 'ROWID INTEGER PRIMARY KEY' : `"${c}"`))
+    db.exec(`CREATE TABLE "${table}" (${columns.join(', ')})`)
     for (const row of rows) {
       const keys = Object.keys(row)
       db.prepare(`INSERT INTO "${table}" (${keys.map((k) => `"${k}"`).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...Object.values(row))
