@@ -1,4 +1,5 @@
 import type { Db } from './db.ts'
+import { withheld } from './ai/access.ts'
 import { embedConfig } from './documents/config.ts'
 import { countDocuments } from './documents/embed.ts'
 import { AGENTS, CLEANERS, CRITIC, DOCUMENT_BUILDER, embeddingModel, EXTRACTORS, factModel, jsonlReader, SOURCES, type ToolInfo } from './ingest/catalog.ts'
@@ -28,6 +29,8 @@ export const pipelineTypes = /* GraphQL */ `
     pending: Int!
     "Only tracked for agents. A failed extraction stays pending."
     failed: Int!
+    "Messages kept away from AI, by person or because the source is off. Only for extract and embed."
+    skipped: Int!
     "Only stored for agents"
     tokens: Int!
     cost: Float!
@@ -52,9 +55,9 @@ export const pipelineTypes = /* GraphQL */ `
   }
 `
 
-type Counts = { done?: number; pending?: number; failed?: number; tokens?: number; cost?: number; output?: number }
+type Counts = { done?: number; pending?: number; failed?: number; skipped?: number; tokens?: number; cost?: number; output?: number }
 type PeopleRow = { source: string; n: number; last: string }
-type MessageRow = { source: string; n: number; cleaned: number; extracted: number }
+type MessageRow = { source: string; n: number; cleaned: number; extracted: number; waiting: number }
 type FactRow = { source: string; origin: string; kind: string; n: number }
 type JobRow = { source: string; kind: string; done: number; pending: number; failed: number; tokens: number; cost: number }
 type InsightRow = { source: string; agent: string; n: number }
@@ -63,14 +66,15 @@ export const labelOf = (source: string) => (Object.hasOwn(SOURCES, source) ? SOU
 const STATUSES = ['active', 'ready', 'planned']
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 const stage = (key: string, label: string, counts: Counts, tools: (ToolInfo & Counts)[]) => ({
-  key, label, done: 0, pending: 0, failed: 0, tokens: 0, cost: 0, output: 0, ...counts, tools,
+  key, label, done: 0, pending: 0, failed: 0, skipped: 0, tokens: 0, cost: 0, output: 0, ...counts, tools,
 })
 
 export function pipelines(db: Db) {
   const all = <T>(sql: string) => db.prepare(sql).all() as T[]
   const people = all<PeopleRow>("SELECT source, count(*) AS n, max(created_at) AS last FROM people WHERE source <> 'manual' GROUP BY 1")
   const messages = all<MessageRow>(
-    `SELECT channel AS source, count(*) AS n, count(clean_body) AS cleaned, count(extracted_at) AS extracted
+    `SELECT channel AS source, count(*) AS n, count(clean_body) AS cleaned, count(extracted_at) AS extracted,
+       (SELECT count(*) FROM ai_messages a WHERE a.channel = messages.channel AND a.extracted_at IS NULL) AS waiting
      FROM messages WHERE channel <> 'manual' GROUP BY 1`,
   )
   const facts = all<FactRow>('SELECT p.source, f.origin, f.kind, count(*) AS n FROM facts f JOIN people p ON p.id = f.person_id GROUP BY 1, 2, 3')
@@ -87,13 +91,14 @@ export function pipelines(db: Db) {
 
   const embedder = embedConfig()
   const documents = countDocuments(db, embedder)
+  const kept = new Map(withheld(db).map((w) => [w.source, w.off ? w.messages : w.privateMessages]))
 
   const sources = new Set([...Object.keys(SOURCES), ...people.map((p) => p.source), ...messages.map((m) => m.source)])
   return [...sources]
     .map((source) => {
       const from = <T extends { source: string }>(rows: T[]) => rows.filter((r) => r.source === source)
       const [{ n: persons, last } = { n: 0, last: null }] = from(people)
-      const [{ n: texts, cleaned, extracted } = { n: 0, cleaned: 0, extracted: 0 }] = from(messages)
+      const [{ n: texts, cleaned, extracted, waiting } = { n: 0, cleaned: 0, extracted: 0, waiting: 0 }] = from(messages)
       const { documents: texted, vectors } = documents.find((d) => d.scope === source) ?? { documents: 0, vectors: 0 }
       const known = Object.hasOwn(SOURCES, source) ? SOURCES[source] : undefined
       const active = persons + texts > 0
@@ -125,14 +130,14 @@ export function pipelines(db: Db) {
             ...CLEANERS.map((tool) => ({ ...tool, ...cleaning })),
             ...Object.entries(EXTRACTORS).map(([kind, tool]) => ({ ...tool, output: sum(byRule.filter((f) => f.kind === kind).map((f) => f.n)) })),
           ]),
-          stage('extract', 'Extract facts', { done: extracted, pending: texts - extracted, output: sum(byModel.map((f) => f.n)) },
+          stage('extract', 'Extract facts', { done: extracted, pending: waiting, skipped: kept.get(source) ?? 0, output: sum(byModel.map((f) => f.n)) },
             byModel.length
               ? [...new Set(byModel.map((f) => f.origin))].map((model) => ({
                   ...factModel(model), output: sum(byModel.filter((f) => f.origin === model).map((f) => f.n)),
                 }))
               : [{ ...factModel(), output: 0 }],
           ),
-          stage('embed', 'Embed', { done: vectors, pending: texted - vectors, output: texted }, [
+          stage('embed', 'Embed', { done: vectors, pending: texted - vectors, skipped: kept.get(source) ?? 0, output: texted }, [
             { ...DOCUMENT_BUILDER, done: texted },
             { ...embeddingModel(embedder?.model), done: vectors, pending: texted - vectors },
           ]),

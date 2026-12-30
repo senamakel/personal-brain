@@ -4,7 +4,7 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages'
 import { createAgent, createMiddleware } from 'langchain'
 import { disableTracing } from '../agents/no-tracing.ts'
-import { deep, forAi, hideNames, PRIVATE_NAME, restrictions, unchanged } from '../ai/access.ts'
+import { forAi, hideNames, PRIVATE_NAME, restrictions, unchanged } from '../ai/access.ts'
 import { checkedBy } from '../ai/model-fetch.ts'
 import type { Db } from '../db.ts'
 import { NO_TRACE, type Trace } from '../tracing.ts'
@@ -158,7 +158,8 @@ export async function answer(q: Question): Promise<Answer> {
   disableTracing()
   const { db, emit, today = new Date(), limits = LIMITS } = q
   const started = Date.now()
-  const check = unchanged(db)
+  /** Throws once somebody was kept away from AI after this began: what was looked up so far may be about them. */
+  const stillAllowed = unchanged(db)
   const outOfTime = AbortSignal.timeout(limits.ms)
   const signal = AbortSignal.any([q.signal, outOfTime])
   const seen = nothingSeen()
@@ -210,7 +211,7 @@ export async function answer(q: Question): Promise<Answer> {
   const meter = createMiddleware({
     name: 'Meter',
     wrapModelCall: async (request, next) => {
-      check()
+      stillAllowed()
       const over = reached(1)
       // It went on although it was told to answer.
       if (over) throw new LimitReached(over)
@@ -252,14 +253,14 @@ export async function answer(q: Question): Promise<Answer> {
       streamed = true
       write(filter.push(text))
     })
-    await checkedBy(check, () => agent.invoke({ messages }, { signal, recursionLimit: 100, callbacks: [tokens] }))
+    await checkedBy(stillAllowed, () => agent.invoke({ messages }, { signal, recursionLimit: 100, callbacks: [tokens] }))
     if (limit) return result('done', `This question reached its limit of ${limit}, so the answer may be incomplete. Ask a narrower question to go further.`)
     if (!parts.some((p) => p.type === 'text')) return result('failed', 'The model gave no answer. Try again, or choose another CHAT_MODEL.')
     return result('done', null)
   } catch (err) {
     if (q.signal.aborted) return result('stopped', null)
     try {
-      check()
+      stillAllowed()
     } catch {
       return result('failed', 'You kept someone or something away from AI while this was being answered, so it was stopped before the model got more. Ask again.')
     }
