@@ -132,7 +132,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
   return (
     <section aria-label={label} className={cn(CARD, 'overflow-hidden', inScope && 'border-[#4aa3ff]/50 shadow-[0_0_40px_-12px_#4aa3ff80]')}>
       <div className="flex flex-col gap-4 p-4 md:p-5 xl:flex-row xl:items-center xl:gap-6">
-        <header className="xl:w-44 xl:shrink-0">
+        <header className="xl:w-52 xl:shrink-0">
           <div className="flex items-center gap-2.5">
             <h2 className="text-lg font-semibold tracking-tight">{label}</h2>
             <span className={cn('rounded-full px-2 py-0.5 text-xs', active ? 'bg-[#4aa3ff]/15 text-[#a9d2ff]' : 'bg-white/[0.07] text-muted-foreground')}>
@@ -143,22 +143,23 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
             {active ? `${plural(people, 'person', 'people')}, ${plural(messages, 'message')}` : 'Can be imported. No data yet.'}
           </p>
           {lastImportAt && <p className="text-xs text-muted-foreground">New people {ago(lastImportAt)}</p>}
+          {!active && command && (
+            <div className="mt-2">
+              <CopyCommand command={command} />
+            </div>
+          )}
           {inScope && <p className="mt-1 text-xs text-[#a9d2ff]">Your current scope</p>}
         </header>
-        {active ? (
-          <ol className="flex min-w-0 flex-1 flex-col md:flex-row">
-            {stages.map((s, i) => (
-              <li key={s.key} className="flex min-w-0 flex-1 flex-col md:flex-row md:first:flex-[0.88]">
-                {i > 0 && <Pipe flowing={s.pending > 0} />}
-                <StageButton stage={s} pipeline={pipeline} open={s === selected} />
-              </li>
-            ))}
-          </ol>
-        ) : (
-          command && <CopyCommand command={command} />
-        )}
+        <ol className="flex min-w-0 flex-1 flex-col md:flex-row">
+          {stages.map((s, i) => (
+            <li key={s.key} className="flex min-w-0 flex-1 flex-col md:flex-row md:first:flex-[0.88]">
+              {i > 0 && <Pipe flowing={s.pending > 0} />}
+              <StageButton stage={s} pipeline={pipeline} open={s === selected} />
+            </li>
+          ))}
+        </ol>
       </div>
-      {active && selected && <StageDetail key={selected.key} stage={selected} source={source} command={STAGES[selected.key].command ?? command} />}
+      {selected && <StageDetail key={selected.key} stage={selected} source={source} command={STAGES[selected.key].command ?? command} />}
     </section>
   )
 }
@@ -208,7 +209,9 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
         {(stage.pending > 0 || all === 0) && <span className="min-w-1.5 rounded-full bg-[#4aa3ff]/20" style={{ flexGrow: stage.pending || 1 }} />}
       </span>
       <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground md:flex-col">
-        {stage.key === 'import' ? (
+        {all === 0 ? (
+          <span>{stage.key === 'import' ? 'Waiting for an export' : 'Nothing to do yet'}</span>
+        ) : stage.key === 'import' ? (
           <>
             <span>{count(pipeline.messages, 'message')}</span>
             <span>{pipeline.people === 1 ? '1 person' : `${short(pipeline.people)} people`}</span>
@@ -216,7 +219,7 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
         ) : (
           <>
             <span>
-              {all === 0 ? 'Nothing to do yet' : stage.pending > 0 ? <strong className="font-medium text-foreground">{count(stage.pending, unit)} to go</strong> : `${count(stage.done, unit)} done`}
+              {stage.pending > 0 ? <strong className="font-medium text-foreground">{count(stage.pending, unit)} to go</strong> : `${count(stage.done, unit)} done`}
             </span>
             {stage.failed > 0 ? (
               <span className="flex items-center gap-1 text-destructive">

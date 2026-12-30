@@ -6,7 +6,7 @@ import { PersonLink } from '@/components/person'
 import { FACT, INSIGHT, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
 import { plural, short, sourceName } from '@/lib/format'
 import { useQuery } from '@/lib/query'
-import { hrefTo } from '@/lib/router'
+import { hrefTo, useRoute } from '@/lib/router'
 import { SIGNAL_KINDS, SIGNALS } from '@/lib/signals'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
@@ -44,6 +44,8 @@ export function Overview() {
   const graphLoaded = useBrain((s) => s.graphLoaded)
   const query = useQuery<Data>(QUERY, { scope })
   const { data } = query
+  // The camera flies up close to them, right behind the number.
+  const selected = useRoute().params.has('person')
   const empty = data?.stats.people === 0 && !scope
 
   useEffect(() => void loadGraph(), [loadGraph])
@@ -53,7 +55,7 @@ export function Overview() {
       <div className="grid gap-4 md:gap-5 xl:grid-cols-3">
         <section className={cn(CARD, 'relative flex flex-col overflow-hidden bg-[#070c13] xl:col-span-2')}>
           {/* Beside the brain where there is room, above it on a phone. */}
-          <div className="pointer-events-none z-10 px-5 pt-4 md:absolute md:p-7">
+          <div className={cn('pointer-events-none z-10 px-5 pt-4 transition-opacity md:absolute md:p-7', selected && 'md:opacity-0')}>
             <h1 className="sr-only">Overview</h1>
             {data && !empty && (
               <p className="flex items-baseline gap-2.5 text-sm text-muted-foreground md:flex-col md:gap-1">
@@ -62,7 +64,7 @@ export function Overview() {
               </p>
             )}
           </div>
-          <div className={cn('relative md:h-[440px]', empty ? 'h-[480px]' : 'h-[300px]')}>
+          <div className={cn('relative flex-1 md:min-h-[440px]', empty ? 'min-h-[480px]' : 'min-h-[300px]')}>
             {graphLoaded && (
               <SceneBoundary>
                 <Suspense>

@@ -28,6 +28,8 @@ const ORIGIN = { x: 0, y: 0, z: 0 }
 /** Above this many people, plain links are only drawn for the selected person. */
 const MAX_LINKS_FOR = 400
 const MAX_LABELS = 60
+/** How many when nobody is picked out */
+const CALM_LABELS = 16
 const sphere = new SphereGeometry(1, 20, 14)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -164,8 +166,8 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
 
   const labelled = useMemo(() => {
     if (focus) return new Set([...focus].slice(0, MAX_LABELS))
-    const ids = people.length <= MAX_LABELS / 2 ? people.map((p) => p.id) : [...signalOf.keys()]
-    return new Set(ids.slice(0, MAX_LABELS / 2))
+    const ids = people.length <= CALM_LABELS ? people.map((p) => p.id) : [...signalOf.keys()]
+    return new Set(ids.slice(0, CALM_LABELS))
   }, [focus, people, signalOf])
 
   const colorOf = (node: Person) => {
@@ -186,7 +188,8 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
       const core = new Mesh(sphere, new MeshBasicMaterial({ color, transparent: !lit, opacity: lit ? 1 : 0.15 }))
       core.scale.setScalar(r)
       group.add(core)
-      if (lit) {
+      // Thousands of faint glows cost half the frame rate and can't be told apart.
+      if (lit && (!large || bright || active || focus)) {
         const glow = new Sprite(
           new SpriteMaterial({
             map: glowTexture,
@@ -277,7 +280,8 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
           backgroundColor="#070c13"
           showNavInfo={false}
           enableNodeDrag={false}
-          warmupTicks={60}
+          // Settles before it shows, but a big network would hold up the page for seconds.
+          warmupTicks={large ? 12 : 60}
           cooldownTime={6000}
           // The tooltip renders HTML, and imported names aren't trusted.
           nodeLabel={(node) => (labelled.has(node.id) ? '' : escapeHtml(node.name))}

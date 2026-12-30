@@ -48,7 +48,7 @@ export function People() {
         className={cn('inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring', sort === key && 'text-foreground')}
       >
         {name}
-        <ArrowDown className={cn('size-3', sort !== key && 'invisible', key === 'NAME' && 'rotate-180')} />
+        {sort === key && <ArrowDown className={cn('size-3', key === 'NAME' && 'rotate-180')} />}
       </button>
     </th>
   )
