@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Gauge, Lightbulb, Menu, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { GlobalSearch } from '@/components/global-search'
+import { LangfuseStatus } from '@/components/langfuse-status'
 import { ScopeSwitcher } from '@/components/scope-switcher'
 import { Button } from '@/components/ui/button'
 import { hrefTo } from '@/lib/router'
@@ -78,6 +79,9 @@ function PhoneMenu({ current }: { current: string }) {
             </Dialog.Close>
           </div>
           <Nav current={current} />
+          <div className="mt-auto">
+            <LangfuseStatus />
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -94,10 +98,13 @@ export function Shell({ current, children }: { current: string; children: ReactN
           {wide ? <Brand /> : <span aria-hidden className="size-2 bg-foreground" />}
         </div>
         <Nav current={current} compact={!wide} />
+        <div className="mt-auto">
+          <LangfuseStatus compact={!wide} />
+        </div>
         <Button
           variant="ghost"
           size="icon-lg"
-          className="mt-auto text-muted-foreground"
+          className="text-muted-foreground"
           aria-label={wide ? 'Collapse sidebar' : 'Expand sidebar'}
           onClick={() => useBrain.setState({ sidebarOpen: !wide })}
         >
