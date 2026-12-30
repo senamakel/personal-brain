@@ -54,12 +54,23 @@ function hasTracedReturn(mail: Mail) {
   return isMachine(path) || /=[\w.-]+\.\w+@/.test(path)
 }
 
+const BULK = 'newsletter or bulk mail'
+const LIST = 'from a mailing list or group address (see --groups)'
+
+/** The address of the list a mail came through, or an empty text if it doesn't say. Undefined for normal mail. */
+function listOf(mail: Mail) {
+  if (!mail.headers.has('list-id') && !mail.headers.has('list-post') && mail.get('precedence')?.trim().toLowerCase() !== 'list') return undefined
+  const address = /<mailto:([^<>?]+)/i.exec(mail.get('list-post') ?? '')?.[1]
+  return address ? canonical(address.trim().toLowerCase()) : ''
+}
+
 /** Why the headers say that no person wrote this, or undefined. True whoever sent it. */
 function machineMade(mail: Mail) {
   const has = (name: string) => mail.headers.has(name)
   const precedence = mail.get('precedence')?.trim().toLowerCase()
-  if (has('list-id') || has('list-post') || precedence === 'list') return 'from a mailing list'
-  if (has('list-unsubscribe') || has('feedback-id') || has('x-campaign-id') || has('x-campaignid') || precedence === 'bulk') return 'newsletter or bulk mail'
+  // Lists are looked at later, but what is bulk mail as well stays out.
+  if (has('list-id') || has('list-post') || precedence === 'list') return has('feedback-id') || !has('x-google-group-id') && has('list-unsubscribe-post') ? BULK : undefined
+  if (has('list-unsubscribe') || has('feedback-id') || has('x-campaign-id') || has('x-campaignid') || precedence === 'bulk') return BULK
   const auto = mail.get('auto-submitted')?.trim().toLowerCase()
   if ((auto && !/^no\b/.test(auto)) || has('x-autoreply') || has('x-autorespond') || precedence === 'junk' || precedence === 'auto_reply') return 'automatic answer or notification'
   if (/^\s*<\s*>/.test(mail.get('return-path') ?? '') || /^multipart\/report\b/i.test(mail.get('content-type') ?? '')) return 'automatic answer or notification'
@@ -87,6 +98,8 @@ type Found = {
   sentAt: Date
   text: string
   sensitive: boolean
+  /** The address of the mailing list it came through. */
+  list?: string
   /** Why it may be automatic. Doesn't count for somebody you wrote to. */
   doubt?: string
 }
@@ -95,7 +108,7 @@ export type MailOptions = {
   book?: AddressBook
   /** ISO 8601. */
   since?: string
-  /** Also mail with more than ten people on it. */
+  /** Also mail with more than ten people on it, and what people you wrote to sent to mailing lists. */
   groups?: boolean
   /** Only people you wrote to yourself. */
   answered?: boolean
@@ -105,6 +118,32 @@ export type MailOptions = {
   without?: Set<string>
   /** More addresses of your own. */
   me?: string[]
+}
+
+/** So many mails of one person have to end with the same line, and so large a share of them, before it counts as a signature. */
+const SAME_END = 5
+const SAME_END_SHARE = 0.2
+const END_LINES = 10
+
+/** Cuts the lines somebody ends most mails with. Mail programs don't mark every signature as one. */
+function cutSameEnds(mails: Found[]) {
+  const bySender = new Map<string, Found[]>()
+  for (const m of mails) bySender.set(canonical(m.from.email), [...(bySender.get(canonical(m.from.email)) ?? []), m])
+  const ends = new Map<Found, string>()
+  for (const own of bySender.values()) {
+    if (own.length < SAME_END) continue
+    const lines = new Map<string, number>()
+    for (const m of own) for (const l of new Set(m.text.split('\n').slice(-END_LINES).map((l) => l.trim()).filter(Boolean))) count(lines, l)
+    const same = (l: string) => !l.trim() || (lines.get(l.trim())! >= Math.max(SAME_END, own.length * SAME_END_SHARE))
+    for (const m of own) {
+      const text = m.text.split('\n')
+      let end = text.length
+      while (end > 0 && text.length - end < END_LINES && same(text[end - 1])) end--
+      // "Thanks!" every time is still an answer.
+      if (end > 0 && end < text.length) ends.set(m, text.slice(0, end).join('\n').trimEnd())
+    }
+  }
+  return ends
 }
 
 const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1)
@@ -119,6 +158,8 @@ export class Mailbox {
   readonly #own = new Map<string, number>()
   /** Where mail was delivered to. Not only yours: also the lists you are on. */
   readonly #delivered = new Set<string>()
+  /** Addresses that are a list or a group of people. */
+  readonly #lists = new Set<string>()
   readonly #authors = new Map<string, string>()
   readonly #elsewhere?: ReadonlySet<string>
   readonly skipped: Record<string, number> = {}
@@ -153,9 +194,13 @@ export class Mailbox {
     if (place.sent) count(this.#own, canonical(from.email))
     for (const a of mail.addresses('delivered-to')) this.#delivered.add(canonical(a.email))
     this.#authors.set(id, canonical(from.email))
+    const list = listOf(mail)
+    if (list) this.#lists.add(list)
     const machine = machineMade(mail)
     if (machine) return this.#skip(machine)
     if (isMachine(from.email) && !place.sent) return this.#skip('from an address nobody reads (no-reply)')
+
+    if (list !== undefined && isRole(from.email) && !place.sent) return this.#skip(LIST)
 
     const body = mail.body()
     if (body.types.has('text/calendar') || body.types.has('application/ics')) return this.#skip('calendar invitation')
@@ -185,7 +230,7 @@ export class Mailbox {
     this.#found.push({
       id, from, to, direct: Math.min(direct.length, to.length), subject, opens: !parent && !IS_REPLY.test(subject),
       parent: parent && createHash('sha256').update(parent.slice(1, -1).replace(/\s+/g, '')).digest('base64url').slice(0, 24),
-      sent: place.sent === true, sentAt, text: letter.text, doubt,
+      sent: place.sent === true, sentAt, text: letter.text, doubt, list,
       sensitive: isSensitiveMail(`${subject}\n${letter.text}`),
     })
   }
@@ -210,7 +255,7 @@ export class Mailbox {
     const received = new Map<string, number>()
     for (const m of this.#found) {
       if (mine(m)) {
-        if (m.to.length <= MAX_PEOPLE) for (const a of m.to) if (!isMachine(a.email)) wroteTo.add(canonical(a.email))
+        if (m.to.length <= MAX_PEOPLE) for (const a of m.to) if (!isMachine(a.email) && !this.#lists.has(canonical(a.email))) wroteTo.add(canonical(a.email))
       } else {
         const from = canonical(m.from.email)
         count(received, from)
@@ -234,10 +279,12 @@ export class Mailbox {
       if (mine(m)) {
         if (!others.length) return { reason: 'from you to yourself' }
         if (m.to.length > MAX_PEOPLE && !groups) return { reason: 'to more than ten people (see --groups)' }
+        const people = others.filter((a) => !this.#lists.has(canonical(a.email)))
+        if (!people.length) return { reason: 'from you to a mailing list or group address' }
         // Written to one person, whoever else gets a copy: the only one, the one who is answered, or the only one in To.
         const answeredTo = m.parent && this.#authors.get(m.parent)
-        const first = m.to.slice(0, m.direct).filter((a) => !isOwn(a))
-        const to = others.length === 1 ? others[0] : others.find((a) => canonical(a.email) === answeredTo) ?? (first.length === 1 ? first[0] : undefined)
+        const first = m.to.slice(0, m.direct).filter((a) => people.includes(a))
+        const to = people.length === 1 ? people[0] : people.find((a) => canonical(a.email) === answeredTo) ?? (first.length === 1 ? first[0] : undefined)
         if (!to) return { reason: 'from you to several people at once' }
         if (isMachine(to.email)) return { reason: 'from you to an automatic address' }
         if (!wide && isRole(to.email)) return { reason: 'with a shared address like support@ (see --wide)' }
@@ -245,6 +292,9 @@ export class Mailbox {
       }
       const from = canonical(m.from.email)
       const known = wroteTo.has(from)
+      // An address of your own can be a group too, such as you@company, and then every mail to it comes through a list.
+      const viaList = m.list !== undefined && !own.has(m.list)
+      if (this.#lists.has(from) || (viaList && !(groups && known))) return { reason: LIST }
       if (!wide && isRole(from)) return { reason: 'with a shared address like support@ (see --wide)' }
       if (!known) {
         if (answered) return { reason: 'from somebody you never wrote to (--answered)' }
@@ -256,6 +306,7 @@ export class Mailbox {
       return { with: m.from }
     }
 
+    const ends = cutSameEnds(this.#found)
     const kept: { m: Found; id: string; others: number }[] = []
     const totals = new Map<string, number>()
     const emails = new Map<string, string>()
@@ -292,7 +343,7 @@ export class Mailbox {
     for (const { m, id, others } of kept) {
       // Only what the mail itself says goes into its text, so that it is the same in every export.
       const head = [m.opens && m.subject ? `Subject: ${m.subject.slice(0, 300)}` : '', others ? `(also to ${others} ${others === 1 ? 'other person' : 'others'})` : ''].filter(Boolean).join('\n')
-      batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: head ? `${head}\n\n${m.text}` : m.text, sentAt: m.sentAt.toISOString() })
+      batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: [head, ends.get(m) ?? m.text].filter(Boolean).join('\n\n'), sentAt: m.sentAt.toISOString() })
     }
     batch.chats = [...totals].map(([id, messages]) => ({ id, name: nameFor(id), group: false, messages }))
     checkDates(app, batch.messages)
