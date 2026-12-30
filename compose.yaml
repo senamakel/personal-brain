@@ -8,7 +8,7 @@ x-app: &app
   build: .
   image: personal-brain
   init: true
-  volumes: &source
+  volumes:
     - ./server:/app/server:ro
     - ./src:/app/src:ro
     - ./index.html:/app/index.html:ro
@@ -81,7 +81,12 @@ services:
   web:
     <<: *app
     command: node_modules/.bin/vite --strictPort
-    volumes: *source
+    # Everything the page needs, and no data.
+    volumes:
+      - ./src:/app/src:ro
+      - ./index.html:/app/index.html:ro
+      - ./vite.config.ts:/app/vite.config.ts:ro
+      - ./tsconfig.json:/app/tsconfig.json:ro
     networks: [app]
     environment:
       BRAIN_HOST: 0.0.0.0
@@ -135,7 +140,7 @@ services:
       start_interval: 2s
 
   postgres:
-    image: postgres:17.11
+    image: postgres:17.12
     restart: on-failure
     env_file: .env.langfuse.local
     networks: [langfuse]
@@ -165,7 +170,7 @@ services:
       start_interval: 1s
 
   redis:
-    image: redis:7.4.7
+    image: redis:7.4.12
     restart: on-failure
     env_file: .env.langfuse.local
     command: sh -c 'exec redis-server --requirepass "$$REDIS_AUTH" --maxmemory-policy noeviction'

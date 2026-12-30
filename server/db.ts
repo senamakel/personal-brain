@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { lockDb } from './db-lock.ts'
 
 const DEFAULT_PATH = fileURLToPath(new URL('../data/brain.db', import.meta.url))
 const MIGRATIONS = new URL('./migrations/', import.meta.url)
@@ -10,7 +11,10 @@ export type Db = DatabaseSync
 
 /** Opens the database (creating it if needed) and applies any new migrations. */
 export function openDb(path = process.env.BRAIN_DB ?? DEFAULT_PATH): Db {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+  if (path !== ':memory:') {
+    mkdirSync(dirname(path), { recursive: true })
+    lockDb(path)
+  }
   const db = new DatabaseSync(path)
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
   migrate(db)
