@@ -31,7 +31,8 @@ const Body = z.object({
  */
 export function chatHandler(db: Db, options: { model?: () => BaseChatModel | null; limits?: typeof LIMITS } = {}) {
   const { model: getModel = () => createModel(process.env, 'CHAT') } = options
-  const running = new Set<number>()
+  /** The conversations being answered. `done` resolves once the answer is stored. */
+  const running = new Map<number, { stop: AbortController; done: Promise<void> }>()
   closeUnfinished(db)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -49,6 +50,9 @@ export function chatHandler(db: Db, options: { model?: () => BaseChatModel | nul
     }
     const { chatId, replaceFrom, source } = body
     if (chatId !== null && !findChat(db, chatId)) return refuse(404, 'This conversation no longer exists')
+    // You stopped it a moment ago, and this is the next question.
+    const last = running.get(chatId ?? 0)
+    if (last?.stop.signal.aborted) await last.done
     if (chatId !== null && running.has(chatId)) return refuse(409, 'This conversation is still being answered')
     if (running.size >= MAX_RUNNING) return refuse(429, 'Other conversations are still being answered. Wait for one of them, or stop it.')
     const before = chatId === null ? [] : readMessages(db, chatId)
@@ -57,8 +61,9 @@ export function chatHandler(db: Db, options: { model?: () => BaseChatModel | nul
     if (!model) return refuse(503, 'No model is set up')
 
     const ids = startAnswer(db, { chatId, text: body.text, replaceFrom, model: (model as { model?: string }).model ?? 'unknown' })
-    running.add(ids.chatId)
     const stop = new AbortController()
+    const { promise: done, resolve: finished } = Promise.withResolvers<void>()
+    running.set(ids.chatId, { stop, done })
     // Also fires after a normal end, when there is nothing left to stop.
     res.on('close', () => stop.abort())
     res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
@@ -81,6 +86,7 @@ export function chatHandler(db: Db, options: { model?: () => BaseChatModel | nul
       send({ type: 'end', parts: [], status: 'failed', note: 'Something went wrong here. The log says what.', cost: 0 })
     } finally {
       running.delete(ids.chatId)
+      finished()
       res.end()
     }
   }

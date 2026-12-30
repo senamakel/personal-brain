@@ -6,6 +6,7 @@ import { chatResolvers, chatTypes } from './chat/schema.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
+import { sourceTypes, sources, strayImports } from './sources.ts'
 import { usageResolvers, usageTypes } from './usage.ts'
 import { isPrivate, parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
 
@@ -240,7 +241,7 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, pipelineTypes, usageTypes, chatTypes],
+    typeDefs: [typeDefs, dashboardTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes],
     resolvers: [dashboardResolvers(db), usageResolvers(db), chatResolvers(db), {
       Props: PropsScalar,
       Query: {
@@ -282,6 +283,8 @@ export function buildSchema(db: Db) {
           ),
         factCount: (_: unknown, args: Row) => get(`SELECT count(*) AS n FROM facts f WHERE ${FACT_FILTER}`, ...factArgs(args))!.n,
         pipelines: () => pipelines(db),
+        sources: () => sources(db),
+        strayImports: () => strayImports(db),
         jobs: () => Object.entries(countJobs(db)).map(([status, count]) => ({ status, count })),
       },
       Note: { ...withProps, done: (n: Row) => Boolean(n.done) },

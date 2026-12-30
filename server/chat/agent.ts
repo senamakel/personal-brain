@@ -134,7 +134,7 @@ export function explain(err: unknown) {
   const { status, message = '' } = (err ?? {}) as { status?: number; message?: string }
   if (status === 401 || status === 403) return 'The model provider refused the API key. Check the key in .env.'
   if (status === 402) return 'The account at the model provider is out of credit.'
-  if (status === 404) return 'No host offers this model with your privacy settings. Choose another CHAT_MODEL.'
+  if (status === 404) return 'No host offers this model with tools and your privacy settings. Choose another CHAT_MODEL.'
   if (status === 429) return 'The model is busy right now. Try again in a moment.'
   if (status && status >= 500) return 'The model provider has a problem right now. Try again in a moment.'
   if (/fetch failed|connection|ECONN|ENOTFOUND|network/i.test(message)) return "The model can't be reached. Check the internet connection, or that your local model is running."

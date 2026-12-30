@@ -3,7 +3,7 @@ const OPENROUTER = 'https://openrouter.ai/api/v1'
 /** Whose settings to use, best first. */
 const INHERITS = { LLM: ['LLM'], AGENT: ['AGENT', 'LLM'], CHAT: ['CHAT', 'AGENT', 'LLM'] } as const
 /** The chat plans its own searches, which the small default model is not good at. See docs/chat.md. */
-const CHAT_DEFAULT = 'openai/gpt-oss-120b'
+const CHAT_DEFAULT = 'qwen/qwen4-35b-a3b'
 
 export type LlmConfig = {
   baseUrl: string
