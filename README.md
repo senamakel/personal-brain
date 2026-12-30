@@ -4,15 +4,24 @@
 
 **Your network is a galaxy. There is gold hidden in it.**
 
-Superbrain reads the messages you forgot about, maps everyone you know,<br />
-and sends small AI agents to find the intros, promises and people worth your time.
+Superbrain reads the messages you forgot about and maps everyone you know.<br />
+Then it tells you who is worth talking to this week, and why.
 
-[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-ffffff?style=flat-square&labelColor=000000)](LICENSE)
-[![Node 24+](https://img.shields.io/badge/node-24%2B-00dc82?style=flat-square&labelColor=000000)](https://nodejs.org)
-[![Database: local SQLite](https://img.shields.io/badge/database-local%20SQLite-ffa800?style=flat-square&labelColor=000000)](#your-data-stays-yours)
-[![Models: bring your own](https://img.shields.io/badge/models-bring%20your%20own-ff2e63?style=flat-square&labelColor=000000)](docs/guide.md)
+<img src="docs/assets/logos/linkedin.svg" alt="LinkedIn" title="LinkedIn" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/whatsapp.svg" alt="WhatsApp" title="WhatsApp" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/gmail.svg" alt="Gmail" title="Gmail" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/telegram.svg" alt="Telegram" title="Telegram" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/slack.svg" alt="Slack" title="Slack" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/notion.svg" alt="Notion" title="Notion" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/imessage.svg" alt="iMessage" title="iMessage" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/google-calendar.svg" alt="Google Calendar" title="Google Calendar" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/google-drive.svg" alt="Google Drive" title="Google Drive" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/apple-mail.svg" alt="Apple Mail" title="Apple Mail" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/apple-notes.svg" alt="Apple Notes" title="Apple Notes" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/apple-reminders.svg" alt="Apple Reminders" title="Apple Reminders" width="34" height="34" />&nbsp;&nbsp;
+<img src="docs/assets/logos/calls.svg" alt="Calls" title="Calls" width="34" height="34" />&nbsp;&nbsp;
 
-[See it](#see-it) · [Try it in a minute](#try-it-in-a-minute) · [How it works](#how-it-works) · [Your data](#your-data-stays-yours) · [Guide](docs/guide.md)
+[See it](#see-it) · [Get started](#get-started) · [Your privacy](#your-data-stays-yours) · [How it works](docs/how-it-works.md) · [Roadmap](ROADMAP.md)
 
 <br />
 
@@ -22,162 +31,93 @@ and sends small AI agents to find the intros, promises and people worth your tim
 
 </div>
 
-## Let Claude set it up
+## You already know the right person
 
-Open [Claude Code](https://claude.com/claude-code), or another coding agent, and paste this:
+The investor you need might be sitting in a LinkedIn message you never answered. An old colleague may be hiring for exactly the job your friend is
+looking for. You just can't remember ten years of conversations, and they are scattered over a dozen apps that don't talk to each other.
 
-```text
-Read https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt and set up Superbrain with me.
-```
-
-It goes with you from an empty folder to a dashboard with your own chats in it, and asks before anything costs money.
-This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt)
-it gets, or do it [by hand](#try-it-in-a-minute).
-
-## Your whole life, in one place, on your computer
-
-WhatsApp, Gmail, iMessage, your calendar, Notion, LinkedIn. You are spread over a dozen apps, and none of them talks to the others.
-Superbrain brings them together into one personal superbrain. **Importing happens locally:** it reads the apps on your Mac and the exports you
-download, straight into one SQLite file on your computer. No cloud account, and nobody in between.
-
-| Works today | Landing next |
-| --- | --- |
-| **WhatsApp**, groups included | **Granola** meeting notes |
-| **iMessage** and SMS | |
-| **Contacts** on your Mac and iCloud | |
-| **Gmail**, Google Contacts and Google Chat | |
-| **Google Keep** and the documents in **Google Drive** | |
-| **Apple Mail** | |
-| **Calendar** on your Mac, with the Google calendars synced to it | |
-| **Reminders** and **calls** on your Mac | |
-| **Apple Notes** | |
-| **Notion** | |
-| **Slack**, with [a token of your own](docs/slack.md) | |
-| **LinkedIn** and **Telegram** exports | |
-| Anything you can turn into JSONL | |
-
-Passwords, API keys, private keys and wallet recovery phrases are cut out on the way in, before anything is stored.
-
-## What it finds
-
-You have talked to thousands of people. Somewhere in there:
-
-- somebody **needs** exactly what somebody else you know **offers**
-- you **promised** something in June and never sent it
-- a message you took for a sales pitch came from a person you **would have loved to meet**
-
-Superbrain goes through all of it, and brings back a short list. Each find is scored and comes with the
-messages behind it, so you can check it before you act on it.
+Superbrain puts them in one place and reads all of it for you. It comes back with a short list like this one:
 
 > **90 · Introduce Ada to Bruno**<br />
 > Ada is raising in March and Bruno is looking for developer tools companies.
 
+The number says how much it's worth your time. Under every find are the messages it came from, so you can check before you write to anyone.
+It also catches what slipped: the deck you promised in June, or a "sales pitch" from somebody you would have loved to meet.
+
 ## See it
 
-### A map you can read
+### Everyone you know, on one map
 
 <img src="docs/assets/overview.webp" alt="The overview: the galaxy with its constellations, the best insights next to it, and messages over time below." width="940" />
 
-The sooner you last talked to someone, the closer they are. People with something in common form a
-constellation. Orange needs something, green offers something, pink has plans.
+The sooner you last talked to someone, the closer they are to you. People with something in common form a constellation. If a star is orange, that
+person needs something. Green means they offer something, and pink means they have plans.
 
 ### Fly to anyone
 
 <img src="docs/assets/person.webp" alt="The camera has flown to one person. A panel shows what they offer, the insight about them and the conversation." width="940" />
 
-What they need, what they offer, what the agents found, and every word you exchanged. One click opens their LinkedIn profile, your
-WhatsApp chat or your mails, so you can carry on there. Add `#tags` and any
-`key: value` you like.
+You see what they need and what they offer, next to everything you ever wrote to each other. One click opens their LinkedIn profile or your WhatsApp
+chat, and you carry on there.
 
-### Every need, offer and plan, in one list
+### Who needs what, right now
 
 <img src="docs/assets/signals.webp" alt="A table of needs, offers and plans, each with the person it came from." width="940" />
 
-Pulled out of your chats and linked to who said it. People you never wrote to stay hidden until you ask.
+This is every need, offer and plan your contacts have mentioned, with the most promising ones on top. Old ones sink, because somebody who was hiring two years ago
+probably isn't anymore.
 
 ### Ask it anything
 
-"Who did I promise something?" "Which investors have I not talked to for six months?" The chat looks it up in your
-own data, links the people and messages behind every answer, and lights them up in the galaxy. It can suggest changes,
-but nothing is saved until you confirm. [How the chat works](docs/chat.md)
+"Who did I promise something?" "Which investors have I not talked to for six months?" Ask in plain words, and it answers from your own conversations and
+shows you where it found each thing. You can also [connect it to Claude](docs/mcp.md) and ask from there.
 
-## Try it in a minute
+## What it connects to
 
-You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This starts a made-up network of 1,850
-people. No account, no API key, nothing sent anywhere.
+| | |
+| --- | --- |
+| Chats | WhatsApp with its groups, iMessage and SMS, Telegram, Slack, Google Chat |
+| Mail | Gmail, Apple Mail |
+| People | LinkedIn, Google Contacts, the contacts on your Mac and iCloud |
+| Your days | Calendar, reminders and calls |
+| Your notes | Notion, Apple Notes, Google Keep, Google Drive |
 
-```sh
-git clone https://github.com/tinyhumansai/superbrain.git
-cd superbrain
-pnpm install
-pnpm demo      # http://localhost:5174
+You can add several accounts of the same app, such as a private and a work Gmail. Some apps are read straight from your Mac. For others, such as LinkedIn and Gmail, you download your own data from them first. More are [on the way](ROADMAP.md).
+
+## Get started
+
+It takes no programming. Open [Claude Code](https://claude.com/claude-code), or another coding agent, and paste this:
+
+```text
+Read https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt and set up Superbrain with me.
 ```
 
-Then bring your own:
-
-```sh
-cp .env.example .env            # add your OpenRouter key, or point it at a local model
-pnpm ingest path/to/export      # add --no-llm to import without using a model
-pnpm worker --once              # send in the agents
-pnpm dev                        # http://localhost:5173
-```
-
-Or run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that records every
-model call and a Usage page that adds up the cost.
-
-You can add several accounts of the same source, such as two Gmail addresses. [How that works](docs/guide.md#several-accounts-of-the-same-source)
-
-On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts, Mail, Calendar, Reminders, calls and Apple Notes directly. [How that works](docs/device.md)
-For Gmail, Google Contacts, Google Chat, Google Keep and Google Drive, `pnpm ingest:google` reads a Google Takeout export. [How that works](docs/google.md)
-For Notion, `pnpm ingest:notion` reads its Mac app and, with a token of yours, the rest from its API. [How that works](docs/notion.md)
-
-## How it works
-
-```mermaid
-flowchart LR
-  A[Your apps and exports] --> B[Clean]
-  B --> C[Extract facts]
-  C --> D[Matchmaker]
-  C --> E[Follow-up]
-  D --> F{Critic}
-  E --> F
-  F -->|backed by your messages| G[Insights]
-  F -->|not good enough| H[Rejected]
-```
-
-1. **Clean.** Plain code strips markup, code, passwords and keys before any model sees a message.
-2. **Extract.** A small, cheap model picks out roles, needs, offers and plans, each tied to the message it came from.
-3. **Match.** The matchmaker looks for two people who should meet.
-4. **Follow up.** Another agent looks for loose ends, and takes a second look at people you never answered.
-5. **Doubt.** A critic rereads the evidence and turns down what it doesn't support.
-
-Small models make mistakes, so expect some weak finds among the good ones. Tell the agents what you are working on
-under **My world**, and they use it to judge what is worth your time.
+It walks you through everything, up to a dashboard with your own chats in it, and asks before anything costs money. If you'd rather look around first, ask it for
+the demo with 1,850 made-up people. You can also [set it up yourself](docs/getting-started.md).
 
 ## Your data stays yours
 
-- Your messages live in one SQLite file on your computer. The app only listens on localhost. Only the [MCP server](docs/mcp.md), which needs a key, can be opened to a network, if you choose to.
-- Cleaned messages do go to a model when you run the AI steps. On OpenRouter, only to hosts that don't keep them or
-  train on them. Use a local model and they never leave your computer.
-- You decide what AI may read, per source and per person. A new source is off until you switch it on. [How it works](docs/guide.md#keep-people-and-sources-away-from-ai)
-- Notes tagged `#private` are never sent to a model, and neither is the title of a meeting marked private in your calendar.
+Superbrain is for one person. It runs on your computer and keeps everything in a file there. We don't have a server, so we never see any of it.
+
+The AI does need to read your messages to find anything in them. With the usual setup, those messages go only to providers that promise not to keep them or train on them.
+If that is still too much, you can use a model that runs on your own computer, and then they never leave it.
+
+- You choose which apps and which people AI may read. Every new app starts switched off.
+- Anything you mark private is never sent to an AI.
+- Passwords, keys and card numbers are cut out before anything is saved. The filter is good, but a password that looks like an ordinary word can slip through.
 - Nothing that costs money starts by itself.
+- Connecting Claude is up to you, and off until you turn it on. What Claude looks up then goes to Anthropic.
 
-Passwords, API keys, private keys, wallet recovery phrases and card numbers are cut out before anything is stored. A password that looks like a normal word, and isn't called one, can still slip through.
-The [guide](docs/guide.md) has the details.
+Small AI models make mistakes, so expect a few weak finds among the good ones.
 
-## Connect Claude to it
+## Read more
 
-Let Claude Code, Claude Desktop or another assistant look things up in your brain over MCP. It can only read, sees nothing you keep away from AI, and
-needs a key that you make on the **MCP** page. By default only this computer can reach it. Your other devices can too, through Tailscale. What the assistant
-reads goes to the company behind it. [How to set it up](docs/mcp.md)
+- [How it works](docs/how-it-works.md): what happens to a message, from your phone to a find
+- [Getting started](docs/getting-started.md): the demo and the setup, step by step
+- [Guide](docs/guide.md): everything else
+- [Roadmap](ROADMAP.md): what is next
 
-## Point your own agent at it
+Superbrain is free and open source under the [GPL-3.0](LICENSE). Use it, change it and share it. If you pass on a changed version, that one has to stay open too.
+If it finds you something good, [give it a star](https://github.com/tinyhumansai/superbrain).
 
-Everything is available over GraphQL at `http://localhost:4000/graphql`. Open the repository in a coding agent:
-[AGENTS.md](AGENTS.md) tells it how to search your network and write back what it finds.
-
-## License
-
-[GPL-3.0](LICENSE). Use it, change it, share it. If you distribute a modified version, it has to stay open under the
-same license.
+<sub>The logos belong to their owners and only show where your data can come from. None of these companies has anything to do with Superbrain.</sub>
