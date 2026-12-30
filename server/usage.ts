@@ -235,10 +235,11 @@ export function usageResolvers(db: Db, env = process.env) {
     Query: {
       usage: async (_: unknown, { range, scope }: { range?: Range; scope?: string }) => {
         const only = scope ?? null
-        const without = (status: string, problem?: string) => ({ status, problem, traced: null, untraced: untraced(db, only, null) })
+        // Only Langfuse knows when tracing started, so without it nobody can say what came before.
+        const without = (status: string, problem?: string) => ({ status, problem, traced: null, untraced: { ...untraced(db, only, null), messages: 0 } })
         try {
           const config = langfuseConfig(env)
-          if (!config) return without('off')
+          if (!config) return { status: 'off', traced: null, untraced: untraced(db, only, null) }
           const traced = await cached(config, range ?? 'MONTH', only)
           const { since, from } = traced
           const insights = since ? foundBetween(db, since > from ? since : from, only) : 0
