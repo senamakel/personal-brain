@@ -24,6 +24,11 @@ export type ReadOptions = {
   /** Ids of chats you left out. */
   without?: Set<string>
   book?: AddressBook
+  /** Also finished reminders. */
+  completed?: boolean
+  /** For events without a time zone. This Mac's own if left out. */
+  zone?: string
+  now?: number
 }
 
 export type DeviceBatch = Batch & {
@@ -31,7 +36,7 @@ export type DeviceBatch = Batch & {
   /** Pairs with the same full name and nothing else in common. */
   maybeSame: { id: string; contact: string; name: string }[]
 }
-export const emptyDeviceBatch = (): DeviceBatch => ({ people: [], messages: [], notes: [], skipped: {}, chats: [], maybeSame: [] })
+export const emptyDeviceBatch = (): DeviceBatch => ({ people: [], messages: [], notes: [], events: [], skipped: {}, chats: [], maybeSame: [] })
 
 export type Survey = { people?: number; messages?: number; items?: string; first?: string; last?: string; remark?: string }
 
