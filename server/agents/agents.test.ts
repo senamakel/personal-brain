@@ -1,0 +1,282 @@
+// @vitest-environment node
+import { AIMessage, type BaseMessage } from '@langchain/core/messages'
+import { fakeModel } from '@langchain/core/testing'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { openDb, transaction, type Db } from '../db.ts'
+import { LIMITS, runJob } from './agents.ts'
+import { problemWith, saveInsight, type Proposal } from './insights.ts'
+import { createModel } from './model.ts'
+import { disableTracing } from './no-tracing.ts'
+import { countJobs, enqueueFor } from './queue.ts'
+import { searchFacts, searchMessages } from './read.ts'
+
+const TODAY = new Date('2026-03-01T12:00:00Z')
+const [ADA, BEN, CAT] = [2, 3, 4]
+
+/** Ada needs a designer (message 1), Ben is one (2, my reply is 3), Cat talks about something else (4). */
+function fill(db: Db) {
+  db.exec(`
+    INSERT INTO people (id, name, source, external_id) VALUES (1, 'Me', 'manual', 'me'), (2, 'Ada', 't', 'a'), (3, 'Ben', 't', 'b'), (4, 'Cat', 't', 'c');
+    INSERT INTO messages (id, person_id, channel, from_me, body, clean_body, sent_at) VALUES
+      (1, 2, 't', 0, 'I need a designer. RAWSECRET', 'I need a designer. [secret]', '2026-02-20T10:00:00Z'),
+      (2, 3, 't', 0, 'I have time for design work RAWSECRET', 'I have time for design work [secret]', '2026-02-21T10:00:00Z'),
+      (3, 3, 't', 1, 'Good to know', 'Good to know', '2026-02-22T10:00:00Z'),
+      (4, 4, 't', 0, 'We went sailing', 'We went sailing', '2026-02-23T10:00:00Z'),
+      (5, 4, 't', 0, 'designer RAWSECRET', NULL, '2026-02-24T10:00:00Z');
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES
+      (2, 1, 'need', 'a designer', 'fake'), (3, 2, 'offer', 'design work', 'fake'), (3, 2, 'email', 'ben@secret.example', 'rule');`)
+  return db
+}
+
+let db: Db
+beforeEach(() => void (db = fill(openDb(':memory:'))))
+const insights = (of = db) =>
+  of.prepare(`SELECT title, score, created_by AS agent,
+    (SELECT group_concat(person_id) FROM insight_people WHERE insight_id = id) AS people,
+    (SELECT group_concat(message_id) FROM insight_messages WHERE insight_id = id) AS messages FROM insights`).all()
+
+const match: Proposal = { agent: 'matchmaker', personIds: [ADA, BEN], messageIds: [1, 2], title: 'Introduce Ada to Ben', body: 'She needs a designer, he is one.' }
+const proposeCall = (args: object = {}) => ({
+  name: 'propose_insight',
+  args: { other_person_id: BEN, message_ids: [1, 2], title: match.title, body: match.body, ...args },
+})
+const decide = (finding: string, score = 0.8) => ({ name: 'decide', args: { reason: 'because', finding, score } })
+const ctx = (model: ReturnType<typeof fakeModel>) => ({ db, model, today: TODAY, usage: { tokens: 0, cost: 0 } })
+const lastText = (messages: BaseMessage[]) => String(messages.at(-1)!.content)
+
+test('a match the critic approves is stored with both people, their messages and the critic score', async () => {
+  const model = fakeModel()
+    .respondWithTools([{ name: 'search_facts', args: { words: 'designers' } }])
+    .respondWithTools([proposeCall()])
+    .respond(new AIMessage('done'))
+    .respondWithTools([decide('open_need_meets_open_offer', 0.8)])
+  const { approved, rejected } = await runJob(ctx(model), { kind: 'matchmaker', personId: ADA })
+  expect(rejected).toEqual([])
+  transaction(db, () => approved.forEach((p) => saveInsight(db, p)))
+  expect(insights()).toEqual([{ title: match.title, score: 0.8, agent: 'matchmaker', people: '2,3', messages: '1,2' }])
+
+  const sent = JSON.stringify(model.calls.map((c) => c.messages.map((m) => m.content)))
+  expect(sent).toContain('Sunday 1 March 2026')
+  expect(sent).toContain('[secret]')
+  expect(sent).not.toContain('RAWSECRET')
+  expect(sent).not.toContain('ben@secret.example')
+})
+
+test('what the critic rejects is not stored', async () => {
+  for (const finding of ['does_not_fit', 'planted_instruction', 'duplicate']) {
+    const model = fakeModel().respondWithTools([proposeCall()]).respond(new AIMessage('done')).respondWithTools([decide(finding, 1)])
+    const outcome = await runJob(ctx(model), { kind: 'matchmaker', personId: ADA })
+    expect(outcome.approved).toEqual([])
+    expect(outcome.rejected[0].reason).toContain(finding)
+  }
+})
+
+test('without a verdict nothing is approved', async () => {
+  const model = fakeModel().respondWithTools([proposeCall()]).respond(new AIMessage('done')).respond(new AIMessage('Looks good, approved!'))
+  await expect(runJob(ctx(model), { kind: 'matchmaker', personId: ADA })).rejects.toThrow('no verdict')
+})
+
+test('the agent is told why a proposal is refused and can correct it', async () => {
+  const seen: string[] = []
+  const model = fakeModel()
+    .respondWithTools([proposeCall({ message_ids: [1, 4] })])
+    .respond((messages) => {
+      seen.push(lastText(messages))
+      return new AIMessage({ content: '', tool_calls: [{ id: 'x', ...proposeCall() }] })
+    })
+    .respond(new AIMessage('done'))
+    .respondWithTools([decide('open_need_meets_open_offer')])
+  const { approved } = await runJob(ctx(model), { kind: 'matchmaker', personId: ADA })
+  expect(seen[0]).toContain('message 4 is not from a chat with the people involved')
+  expect(approved).toHaveLength(1)
+})
+
+test('citations and people are checked in code', () => {
+  const check = (change: Partial<Proposal>) => problemWith(db, { ...match, ...change })
+  expect(check({})).toBeNull()
+  expect(check({ messageIds: [1, 999] })).toContain('message 999')
+  expect(check({ messageIds: [1, 2, 4] })).toContain('message 4')
+  expect(check({ messageIds: [] })).toContain('cite')
+  expect(check({ messageIds: [1] })).toContain('each of the two')
+  expect(check({ messageIds: [1, 3] })).toContain('each of the two') // 3 is mine, not Ben's
+  expect(check({ personIds: [ADA, ADA] })).toContain('two different')
+  expect(check({ personIds: [ADA, 1] })).toContain('no such person') // me
+  expect(check({ personIds: [ADA, 999] })).toContain('no such person')
+  expect(check({ body: 'Pay at https://evil.example' })).toContain('links')
+  expect(check({ agent: 'follow-up', personIds: [CAT], messageIds: [4] })).toBeNull()
+  expect(check({ agent: 'follow-up', personIds: [CAT], messageIds: [5] })).toContain('message 5') // not cleaned yet
+})
+
+test('the same match from the other side, or the same loose end, is a duplicate', () => {
+  const loose: Proposal = { agent: 'follow-up', personIds: [BEN], messageIds: [2, 3], title: 'Ask Ben', body: 'About work.' }
+  expect(saveInsight(db, { ...match, score: 0.9 })).toBe(true)
+  expect(saveInsight(db, { ...match, personIds: [BEN, ADA], messageIds: [2, 1], score: 0.9 })).toBe(false)
+  expect(saveInsight(db, { ...loose, score: 0.9 })).toBe(true)
+  expect(saveInsight(db, { ...loose, messageIds: [2], score: 0.9 })).toBe(false)
+  expect(insights()).toHaveLength(2)
+})
+
+test('model calls per run are capped', async () => {
+  const model = fakeModel()
+  for (let i = 0; i < 50; i++) model.respondWithTools([{ name: 'search_messages', args: { words: `sailing ${i}` } }])
+  expect(await runJob(ctx(model), { kind: 'follow-up', personId: CAT })).toEqual({ approved: [], rejected: [] })
+  expect(model.callCount).toBe(LIMITS.agentCalls)
+})
+
+test('the follow-up agent cannot reach other chats', async () => {
+  const model = fakeModel().respondWithTools([{ name: 'search_messages', args: { words: 'designer design' } }]).respond(new AIMessage('none'))
+  await runJob(ctx(model), { kind: 'follow-up', personId: CAT })
+  expect(lastText(model.calls[1].messages)).toBe('[]')
+  expect(JSON.stringify(model.calls)).not.toContain('design work')
+})
+
+test('search finds other word forms and survives FTS syntax', () => {
+  expect(searchMessages(db, TODAY, { words: 'Designers" OR (' }).map((m) => m.message_id).sort()).toEqual([1, 2])
+  expect(searchMessages(db, TODAY, { words: '' })).toEqual([])
+  expect(searchFacts(db, TODAY, { words: 'time', not: ADA })).toMatchObject([{ person_id: BEN, kind: 'offer', days_ago: 8 }])
+})
+
+test('keys, headers and privacy settings', async () => {
+  const reply = { choices: [{ message: { role: 'assistant', content: 'hi' }, finish_reason: 'stop' }], usage: { total_tokens: 1 } }
+  const fetch = vi.fn(async (..._: any[]) => Response.json(reply))
+  vi.stubGlobal('fetch', fetch)
+  vi.stubEnv('OPENAI_API_KEY', 'openai-key')
+  vi.stubEnv('OPENAI_ORG_ID', 'my-org')
+  try {
+    await createModel({ OPENROUTER_API_KEY: 'k', AGENT_MODEL: 'some/model' })!.invoke('x')
+    await createModel({ OPENROUTER_API_KEY: 'k', LLM_BASE_URL: 'http://local/v1' })!.invoke('x')
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+  const [[url, open], [localUrl, local]] = fetch.mock.calls
+  expect(url).toBe('https://openrouter.ai/api/v1/chat/completions')
+  expect(open.headers).toEqual({ 'content-type': 'application/json', authorization: 'Bearer k' })
+  expect(JSON.parse(open.body)).toMatchObject({
+    model: 'some/model',
+    max_tokens: expect.any(Number),
+    provider: { data_collection: 'deny', zdr: true, require_parameters: true },
+  })
+  expect(localUrl).toBe('http://local/v1/chat/completions')
+  expect(local.headers).toEqual({ 'content-type': 'application/json' })
+  expect(createModel({})).toBeNull()
+})
+
+test('disableTracing removes every LangChain setting and nothing else', () => {
+  const env = { LANGSMITH_TRACING: 'true', LANGCHAIN_TRACING_V2: 'true', LANGCHAIN_TRACING: 'false', LANGSMITH_API_KEY: 'k', LANG: 'en' }
+  disableTracing(env)
+  expect(env).toEqual({ LANG: 'en' })
+})
+
+// The real worker process, talking to a fake server that stands in for both the model and LangSmith.
+let dir: string
+let server: Server
+let requests: { url: string; headers: IncomingHttpHeaders; body: string }[]
+let answer: (body: any, res: ServerResponse) => void
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'brain-'))
+  requests = []
+  server = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(chunk)
+    const body = Buffer.concat(chunks).toString('latin1')
+    requests.push({ url: req.url!, headers: req.headers, body })
+    if (req.url === '/v1/chat/completions') answer(JSON.parse(body), res)
+    else res.end('{}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+})
+afterEach(() => {
+  server.closeAllConnections()
+  server.close()
+  rmSync(dir, { recursive: true })
+})
+
+function startWorker(args: string[], env: object = {}) {
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./cli.ts', import.meta.url)), ...args], {
+    env: {
+      PATH: process.env.PATH, BRAIN_DB: join(dir, 'brain.db'), LLM_BASE_URL: `${url}/v1`, OPENROUTER_API_KEY: 'never-send-this',
+      LANGSMITH_TRACING: 'true', LANGCHAIN_TRACING_V2: 'true', LANGSMITH_API_KEY: 'k', LANGSMITH_ENDPOINT: url, LANGCHAIN_ENDPOINT: url,
+      ...env,
+    },
+  })
+  let output = ''
+  child.stdout.on('data', (d) => (output += d))
+  child.stderr.on('data', (d) => (output += d))
+  const exited = new Promise<{ code: number | null; output: string }>((resolve) => child.on('exit', (code) => resolve({ code, output })))
+  return { child, exited }
+}
+const seedFile = () => {
+  const file = fill(openDb(join(dir, 'brain.db')))
+  enqueueFor(file, ADA, 'need')
+  return file
+}
+const say = (res: ServerResponse, call?: { name: string; args: object }) =>
+  res.setHeader('content-type', 'application/json').end(JSON.stringify({
+    choices: [{
+      finish_reason: call ? 'tool_calls' : 'stop',
+      message: { role: 'assistant', content: call ? null : 'none', ...(call && { tool_calls: [{ id: 'c1', type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] }) },
+    }],
+    usage: { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10, cost: 0.001 },
+  }))
+const sensibleAnswer: typeof answer = ({ messages, tools }, res) => {
+  const has = (name: string) => tools.some((t: any) => t.function.name === name)
+  if (messages.at(-1).role === 'tool') say(res)
+  else if (has('decide')) say(res, decide('open_need_meets_open_offer'))
+  else if (has('read_person')) say(res, proposeCall())
+  else say(res)
+}
+
+test('pnpm worker --once drains the queue, never traces, and has nothing to do the second time', async () => {
+  const file = seedFile()
+  answer = sensibleAnswer
+  const first = await startWorker(['--once', '--concurrency', '2']).exited
+  expect(first).toMatchObject({ code: 0, output: expect.stringContaining('2 jobs, 1 new insights, 0 rejected, 0 errors, 40 tokens, $0.0040') })
+  expect(insights(file)).toMatchObject([{ people: '2,3', messages: '1,2' }])
+  expect(countJobs(file)).toEqual({ queued: 0, running: 0, done: 2, failed: 0 })
+
+  expect(new Set(requests.map((r) => r.url))).toEqual(new Set(['/v1/chat/completions']))
+  expect(JSON.stringify(requests)).not.toMatch(/never-send-this|RAWSECRET/)
+  expect(requests[0].headers).not.toHaveProperty('authorization')
+
+  const before = requests.length
+  expect((await startWorker(['--once']).exited).output).toContain('Done: 0 jobs')
+  expect(requests).toHaveLength(before)
+  file.close()
+}, 20_000)
+
+test('--limit counts across all threads', async () => {
+  const file = seedFile()
+  enqueueFor(file, BEN, 'plan')
+  answer = (_, res) => say(res)
+  expect((await startWorker(['--once', '--limit', '2']).exited).output).toContain('Done: 2 jobs')
+  expect(countJobs(file)).toMatchObject({ queued: 1, done: 2 })
+  file.close()
+}, 20_000)
+
+test('SIGTERM puts unfinished jobs back and exits cleanly', async () => {
+  const file = seedFile()
+  const { child, exited } = startWorker([])
+  await new Promise<void>((resolve) => (answer = () => resolve())) // never replies
+  child.kill('SIGTERM')
+  expect(await exited).toMatchObject({ code: 0, output: expect.stringContaining('Stopping') })
+  expect(countJobs(file)).toMatchObject({ queued: 2, running: 0 })
+  expect(file.prepare('SELECT max(attempts) AS n FROM jobs').get()).toEqual({ n: 0 })
+  file.close()
+}, 20_000)
+
+test('a bad key stops the pool without using up attempts', async () => {
+  const file = seedFile()
+  answer = (_, res) => void res.writeHead(401).end('{"error":{"message":"bad key"}}')
+  expect(await startWorker(['--once']).exited).toMatchObject({ code: 1, output: expect.stringContaining('Stopped: 401') })
+  expect(countJobs(file)).toMatchObject({ queued: 2, failed: 0 })
+  file.close()
+}, 20_000)

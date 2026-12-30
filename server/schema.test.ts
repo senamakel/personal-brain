@@ -69,6 +69,18 @@ test('insights are ranked by score', async () => {
   ])
 })
 
+test('an insight belongs to everyone involved, the main person first', async () => {
+  await gql('mutation { addInsight(input: { personId: 2, otherPersonIds: [1, 2], title: "match", body: "" }) { id } }')
+  const { data } = await gql('{ insights { person { name } people { name } messageIds } people { name insights { title } } }')
+  expect(data.insights).toEqual([{ person: { name: 'Ben' }, people: [{ name: 'Ben' }, { name: 'Ada' }], messageIds: [] }])
+  expect(data.people.map((p: any) => p.insights)).toEqual([[{ title: 'match' }], [{ title: 'match' }]])
+})
+
+test('jobs are counted by status', async () => {
+  const { data } = await gql('{ jobs { status count } }')
+  expect(data.jobs).toEqual(['queued', 'running', 'done', 'failed'].map((status) => ({ status, count: 0 })))
+})
+
 test('isMe only marks the node the importer creates for you', async () => {
   const db = openDb(':memory:')
   db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me'), ('Me', 'telegram', 'me')")
