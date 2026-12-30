@@ -55,7 +55,7 @@ afterEach(() => {
 const QUERY = `query ($scope: String) { usage(range: ALL, scope: $scope) {
   status problem untraced { jobs tokens cost messages }
   traced { url since medianLatency p95Latency unpriced insights groups { stage agent model source calls errors inputTokens outputTokens cost }
-    series { at cost } costliest { id url person { name } latency } failed { error person { name } } } } }`
+    series { at cost } last { at error } costliest { id url person { name } latency } failed { error person { name } } } } }`
 function api(of = env) {
   const schema = createSchema({ typeDefs: ['type Person { name: String! } type Query { ok: Boolean }', usageTypes], resolvers: usageResolvers(db, of) })
   const yoga = createYoga({ schema, logging: false })
@@ -77,6 +77,7 @@ test('totals, breakdowns and links come from Langfuse', async () => {
   expect(traced.groups).toEqual([{ stage: 'agents', agent: 'critic', model: 'm', source: 'linkedin', calls: 4, errors: 2, inputTokens: 180, outputTokens: 20, cost: 0.4 }])
   expect(traced).toMatchObject({ since: '2026-02-01T00:00:00Z', medianLatency: 100, p95Latency: 900, unpriced: 0 })
   expect(traced.costliest).toEqual([{ id: 'o1', url: 'http://localhost:3300/project/brain/traces/t1?observation=o1', person: { name: 'Ada' }, latency: 1500 }])
+  expect(traced.last).toEqual({ at: '2026-02-05T10:00:00.000Z', error: 'boom' })
   expect(traced.failed).toEqual([{ error: 'boom', person: { name: 'Ada' } }])
   // Only what an agent found since tracing started, or the cost per insight would look too low.
   expect(traced.insights).toBe(1)

@@ -28,6 +28,8 @@ export const usageTypes = /* GraphQL */ `
     groups: [UsageGroup!]!
     "Without gaps, oldest first. Hours, or UTC days for ALL."
     series: [UsagePoint!]!
+    "The newest call of all, whatever the time range"
+    last: ModelCall
     costliest: [ModelCall!]!
     "Newest first"
     failed: [ModelCall!]!
@@ -128,18 +130,18 @@ async function readTraced(config: LangfuseConfig, range: Range, scope: string | 
   // Whole hours, so that the first column of the chart isn't cut off.
   const from = range === 'ALL' ? (since ?? EPOCH) : new Date(Math.floor(now / HOUR - HOURS[range] + 1) * HOUR).toISOString()
   const base = { url: config.publicUrl, since, from }
-  if (!since) return { ...base, medianLatency: null, p95Latency: null, unpriced: 0, groups: [], series: [], costliest: [], failed: [] }
+  if (!since) return { ...base, medianLatency: null, p95Latency: null, unpriced: 0, groups: [], series: [], last: null, costliest: [], failed: [] }
 
   const sums = ['sum_inputTokens', 'sum_outputTokens', 'sum_totalCost']
   const usage = (row: Row) => ({ inputTokens: Number(row.sum_inputTokens ?? 0), outputTokens: Number(row.sum_outputTokens ?? 0), cost: Number(row.sum_totalCost ?? 0) })
-  const observations = (filters: Row[], limit: number) =>
+  const observations = (filters: Row[], limit: number, start = from) =>
     ask(config, 'observations', {
-      fromStartTime: from, toStartTime: to, limit: String(limit), fields: 'core,basic,model,usage,metadata', filter: JSON.stringify(filters),
+      fromStartTime: start, toStartTime: to, limit: String(limit), fields: 'core,basic,model,usage,metadata', filter: JSON.stringify(filters),
     })
   // The observations API has its own names for the same columns.
   const inScope = scope ? [{ column: 'traceTags', operator: 'any of', value: [`source:${scope}`], type: 'arrayOptions' }] : []
 
-  const [[latency], [unpriced], groups, series, top, failed] = await Promise.all([
+  const [[latency], [unpriced], groups, series, top, failed, [last]] = await Promise.all([
     metrics(from, ['p50_latency', 'p95_latency']),
     metrics(from, ['count_count'], { filters: [{ column: 'metadata', key: 'costReported', operator: '=', value: 'false', type: 'stringObject' }, { column: 'level', operator: '=', value: 'DEFAULT', type: 'string' }] }),
     metrics(from, ['count_count', ...sums], {
@@ -148,6 +150,7 @@ async function readTraced(config: LangfuseConfig, range: Range, scope: string | 
     metrics(from, sums, { timeDimension: { granularity: range === 'ALL' ? 'day' : 'hour' }, config: { row_limit: MAX_ROWS } }),
     metrics(from, ['sum_totalCost'], { dimensions: [{ field: 'id' }], orderBy: [{ field: 'sum_totalCost', direction: 'desc' }], config: { row_limit: 8 } }),
     observations([{ column: 'type', operator: '=', value: 'GENERATION', type: 'string' }, { column: 'level', operator: '=', value: 'ERROR', type: 'string' }, ...inScope], 20),
+    observations([{ column: 'type', operator: '=', value: 'GENERATION', type: 'string' }, ...inScope], 1, since),
   ])
   const ids = top.filter((t) => Number(t.sum_totalCost) > 0).map((t) => t.id)
   const costliest = ids.length ? await observations([{ column: 'id', operator: 'any of', value: ids, type: 'stringOptions' }], ids.length) : []
@@ -176,6 +179,7 @@ async function readTraced(config: LangfuseConfig, range: Range, scope: string | 
     }))),
     // Days come as "2026-12-30".
     series: series.map((s) => ({ at: new Date(s.time_dimension).toISOString(), ...usage(s) })),
+    last: last ? call(last) : null,
     costliest: costliest.map(call).sort((a, b) => b.cost - a.cost),
     failed: failed.map(call),
   }
