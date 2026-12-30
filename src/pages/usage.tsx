@@ -222,14 +222,19 @@ const Calls = ({ title, calls, empty, langfuse }: { title: string; calls: Call[]
 )
 
 /** Never mixed into the other numbers: nobody knows when this was, or what the reading cost. */
-function NotCounted({ untraced: { jobs, tokens, cost, messages } }: { untraced: Untraced }) {
-  if (jobs === 0 && messages === 0) return null
+function NotCounted({ untraced: { jobs, tokens, cost, messages, answers, answersCost } }: { untraced: Untraced }) {
+  if (jobs === 0 && messages === 0 && answers === 0) return null
   return (
     <Panel title="Not in Langfuse">
       {jobs > 0 && (
         <Note>
           Agent jobs that ran without Langfuse: <strong className="font-medium text-foreground">{dollars(cost)}</strong> and {short(tokens)} tokens over{' '}
           {plural(jobs, 'job')}, all time. Only the total per job was stored, so there is no date, model or trace, and it is not counted anywhere else here.
+        </Note>
+      )}
+      {answers > 0 && (
+        <Note>
+          Chat answers without Langfuse: <strong className="font-medium text-foreground">{dollars(answersCost)}</strong> for {plural(answers, 'answer')}, all time.
         </Note>
       )}
       {messages > 0 && (
