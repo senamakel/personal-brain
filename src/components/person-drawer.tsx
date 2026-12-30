@@ -91,7 +91,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           From {sourceName(person.source)}.{' '}
           {person.messageCount === 0
             ? 'No messages yet.'
-            : `${plural(person.messageCount, 'message')}, the last ${ago(person.lastMessageAt!)}.${person.talkedTo ? '' : " You've never written back."}`}
+            : `${plural(person.messageCount, 'message')}. Last contact ${ago(person.lastMessageAt!)}.${person.talkedTo ? '' : " You've never written back."}`}
         </p>
       )}
       <PropsEditor on="PERSON" id={person.id} props={person.props} name={person.name} />

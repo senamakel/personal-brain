@@ -38,24 +38,11 @@ export function GlobalSearch() {
     useBrain.setState(search.trim() ? { search } : { search, hits: [] })
     setOpen(true)
   }
-  const shared = { search, open, setOpen, setSearch, input }
-  return search.trim() ? <WithResults {...shared} /> : <Box {...shared} options={[]} active={-1} />
-}
 
-type BoxProps = {
-  search: string
-  open: boolean
-  setOpen: (open: boolean) => void
-  setSearch: (search: string) => void
-  input: React.RefObject<HTMLInputElement | null>
-}
-
-function WithResults(props: BoxProps) {
-  const { search, setOpen, setSearch } = props
   const scope = useBrain((s) => s.scope)
   const filter = toFilter(search)
   const byTag = filter.tag !== undefined
-  const { data, stale, error } = useQuery<Found>(QUERY, { ...filter, scope, messages: !byTag })
+  const { data, stale, error } = useQuery<Found>(search.trim() ? QUERY : null, { ...filter, scope, messages: !byTag })
   const [active, setActive] = useState(0)
 
   useEffect(() => {
@@ -124,22 +111,17 @@ function WithResults(props: BoxProps) {
     })),
   ]
   const nothing = error ?? (data ? (byTag ? 'Nobody has this tag.' : 'No people or messages match.') : 'Searching')
-  return <Box {...props} options={options} active={Math.min(active, options.length - 1)} setActive={setActive} nothing={nothing} />
-}
-
-function Box({
-  search, open, setOpen, setSearch, input, options, active, setActive, nothing,
-}: BoxProps & { options: Option[]; active: number; setActive?: (i: number) => void; nothing?: string }) {
+  const current = Math.min(active, options.length - 1)
   const showing = open && Boolean(search.trim())
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       if (showing) setOpen(false)
       else setSearch('')
-    } else if (e.key === 'Enter' && showing) options[active]?.run()
+    } else if (e.key === 'Enter' && showing) options[current]?.run()
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       setOpen(true)
-      if (options.length) setActive?.((active + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length)
+      if (options.length) setActive((current + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length)
     }
   }
   return (
@@ -152,7 +134,7 @@ function Box({
         aria-label="Search people, messages and tags"
         aria-expanded={showing}
         aria-controls="search-results"
-        aria-activedescendant={showing && active >= 0 ? `search-${active}` : undefined}
+        aria-activedescendant={showing && current >= 0 ? `search-${current}` : undefined}
         autoComplete="off"
         placeholder="Search people, messages, #tags"
         className="h-10 rounded-xl pl-9"
@@ -184,11 +166,11 @@ function Box({
             <div
               id={`search-${i}`}
               role="option"
-              aria-selected={i === active}
-              ref={i === active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+              aria-selected={i === current}
+              ref={i === current ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onClick={o.run}
-              onMouseMove={() => i !== active && setActive?.(i)}
-              className={cn('cursor-default rounded-lg px-2.5 py-1.5', i === active && 'bg-white/10')}
+              onMouseMove={() => i !== current && setActive(i)}
+              className={cn('cursor-default rounded-lg px-2.5 py-1.5', i === current && 'bg-white/10')}
             >
               {o.content}
             </div>

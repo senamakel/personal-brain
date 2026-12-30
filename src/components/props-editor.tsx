@@ -51,7 +51,7 @@ export function PropsEditor({ on, id, props, name }: { on: Taggable; id: string;
         <ul aria-label={`Properties of ${name}`} className="flex flex-col">
           {rows.map(([key, value]) => (
             <li key={key} className="flex items-start gap-3">
-              <span className="max-w-[40%] shrink-0 py-0.5 break-words text-muted-foreground">{key}</span>
+              <span className="w-24 shrink-0 py-0.5 break-words text-muted-foreground">{key}</span>
               <span className="min-w-0 flex-1 py-0.5 break-words">{showValue(value)}</span>
               <Button
                 variant="ghost"

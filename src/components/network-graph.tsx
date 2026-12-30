@@ -132,7 +132,7 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
   // Where the camera rests. Narrow screens need to stand further back to fit the brain.
   const distance = radius * Math.max(1, 1.1 / (size.width / size.height || 1))
   const homeRef = useRef(ORIGIN)
-  homeRef.current = { x: distance * 2.1, y: distance * 0.55, z: distance * 1.1 }
+  homeRef.current = { x: distance * 1.75, y: distance * 0.46, z: distance * 0.92 }
 
   // The simulation mutates its input, so hand it copies rather than store objects.
   const graphData = useMemo(
@@ -145,6 +145,8 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
 
   // Keep people and names readable as the brain grows and the camera moves back.
   const scale = Math.max(1, radius / 195)
+  // Names also have to make up for a short view.
+  const nameScale = scale * Math.min(Math.max(1, 760 / (size.height || 760)), 1.9)
 
   const strength = useMemo(() => {
     const map = new Map<string, number>()
@@ -200,13 +202,13 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
         group.add(glow)
       }
       if (labelled.has(node.id) || active || node.isMe) {
-        const text = label(node.name, (active ? 9 : 6.5) * scale)
-        text.position.y = r + 6 * scale
+        const text = label(node.name, (active ? 9 : 6.5) * nameScale)
+        text.position.y = r + 6 * nameScale
         group.add(text)
       }
       return group
     },
-    [focus, selectedId, signalOf, strength, labelled, scale, large],
+    [focus, selectedId, signalOf, strength, labelled, scale, nameScale, large],
   )
 
   const touches = (link: Link, id: string | null) => id !== null && (idOf(link.source) === id || idOf(link.target) === id)

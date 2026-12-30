@@ -41,7 +41,7 @@ const STAGES: Record<StageKey, { icon: LucideIcon; unit: string; output: string;
   agents: { icon: Sparkles, unit: 'job', output: 'insight', about: 'Agents look at one person at a time for something worth your attention.', command: 'pnpm worker' },
 }
 
-const dollars = (n: number) => `$${n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`
+const dollars = (n: number) => `$${n.toLocaleString('en', { minimumFractionDigits: n > 0 && n < 1 ? 4 : 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`
 const count = (n: number, unit: string) => `${short(n)} ${unit}${n === 1 ? '' : 's'}`
 const total = (pipelines: Pipeline[], key: StageKey, field: 'pending' | 'failed' | 'tokens' | 'cost') =>
   pipelines.reduce((sum, p) => sum + (p.stages.find((s) => s.key === key)?.[field] ?? 0), 0)
@@ -207,11 +207,11 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
         {stage.failed > 0 && <span className="min-w-1.5 rounded-full bg-destructive" style={{ flexGrow: stage.failed }} />}
         {(stage.pending > 0 || all === 0) && <span className="min-w-1.5 rounded-full bg-[#4aa3ff]/20" style={{ flexGrow: stage.pending || 1 }} />}
       </span>
-      <span className="flex flex-col text-xs text-muted-foreground">
+      <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground md:flex-col">
         {stage.key === 'import' ? (
           <>
             <span>{count(pipeline.messages, 'message')}</span>
-            <span>{short(pipeline.people)} people</span>
+            <span>{pipeline.people === 1 ? '1 person' : `${short(pipeline.people)} people`}</span>
           </>
         ) : (
           <>

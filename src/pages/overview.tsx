@@ -52,7 +52,17 @@ export function Overview() {
     <>
       <div className="grid gap-4 md:gap-5 xl:grid-cols-3">
         <section className={cn(CARD, 'relative flex flex-col overflow-hidden bg-[#070c13] xl:col-span-2')}>
-          <div className="relative h-[320px] md:h-[440px]">
+          {/* Beside the brain where there is room, above it on a phone. */}
+          <div className="pointer-events-none z-10 px-5 pt-4 md:absolute md:p-7">
+            <h1 className="sr-only">Overview</h1>
+            {data && !empty && (
+              <p className="flex items-baseline gap-2.5 text-sm text-muted-foreground md:flex-col md:gap-1">
+                <span className="text-5xl font-semibold tracking-tight text-foreground md:text-6xl">{data.stats.people.toLocaleString('en')}</span>
+                people{scope ? ` from ${sourceName(scope)}` : ' in your network'}
+              </p>
+            )}
+          </div>
+          <div className={cn('relative md:h-[440px]', empty ? 'h-[480px]' : 'h-[300px]')}>
             {graphLoaded && (
               <SceneBoundary>
                 <Suspense>
@@ -60,15 +70,6 @@ export function Overview() {
                 </Suspense>
               </SceneBoundary>
             )}
-            <div className="pointer-events-none absolute top-4 left-5 md:top-6 md:left-7">
-              <h1 className="sr-only">Overview</h1>
-              {data && !empty && (
-                <>
-                  <p className="text-5xl font-semibold tracking-tight md:text-6xl">{data.stats.people.toLocaleString('en')}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">people{scope ? ` from ${sourceName(scope)}` : ' in your network'}</p>
-                </>
-              )}
-            </div>
             {empty && <Welcome />}
             {!empty && (
               <ul aria-label="Colours in the brain" className="pointer-events-none absolute bottom-4 left-5 flex gap-4 text-xs text-muted-foreground md:left-7">
