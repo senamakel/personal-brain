@@ -4,6 +4,7 @@ import { groupActivity } from '@/lib/activity'
 import { dollars, short } from '@/lib/format'
 import { hrefTo } from '@/lib/router'
 import { kindColor, kindName } from '@/lib/signals'
+import { KindIcon } from '@/components/kind-icon'
 import { ROW } from '@/components/panel'
 import { cn } from '@/lib/utils'
 
