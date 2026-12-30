@@ -53,6 +53,8 @@ export type MessageIn = {
   body: string
   /** ISO 8601 */
   sentAt: string
+  /** For a reply in a thread: `sentAt` of the message that started it, so that both are read together */
+  threadAt?: string
   /** If it is already stored with another text, replace that: the source knows about edits. */
   replace?: boolean
 }

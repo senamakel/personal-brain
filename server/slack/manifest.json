@@ -1,0 +1,12 @@
+{
+  "display_information": { "name": "Superbrain (read only)", "description": "Copies my own messages to my own computer. It can't write anything." },
+  "oauth_config": {
+    "scopes": {
+      "user": [
+        "channels:history", "channels:read", "groups:history", "groups:read", "im:history", "im:read", "mpim:history", "mpim:read",
+        "users:read", "users:read.email"
+      ]
+    }
+  },
+  "settings": { "org_deploy_enabled": false, "socket_mode_enabled": false, "token_rotation_enabled": false }
+}

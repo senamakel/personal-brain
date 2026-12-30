@@ -49,7 +49,7 @@ function* conversations(db: Db): Generator<Doc> {
   const rows = db
     .prepare(
       `SELECT m.id, NULL AS groupId, NULL AS groupName, p.id AS personId, p.name, p.source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
-       FROM direct_messages m JOIN people p ON p.id = m.person_id WHERE ${READABLE} ORDER BY p.id, m.sent_at, m.id`,
+       FROM direct_messages m JOIN people p ON p.id = m.person_id WHERE ${READABLE} ORDER BY p.id, coalesce(m.thread_at, m.sent_at), m.sent_at, m.id`,
     )
     .iterate() as Iterable<MessageRow>
   yield* chunks(rows)
@@ -61,7 +61,7 @@ function* groupChats(db: Db, id: number | null = null): Generator<Doc> {
     .prepare(
       `SELECT m.id, g.id AS groupId, g.name AS groupName, p.id AS personId, p.name, g.source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
        FROM messages m JOIN groups g ON g.id = m.group_id JOIN people p ON p.id = m.person_id
-       WHERE (?1 IS NULL OR g.id = ?1) AND m.clean_body <> '' AND ${openGroup('g.id')} ORDER BY g.id, m.sent_at, m.id`,
+       WHERE (?1 IS NULL OR g.id = ?1) AND m.clean_body <> '' AND ${openGroup('g.id')} ORDER BY g.id, coalesce(m.thread_at, m.sent_at), m.sent_at, m.id`,
     )
     .iterate(id) as Iterable<MessageRow>
   yield* chunks(rows)
@@ -79,7 +79,9 @@ function* chunks(rows: Iterable<MessageRow>): Generator<Doc> {
 
   const finish = (): Doc[] => {
     if (!chat || !chunk.some((c) => hasWords(c.words))) return []
-    const [first, last] = [chunk[0].at, chunk.at(-1)!.at]
+    // Replies come right after what they answer, so the last one here is not always the newest.
+    const times = chunk.map((c) => c.at).sort()
+    const [first, last] = [times[0], times.at(-1)!]
     const { groupId, groupName, personId, source } = chat
     const from = chunk[repeats ? 1 : 0].key
     return [{

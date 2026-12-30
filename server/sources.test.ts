@@ -38,7 +38,7 @@ test('each source has its own numbers, and what you added yourself is not a sour
 
   const { sources } = await ask()
   expect(sources.map((s: any) => [s.source, s.status])).toEqual([
-    ['telegram', 'active'], ['linkedin', 'active'], ['email', 'active'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-notes', 'ready'], ['google', 'planned'], ['twitter', 'planned'],
+    ['telegram', 'active'], ['linkedin', 'active'], ['email', 'active'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-notes', 'ready'], ['slack', 'ready'], ['google', 'planned'], ['twitter', 'planned'],
   ])
   const [telegram, linkedin, email] = sources
   // The match has two people from here, and counts once. Broken dates count as messages, not as a period.

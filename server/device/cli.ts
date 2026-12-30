@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,7 +8,7 @@ import { buildDocuments } from '../documents/build.ts'
 import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
 import type { NameSource } from '../ingest/sources/types.ts'
 import { addressBook, type AddressBook } from './people.ts'
-import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
+import { DeviceError, deviceDir, NoAccess, removeOldCopies, writePrivate } from './snapshot.ts'
 import { readContacts } from './sources/contacts.ts'
 import { deviceSources as SOURCES } from './sources/index.ts'
 import { imessage } from './sources/messages.ts'
@@ -88,16 +88,6 @@ function list(options: ReadOptions) {
   if (denied) console.log(`\n${permissionHelp()}`)
 }
 
-/** Written next to the real name first, so that a half-written file is never imported. */
-export function writePrivate(path: string, content: string) {
-  privateDir(resolve(path, '..'))
-  const temporary = `${path}.writing`
-  rmSync(temporary, { force: true })
-  writeFileSync(temporary, content, { mode: 0o600, flag: 'wx' })
-  chmodSync(temporary, 0o600)
-  renameSync(temporary, path)
-}
-
 export function toJsonl(batch: DeviceBatch) {
   const lines = [
     ...batch.people.map((p) => ({ type: 'person', ...p })),
@@ -108,7 +98,7 @@ export function toJsonl(batch: DeviceBatch) {
   return lines.map((line) => JSON.stringify(line)).join('\n') + '\n'
 }
 
-const choicesPath = (dir: string, source: string) => join(dir, `${source}-chats.txt`)
+export const choicesPath = (dir: string, source: string) => join(dir, `${source}-chats.txt`)
 /** Chats marked with "-". They stay left out until you change the file. */
 export function leftOut(dir: string, source: string) {
   const path = choicesPath(dir, source)
@@ -138,7 +128,7 @@ const NAME_FROM: Record<NameSource, string> = {
   contacts: 'from your contacts', 'whatsapp-contacts': "from WhatsApp's contacts", business: 'of businesses', profile: 'from their profile', card: 'from a contact card', none: 'unknown',
 }
 
-function report(source: DeviceSource, batch: DeviceBatch) {
+export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch) {
   const { people, messages, notes, llm, documents } = rehearse(batch)
   const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt)].sort()
   const mine = batch.messages.filter((m) => m.fromMe)
@@ -166,11 +156,12 @@ function clean(dir: string) {
   const copies = removeOldCopies(dir)
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => /\.jsonl(\.writing)?$|-maybe-same\.json$/.test(f)) : []
   for (const f of files) rmSync(join(dir, f))
+  rmSync(join(dir, 'slack-cache'), { recursive: true, force: true }) // see server/slack/store.ts
   console.log(`Deleted ${files.length} exported files${copies ? ` and ${copies} old copies` : ''}.`)
 }
 
 /** Your address book makes names better, but the other sources also work without it. */
-function bookOf(options: ReadOptions): AddressBook | undefined {
+export function bookOf(options: ReadOptions): AddressBook | undefined {
   try {
     return addressBook(readContacts(options).contacts)
   } catch (err) {
@@ -179,7 +170,7 @@ function bookOf(options: ReadOptions): AddressBook | undefined {
   }
 }
 
-function groupsOf(value?: string): Groups | undefined {
+export function groupsOf(value?: string): Groups | undefined {
   if (value === undefined || value === 'none' || value === 'known' || value === 'all') return value
   if (/^[1-9]\d{0,4}$/.test(value)) return Number(value)
   throw new DeviceError('Write --groups as none, known, all, or a number of members')
@@ -242,6 +233,10 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     written.push(`data/device/${source.name}.jsonl`)
   }
   if (!written.length) return
+  howToImport(written)
+}
+
+export function howToImport(written: string[]) {
   console.log('\nExported. To import with Docker running, without sending anything to a model:')
   for (const path of written) console.log(`  docker compose run --rm ingest ${path} --no-llm`)
   console.log('Without Docker, use "pnpm ingest" instead of "docker compose run --rm ingest".\nAfterwards delete the exported files: pnpm ingest:device --clean')

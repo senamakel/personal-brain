@@ -22,6 +22,8 @@ export type RawMessage = {
   sender?: string
   body: string
   sentAt: Date
+  /** For a reply: when the message that started the thread was sent. */
+  threadAt?: Date
 }
 
 type Reader = { app: string; source: string; groups: Groups; names?: Map<string, Named>; skipped?: Record<string, number> }
@@ -79,7 +81,7 @@ export function toBatch(reader: Reader, messages: Iterable<RawMessage>, options:
     else if (group && !m.fromMe && !mayWrite(m.chat, person)) skip(batch, 'in a group, by somebody you have no chat with')
     else {
       if (person) add(person)
-      batch.messages.push({ source, id: m.id, personId: person, ...(group && { groupId }), fromMe: m.fromMe, body: m.body, sentAt: m.sentAt.toISOString(), replace: true })
+      batch.messages.push({ source, id: m.id, personId: person, ...(group && { groupId }), fromMe: m.fromMe, body: m.body, sentAt: m.sentAt.toISOString(), ...(m.threadAt && { threadAt: m.threadAt.toISOString() }), replace: true })
     }
   }
   // Also groups in which only strangers write: you can still find them and see who you know there.

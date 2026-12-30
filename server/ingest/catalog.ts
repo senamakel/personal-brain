@@ -24,6 +24,10 @@ export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
   imessage: { label: 'Messages', reader: device('Messages reader', 'Reads iMessage and SMS chats with people from this Mac.', 'imessage') },
   contacts: { label: 'Contacts', reader: device('Contacts reader', 'Reads names, companies, phone numbers and emails from the address book on this Mac.', 'contacts') },
   'apple-notes': { label: 'Apple Notes', reader: device('Apple Notes reader', 'Reads your notes from this Mac. They are stored as private and no model sees them.', 'apple-notes') },
+  slack: {
+    label: 'Slack',
+    reader: { name: 'Slack reader', kind: 'reader', description: 'Reads your direct chats, and channels you wrote in, with a read-only Slack app of your own.', command: 'pnpm ingest:slack' },
+  },
   google: { label: 'Google' },
   twitter: { label: 'Twitter / X' },
 }

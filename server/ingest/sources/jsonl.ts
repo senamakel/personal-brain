@@ -16,7 +16,8 @@ const REQUIRED = {
  *   {"type":"message","source":"whatsapp","id":"m2","groupId":"g1","personId":"p1","body":"Hi all","sentAt":"2026-01-01T00:00:00Z"}
  *   {"type":"note","source":"apple-notes","id":"n1","title":"Ideas","body":"...","createdAt":"2026-01-01T00:00:00Z"}
  * In a group, personId is whoever wrote it, and left out with "fromMe": true. A person can also have "nameSource",
- * "phones", "emails" and "aliases" (other ids), and a message "replace": true, see types.ts.
+ * "phones", "emails" and "aliases" (other ids), and a message "replace": true and
+ * for a reply "threadAt", when its thread started, see types.ts.
  */
 export const jsonl: Source = {
   name: 'jsonl',
@@ -62,10 +63,10 @@ export const jsonl: Source = {
         if (source === 'world') throw fail('"source" can\'t be "world", which the agents read')
         ;(batch.notes ??= []).push({ source, id, title, body: typeof body === 'string' ? body : '', createdAt: date('createdAt') })
       } else {
-        const { source, id, personId = '', fromMe, body, replace, groupId } = row
+        const { source, id, personId = '', fromMe, body, replace, groupId, threadAt } = row
         if (typeof personId !== 'string' || (!personId && !(groupId && fromMe === true))) throw fail('"personId" must be a non-empty string')
         if (groupId !== undefined && !(typeof groupId === 'string' && groupId)) throw fail('"groupId" must be a non-empty string')
-        batch.messages.push({ source, id, personId, fromMe: fromMe === true, body, sentAt: date('sentAt'), ...(groupId && { groupId }), ...(replace === true && { replace }) })
+        batch.messages.push({ source, id, personId, fromMe: fromMe === true, body, sentAt: date('sentAt'), ...(groupId && { groupId }), ...(threadAt !== undefined && { threadAt: date('threadAt') }), ...(replace === true && { replace }) })
       }
     })
     return batch

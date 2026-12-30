@@ -36,7 +36,7 @@ export function importBatch(db: Db, batch: Batch) {
     const findPerson = db.prepare('SELECT id FROM people WHERE source = ? AND external_id = ?')
     // One that came in before groups were kept apart learns which group it is from.
     const insertMessage = db.prepare(`
-      INSERT INTO messages (person_id, channel, external_id, from_me, body, sent_at, group_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO messages (person_id, channel, external_id, from_me, body, sent_at, group_id, thread_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (channel, external_id) DO UPDATE SET group_id = excluded.group_id, person_id = excluded.person_id
         WHERE excluded.group_id IS NOT NULL AND group_id IS NOT excluded.group_id`)
     const storeGroup = db.prepare(`
@@ -74,7 +74,7 @@ export function importBatch(db: Db, batch: Batch) {
       const person = group !== null && m.fromMe ? { id: me } : (findPerson.get(m.source, m.personId) as { id: number } | undefined)
       if (!person) throw new Error(`Message ${m.id} refers to unknown ${m.source} person ${m.personId}`)
       touched.add(person.id)
-      insertMessage.run(person.id, m.source, m.id, m.fromMe ? 1 : 0, m.body, m.sentAt, group)
+      insertMessage.run(person.id, m.source, m.id, m.fromMe ? 1 : 0, m.body, m.sentAt, group, m.threadAt ?? null)
       if (!m.replace) continue
       const edited = edit.get(m.body, m.source, m.id) as { id: number } | undefined
       if (edited) forget.run(edited.id)
@@ -138,7 +138,7 @@ function pendingChunks(db: Db): Pending[][] {
     .prepare(
       `SELECT id, person_id AS personId, group_id AS groupId, channel AS source, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
        FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL AND ${openGroup('group_id')}
-       ORDER BY max(sent_at) OVER (PARTITION BY group_id, iif(group_id IS NULL, person_id, NULL)) DESC, group_id, iif(group_id IS NULL, person_id, NULL), sent_at, id`,
+       ORDER BY max(sent_at) OVER (PARTITION BY group_id, iif(group_id IS NULL, person_id, NULL)) DESC, group_id, iif(group_id IS NULL, person_id, NULL), coalesce(thread_at, sent_at), sent_at, id`,
     )
     .iterate() as Iterable<Pending>
   const chunks: Pending[][] = []
