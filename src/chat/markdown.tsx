@@ -3,6 +3,7 @@ import { MessageSquareText } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import remarkGfm from 'remark-gfm'
 import { useAuiState } from '@assistant-ui/react'
+import { WebLink } from '@/components/linked-text'
 import { PersonLink } from '@/components/person'
 import { SourceIcon } from '@/components/source-icon'
 import type { Shown } from './runtime'
@@ -12,12 +13,13 @@ const PLUGINS = [remarkGfm]
 const keepUrl = (url: string) => (/^(person:\d+|message:\d+-\d+|https?:\/\/\S+)$/i.test(url) ? url : '')
 
 /**
- * People and messages open in the drawer. Any other address is only shown, never linked: a message from someone
- * else could have put it there, with private data in it.
+ * People and messages open in the drawer. A web address opens in a new tab if the server found it in your own data.
+ * Any other is only shown: a message from someone else could have put it there, with private data in it.
  */
 function Link({ href = '', children }: { href?: string; children?: ReactNode }) {
-  const { sources } = useAuiState((s) => s.message.metadata.custom) as Shown
+  const { sources, links } = useAuiState((s) => s.message.metadata.custom) as Shown
   const [, kind, id] = href.match(/^(person:|message:\d+-)(\d+)$/) ?? []
+  if (!kind && links.includes(href)) return <WebLink href={href}>{children === href ? href : <>{children} ({href})</>}</WebLink>
   if (!kind) return href && href !== children ? <span className="break-words">{children} <span className="text-muted-foreground">({href})</span></span> : <span className="break-words">{children}</span>
   const source = kind === 'person:' && sources[id]
   return (

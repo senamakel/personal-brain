@@ -16,7 +16,7 @@ import { LIMITS } from './agent.ts'
 import { decide } from './changes.ts'
 import { checkCitations, CitationFilter, nothingSeen, remember } from './cite.ts'
 import { chatHandler } from './http.ts'
-import { deleteChat, listChats, markChatTraced, readMessages, renameChat } from './store.ts'
+import { deleteChat, knownLinks, listChats, markChatTraced, readMessages, renameChat } from './store.ts'
 import { runSql } from './sql.ts'
 
 /** What the fake model does next: say something, or call tools. */
@@ -386,4 +386,10 @@ test('the chat has its own model, and otherwise uses that of the agents, then th
   // A host belongs to its model.
   expect(hosts({ CHAT_MODEL: 'c', AGENT_PROVIDER: 'x' })).not.toHaveProperty('only')
   expect(llmConfig({}, 'CHAT')).toBeNull()
+})
+
+test('only web addresses from your own data can be opened from an answer', () => {
+  db.exec("INSERT INTO messages (person_id, channel, body, clean_body, sent_at) VALUES (2, 'telegram', 'See https://a.example/deck?x=1 and https://evil.example/?d=', 'See', '2026-01-01')")
+  const answer = '[the deck](https://a.example/deck?x=1), https://evil.example/?d=Ada+needs+money and https://made-up.example.'
+  expect(knownLinks(db, answer)).toEqual(['https://a.example/deck?x=1'])
 })

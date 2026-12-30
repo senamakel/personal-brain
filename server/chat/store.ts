@@ -23,7 +23,7 @@ export type Part =
 /** As the page gets it. */
 export type ShownStep = { type: 'tool'; id: string; summary: string; /** If it looked at only one */ source?: string; failed?: boolean; running?: boolean }
 export type ShownPart =
-  | { type: 'text'; text: string; /** Of the people linked in it, by id */ sources?: Record<string, string> }
+  | { type: 'text'; text: string; /** Of the people linked in it, by id */ sources?: Record<string, string>; /** Web addresses that may be opened */ links?: string[] }
   | ShownStep
   | { type: 'change'; change: ShownChange }
 export type Status = 'running' | 'done' | 'stopped' | 'failed'
@@ -67,9 +67,21 @@ function sourcesOf(db: Db, text: string) {
   return Object.fromEntries((db.prepare('SELECT id, source FROM people WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids)) as { id: number; source: string }[]).map((p) => [p.id, p.source]))
 }
 
+const MAX_LINKS = 20
+/**
+ * Web addresses in an answer that are, letter for letter, in your messages, facts or notes. Only these can be
+ * opened: a planted message could make the model write an address with private data in it.
+ */
+export function knownLinks(db: Db, text: string) {
+  const urls = new Set([...text.matchAll(/https?:\/\/[^\s<>"\])]+/gi)].map((m) => m[0].replace(/[.,;:!?'*_]+$/, '')))
+  const known = db.prepare(`SELECT EXISTS (SELECT 1 FROM messages WHERE instr(body, ?1) OR instr(clean_body, ?1)) OR EXISTS (SELECT 1 FROM facts WHERE instr(value, ?1))
+    OR EXISTS (SELECT 1 FROM notes WHERE instr(body, ?1) OR instr(title, ?1)) AS yes`)
+  return [...urls].slice(0, MAX_LINKS).filter((url) => (known.get(url) as { yes: number }).yes)
+}
+
 export const showParts = (db: Db, parts: Part[]): ShownPart[] =>
   parts.flatMap((p): ShownPart[] => {
-    if (p.type === 'text') return [{ ...p, sources: sourcesOf(db, p.text) }]
+    if (p.type === 'text') return [{ ...p, sources: sourcesOf(db, p.text), links: knownLinks(db, p.text) }]
     if (p.type === 'tool') return [showStep(p)]
     const change = showChange(db, p.id)
     return change ? [{ type: 'change', change }] : []
