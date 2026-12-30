@@ -72,6 +72,16 @@ services:
       BRAIN_HOST: 0.0.0.0
       BRAIN_LANGFUSE_URL: http://langfuse-web:3000
       LANGFUSE_PORT: ${LANGFUSE_PORT:-3300}
+      # For the chat, which only uses a model when you ask it something.
+      OPENROUTER_API_KEY:
+      LLM_BASE_URL:
+      LLM_API_KEY:
+      LLM_MODEL:
+      LLM_PROVIDER:
+      AGENT_MODEL:
+      AGENT_PROVIDER:
+      CHAT_MODEL:
+      CHAT_PROVIDER:
     ports: ["127.0.0.1:${API_PORT:-4000}:4000"]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

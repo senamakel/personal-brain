@@ -2,6 +2,7 @@ import { GraphQLError, GraphQLScalarType } from 'graphql'
 import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
+import { chatResolvers, chatTypes } from './chat/schema.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
@@ -239,8 +240,8 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, pipelineTypes, usageTypes],
-    resolvers: [dashboardResolvers(db), usageResolvers(db), {
+    typeDefs: [typeDefs, dashboardTypes, pipelineTypes, usageTypes, chatTypes],
+    resolvers: [dashboardResolvers(db), usageResolvers(db), chatResolvers(db), {
       Props: PropsScalar,
       Query: {
         scopes: () =>

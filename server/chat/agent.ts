@@ -149,6 +149,7 @@ export async function answer(q: Question): Promise<Answer> {
   const spent = { tokens: 0, cost: 0 }
   let calls = 0
   let limit: string | null = null
+  let streamed = false
 
   const check = (text: string) => checkCitations(db, seen, text)
   let filter = new CitationFilter(check)
@@ -199,15 +200,9 @@ export async function answer(q: Question): Promise<Answer> {
       calls++
       const systemPrompt = limit ? `${request.systemPrompt}\n\nYou have no more lookups for this question. Answer now with what you have, and say what you could not check.` : request.systemPrompt
       const call = trace.call({ model: modelName, input: [{ role: 'system', content: systemPrompt }, ...request.messages.map(asText)] })
-      let streamed = false
+      streamed = false
       try {
-        const message = await next({
-          ...request, systemPrompt, ...(limit && { toolChoice: 'none' as const }),
-          modelSettings: { ...request.modelSettings, callbacks: [new Tokens((text) => {
-            streamed = true
-            write(filter.push(text))
-          })] },
-        })
+        const message = await next({ ...request, systemPrompt, ...(limit && { toolChoice: 'none' as const }) })
         if (!AIMessage.isInstance(message)) return message
         const { input_tokens, output_tokens, total_tokens } = message.usage_metadata ?? {}
         const { usage } = message.response_metadata as { usage?: { cost?: number } }
@@ -235,7 +230,11 @@ export async function answer(q: Question): Promise<Answer> {
   try {
     const agent = createAgent({ model: q.model, tools, systemPrompt: `${RULES}\n\n${setting(db, today, q.source)}`, middleware: [meter] })
     const messages = [...toMessages(db, q.history, seen), new HumanMessage(q.text)]
-    await agent.invoke({ messages }, { signal, recursionLimit: 100 })
+    const tokens = new Tokens((text) => {
+      streamed = true
+      write(filter.push(text))
+    })
+    await agent.invoke({ messages }, { signal, recursionLimit: 100, callbacks: [tokens] })
     if (limit) return result('done', `This question reached its limit of ${limit}, so the answer may be incomplete. Ask a narrower question to go further.`)
     if (!parts.some((p) => p.type === 'text')) return result('failed', 'The model gave no answer. Try again, or choose another CHAT_MODEL.')
     return result('done', null)
