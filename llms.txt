@@ -125,8 +125,8 @@ docker compose run --rm --entrypoint node ingest -e "import('./server/db.ts').th
 
 ## 6. Connect an assistant, if they want
 
-The MCP server lets Claude or another assistant read the brain. It runs with the stack, and answers nobody until the user makes a key on the **MCP** page of
-the dashboard. The page has the command for Claude Code and the setup for others. **The user makes the key and runs the command themselves:** never make
+The MCP server lets Claude or another assistant read the brain. It runs with the stack, but is off and answers nobody until the user turns it on and makes a key on the **MCP** page of
+the dashboard. The page has the command for Claude Code and the setup for others. **The user turns it on, makes the key and runs the command themselves:** never turn it on, make
 a key, ask for one, or print one. Tell them that what the assistant reads goes to its provider, and that the tool `ask` costs money.
 For other devices suggest `tailscale serve`, never `tailscale funnel`, and don't set `MCP_BIND=0.0.0.0` for them.
 

@@ -1,0 +1,49 @@
+# Getting started
+
+The easy way is to let a coding agent do this with you: open [Claude Code](https://claude.com/claude-code) and paste the sentence from the [README](../README.md#get-started). This page is for doing it by hand.
+
+## The demo
+
+You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This starts a made-up network of 1,850
+people. No account, no API key, nothing sent anywhere.
+
+```sh
+git clone https://github.com/tinyhumansai/superbrain.git
+cd superbrain
+pnpm install
+pnpm demo      # http://localhost:5174
+```
+
+## Your own data
+
+Stop the demo with Ctrl+C, then:
+
+```sh
+cp .env.example .env            # add your OpenRouter key, or point it at a local model
+pnpm ingest path/to/export      # add --no-llm to import without using a model
+pnpm worker --once              # send in the agents
+pnpm dev                        # http://localhost:5173
+```
+
+## With Docker
+
+Run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that records every
+model call and a Usage page that adds up the cost.
+
+## Where your data comes from
+
+On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts, Mail, Calendar, Reminders, calls and Apple Notes directly. [How that works](device.md)
+
+For Gmail, Google Contacts, Google Chat, Google Keep and Google Drive, `pnpm ingest:google` reads a Google Takeout export. [How that works](google.md)
+
+For Notion, `pnpm ingest:notion` reads its Mac app and, with a token of yours, the rest from its API. [How that works](notion.md)
+
+For Slack, `pnpm ingest:slack` uses a token you make for yourself. [How that works](slack.md)
+
+LinkedIn and Telegram give you an export to download. Pass it to `pnpm ingest`. The [guide](guide.md) says where to find each one.
+
+## Next
+
+- [Guide](guide.md): importing, the agents, privacy and costs in detail
+- [Chat](chat.md): asking questions
+- [MCP](mcp.md): connecting Claude
