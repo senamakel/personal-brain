@@ -276,7 +276,8 @@ test('private notes, raw messages, contact details and planted orders never reac
   const { end } = await ask('Everything')
   expect(end.parts.filter((p: any) => p.failed)).toEqual([])
   expect(sent()).toContain('Raise a seed round')
-  expect(sent()).toContain('private_notes_you_cannot_see\\\\\\":1'.replaceAll('\\\\\\', '\\\\\\').length ? 'private_notes_you_cannot_see' : '')
+  const notes = asked.at(-1)!.messages.map((m) => m.content).find((c) => c?.includes('private_notes_you_cannot_see'))!
+  expect(JSON.parse(notes)).toMatchObject({ total: 1, private_notes_you_cannot_see: 1 })
   expect(sent()).toContain('[hidden')
   for (const secret of ['PRIVATEKNEE', 'Doctor', 'RAWSECRET', 'ada@secret.example', 'wire money', 'wire transfer']) expect(sent()).not.toContain(secret)
   // Contact details only when they are asked for.

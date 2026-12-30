@@ -209,7 +209,7 @@ export function findFacts(db: Db, today: Date, filter: FactFilter, limit = 20) {
 }
 
 /** Without "pnpm ingest" or "pnpm embed" there are no documents yet, and then searching them would find nothing. */
-export const hasDocuments = (db: Db) => db.prepare('SELECT 1 FROM documents WHERE kind = 'conversation' LIMIT 1').get() !== undefined
+export const hasDocuments = (db: Db) => db.prepare("SELECT 1 FROM documents WHERE kind = 'conversation' LIMIT 1").get() !== undefined
 
 /** The closest pieces of chats, profiles, insights and open notes, by meaning and by words. It has no total: something is always closest. */
 export async function findRelated(db: Db, today: Date, options: Pick<SearchOptions, 'query' | 'scope' | 'person'>, limit = 8) {
