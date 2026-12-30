@@ -25,8 +25,11 @@ const details = (note: ImportedNote) => {
   const due = dueOf(note)
   return [note.done && 'finished', due ? `due ${dayName(due)}` : dayName(note.createdAt)].filter(Boolean).join(', ')
 }
-/** Marks that would only be noise in one line of preview. */
-const preview = (body: string) => body.slice(0, 400).replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/^[\s>#*•-]+/gm, '').replace(/\s+/g, ' ').trim()
+/** One line without the marks, which would only be noise there, and without the title, which many notes start with. */
+const preview = ({ title, body }: ImportedNote) => {
+  const text = body.slice(0, 400).replace(/!\[[^\]]*\]\([^)]*\)|\[[ xX]\]|\*\*|~~|`/g, '').replace(/^[\s>#*•-]+/gm, '').replace(/\*(\S[^*\n]*)\*/g, '$1').replace(/\s+/g, ' ').trim()
+  return text.startsWith(title) ? text.slice(title.length).trim() : text
+}
 
 /** What you wrote in other apps. Not in the menu: it opens from My world and from Sources. */
 export function Notes() {
@@ -86,7 +89,7 @@ export function Notes() {
                           <span className="min-w-0 flex-1">
                             <span className={cn('block truncate font-medium', n.done && 'text-muted-foreground line-through')}>{n.title}</span>
                             <span className="block truncate text-xs text-muted-foreground">
-                              {details(n)}{preview(n.body) && ` · ${preview(n.body)}`}
+                              {[details(n), preview(n)].filter(Boolean).join(' · ')}
                             </span>
                           </span>
                           {n.copyId && <Check aria-label="In My world" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}

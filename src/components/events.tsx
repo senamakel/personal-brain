@@ -29,6 +29,7 @@ export const EventList = ({ events, people }: { events: BrainEvent[]; people?: b
           <span className="min-w-0">
             <span className="line-clamp-2 break-words">{eventName(e)}</span>
             <span className="block text-xs text-muted-foreground">
+              {!people && e.upcoming && <span className="text-foreground">Coming up: </span>}
               <time dateTime={e.at}>{when(e)}</time>
               {!people && e.kind === 'meeting' && e.invited > 1 && `, with ${plural(e.invited - 1, 'other', 'others')}`}
             </span>
