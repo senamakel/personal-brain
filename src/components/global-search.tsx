@@ -19,7 +19,7 @@ const QUERY = `query ($search: String! = "", $tag: String, $scope: String, $mess
 
 /** Slower, and each one can go to the embedding model, so it is asked for on its own and only after a pause. */
 const MEANING = `query ($search: String!, $scope: String) {
-  search(query: $search, scope: $scope, limit: 12) { id kind title snippet byMeaning lastAt messageIds person { id name } }
+  search(query: $search, scope: $scope, limit: 12) { id kind title snippet byMeaning lastAt messageIds person { id name source } }
 }`
 const PAUSE_MS = 400
 const MAX_RELATED = 6
@@ -135,7 +135,7 @@ export function GlobalSearch() {
       content: (
         <>
           <span className="flex justify-between gap-3">
-            <span className="truncate font-medium">{d.person && d.kind !== 'INSIGHT' ? d.person.name : d.title}</span>
+            <span className="truncate font-medium">{d.person && d.kind !== 'INSIGHT' ? d.person.name : d.title} {d.person && <SourceIcon source={d.person.source} alone className="ml-1" />}</span>
             {d.lastAt && <span className="shrink-0 text-xs text-muted-foreground">{ago(d.lastAt)}</span>}
           </span>
           <span className="line-clamp-2 text-xs text-muted-foreground">{d.snippet}</span>

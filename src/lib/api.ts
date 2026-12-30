@@ -26,7 +26,7 @@ export type DocumentHit = {
   byMeaning: boolean
   lastAt: string | null
   messageIds: string[]
-  person: PersonRef | null
+  person: (PersonRef & Pick<Person, 'source'>) | null
 }
 export type Insight = {
   id: string
