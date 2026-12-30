@@ -19,6 +19,8 @@ export type Person = {
   isMe: boolean
 }
 export type PersonRef = Pick<Person, 'id' | 'name'>
+/** Opens their profile or your chat, in the app they are from */
+export type OpenIn = { app: string; label: string; url: string }
 export type Connection = { id: string; source: string; target: string; strength: number }
 export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string }
 /** Whoever wrote it, and where if it was in a group */
@@ -49,10 +51,10 @@ export type Insight = {
   messageIds: string[]
   props: Props
   /** Everyone involved, the main person first */
-  people: (PersonRef & Pick<Person, 'source'>)[]
+  people: (PersonRef & Pick<Person, 'source'> & { openIn: OpenIn | null })[]
 }
 export type Fact = { id: string; kind: string; value: string; /** When it was said */ saidAt: string | null; /** Too old to still be likely */ stale: boolean }
-export type FactWithPerson = Fact & { /** 0 to 1 */ weight: number; origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> }
+export type FactWithPerson = Fact & { /** 0 to 1 */ weight: number; origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> & { openIn: OpenIn | null } }
 export type Contact = {
   messageCount: number
   lastMessageAt: string | null
@@ -94,8 +96,8 @@ export type Stats = {
   factKinds: NameCount[]
 }
 
-export const INSIGHT = 'id title body score createdBy createdAt evidenceAt messageIds props people { id name: displayName source }'
-export const FACT = 'id kind value origin saidAt stale weight person { id name: displayName company role source }'
+export const INSIGHT = 'id title body score createdBy createdAt evidenceAt messageIds props people { id name: displayName source openIn { app label url } }'
+export const FACT = 'id kind value origin saidAt stale weight person { id name: displayName company role source openIn { app label url } }'
 
 export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
   const res = await fetch('/graphql', {

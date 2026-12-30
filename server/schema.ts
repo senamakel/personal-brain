@@ -1,3 +1,4 @@
+import { openIn } from './open-in.ts'
 import { hideSecrets } from './ingest/secrets.ts'
 import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.ts'
 import { GraphQLError, GraphQLScalarType } from 'graphql'
@@ -36,10 +37,18 @@ const typeDefs = /* GraphQL */ `
     tags: [String!]!
     "Anything you want to record, tags included"
     props: Props!
+    "Where you can go on talking to them, in the app they are from"
+    openIn: OpenIn
     "Only the chat with them, newest first. What they wrote in groups is in groupMessages."
     messages(limit: Int = 50): [Message!]!
     insights: [Insight!]!
     facts: [Fact!]!
+  }
+  "An address that opens somebody's profile or chat. It can belong to an app, such as whatsapp://"
+  type OpenIn {
+    app: String!
+    label: String!
+    url: String!
   }
   "Something the ingestion pipeline learned about a person"
   type Fact {
@@ -320,6 +329,11 @@ export function buildSchema(db: Db) {
       Person: {
         ...withProps,
         isMe: (p: Row) => p.source === 'manual' && p.external_id === 'me',
+        openIn: (p: Row) => {
+          const { source, external_id, email } = p as { source: string; external_id: string | null; email: string | null }
+          return openIn({ source, external_id, email }) 
+            ?? openIn({ source, external_id, email, phone: get("SELECT value FROM facts WHERE person_id = ? AND kind = 'phone' AND message_id IS NULL ORDER BY id LIMIT 1", p.id)?.value as string | undefined })
+        },
         messages: (p: Row, { limit }: Row) =>
           all(`${MESSAGES} WHERE m.person_id = ? AND m.group_id IS NULL ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
         insights: (p: Row) =>

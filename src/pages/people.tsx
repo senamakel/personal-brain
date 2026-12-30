@@ -2,10 +2,11 @@ import { useEffect } from 'react'
 import { ArrowDown, Lock } from 'lucide-react'
 import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
 import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
+import { OpenInLink } from '@/components/open-in'
 import { Initials, PersonLink } from '@/components/person'
 import { moveTick, PrivacyResult, SelectionBar, useSelection } from '@/components/privacy-review'
 import { SourceIcon, SourceLabel, sourceName } from '@/components/source-icon'
-import type { Contact, NameCount, Person } from '@/lib/api'
+import type { Contact, NameCount, OpenIn, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
 import { ago, jobOf, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -13,12 +14,12 @@ import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type Row = Person & Contact & { tags: string[]; aiPrivate: boolean; aiReads: boolean }
+type Row = Person & Contact & { openIn: OpenIn | null; tags: string[]; aiPrivate: boolean; aiReads: boolean }
 type Data = { peoplePage: { total: number; people: Row[] }; kept: { total: number }; tags: NameCount[] }
 const QUERY = `query ($search: String, $tag: String, $scope: String, $talkedTo: Boolean, $aiPrivate: Boolean, $sort: PeopleSort, $offset: Int, $limit: Int) {
   peoplePage(search: $search, tag: $tag, scope: $scope, talkedTo: $talkedTo, aiPrivate: $aiPrivate, sort: $sort, offset: $offset, limit: $limit) {
     total
-    people { id name: displayName company role source isMe tags messageCount talkedTo meetingCount callCount lastContactAt aiPrivate aiReads }
+    people { id name: displayName company role source openIn { app label url } isMe tags messageCount talkedTo meetingCount callCount lastContactAt aiPrivate aiReads }
   }
   kept: peoplePage(scope: $scope, aiPrivate: true, limit: 1) { total }
   tags(scope: $scope) { name count }
@@ -181,7 +182,7 @@ export function People() {
                           )}
                           {!p.talkedTo && <span className="block text-xs text-muted-foreground">{p.meetingCount ? plural(p.meetingCount, 'meeting') : p.callCount ? plural(p.callCount, 'call') : p.messageCount ? 'You never replied' : 'No messages'}</span>}
                         </td>
-                        <td className="hidden truncate px-2 text-muted-foreground md:table-cell"><SourceLabel source={p.source} /></td>
+                        <td className="hidden truncate px-2 text-muted-foreground md:table-cell"><OpenInLink to={p.openIn} name={p.name}><SourceLabel source={p.source} /></OpenInLink></td>
                       </tr>
                     ))}
                   </tbody>

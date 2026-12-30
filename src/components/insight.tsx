@@ -4,12 +4,13 @@ import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
 import { InsightIcon } from '@/components/kind-icon'
 import { Answer, Meter, Note } from '@/components/panel'
+import { OpenInLink } from '@/components/open-in'
 import { PersonLink } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceIcon } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { When } from '@/components/when'
-import type { Insight, Message, PersonRef } from '@/lib/api'
+import type { Insight, Message } from '@/lib/api'
 import { ago, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { tagsOf } from '@/lib/tags'
@@ -28,6 +29,7 @@ export const People = ({ people }: { people: Insight['people'] }) => (
         <PersonLink id={p.id} className="text-foreground hover:underline">
           {p.name}
         </PersonLink>
+        <OpenInLink to={p.openIn} name={p.name} className="ml-0.5 align-[-0.15em]" />
       </span>
     ))}
   </>
@@ -118,7 +120,7 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
   )
 }
 
-function Evidence({ person, ids }: { person: PersonRef; ids: string[] }) {
+function Evidence({ person, ids }: { person: Insight['people'][number]; ids: string[] }) {
   // The API has no way to ask for messages by id, so pick them out of the latest ones.
   const query = useQuery<{ person: { messages: Message[] } | null }>(
     'query ($id: ID!) { person(id: $id) { messages(limit: 500) { id channel fromMe body sentAt } } }',
@@ -133,7 +135,7 @@ function Evidence({ person, ids }: { person: PersonRef; ids: string[] }) {
           <div className="flex flex-col">
             <p className="mb-2 text-xs text-muted-foreground">With {person.name}</p>
             {messages.map((m) => (
-              <Bubble key={m.id} message={m} />
+              <Bubble key={m.id} message={m} open={person.openIn} />
             ))}
           </div>
         )

@@ -9,13 +9,14 @@ import { Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
 import { EVENT, EventList } from '@/components/events'
 import { Answer, LINK, Note } from '@/components/panel'
+import { OpenInButton } from '@/components/open-in'
 import { GroupLink, Initials } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceIcon, SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { Someone } from '@/lib/ai'
-import { INSIGHT, type BrainEvent, type Contact, type Fact, type Group, type Insight, type Message, type Person, type Props } from '@/lib/api'
+import { INSIGHT, type BrainEvent, type Contact, type Fact, type Group, type Insight, type Message, type OpenIn, type Person, type Props } from '@/lib/api'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo, openPerson } from '@/lib/router'
@@ -23,13 +24,13 @@ import { isSignal } from '@/lib/signals'
 import { useBrain } from '@/store'
 
 type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[]; events: BrainEvent[]
-  aiPrivate: boolean; aiReads: boolean; modelFacts: number; sameElsewhere: Someone[]
+  openIn: OpenIn | null; aiPrivate: boolean; aiReads: boolean; modelFacts: number; sameElsewhere: Someone[]
   nameSource: string | null; groups: Group[]; groupMessageCount: number; groupMessages: (Message & { group: Group })[]
   mentionedIn: { id: string; title: string; scope: string }[] }
 
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
-    id name: displayName nameSource company role email source isMe notes props messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt
+    id name: displayName nameSource company role email source openIn { app label url } isMe notes props messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt
     aiPrivate aiReads modelFacts sameElsewhere { id name source }
     facts { id kind value saidAt stale }
     insights { ${INSIGHT} }
@@ -126,6 +127,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           ].filter(Boolean).join('. ')}.
         </p>
       )}
+      {!person.isMe && person.openIn && <OpenInButton to={person.openIn} />}
       {!person.isMe && <PersonAccess person={person} />}
       <PropsEditor on="PERSON" id={person.id} props={person.props} name={person.name} />
       {person.notes && <p className="break-words whitespace-pre-line">{person.notes}</p>}
@@ -198,7 +200,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           <Title>Conversation, newest first</Title>
           <div className="flex flex-col">
             {person.messages.map((m) => (
-              <Bubble key={m.id} message={m} />
+              <Bubble key={m.id} message={m} open={person.openIn} />
             ))}
           </div>
           {person.messages.length < person.messageCount &&

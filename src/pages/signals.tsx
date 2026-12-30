@@ -4,6 +4,7 @@ import { Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
 import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
 import { PersonLink } from '@/components/person'
+import { OpenInLink } from '@/components/open-in'
 import { SourceIcon, SourceLabel } from '@/components/source-icon'
 import { When } from '@/components/when'
 import { FACT, type FactWithPerson } from '@/lib/api'
@@ -134,7 +135,7 @@ export function Signals() {
                           <span className="block truncate text-xs text-muted-foreground"><SourceIcon source={f.person.source} alone className="mr-1.5 lg:hidden" />{jobOf(f.person)}</span>
                         </td>
                         <td className="hidden px-2 py-2.5 text-xs text-muted-foreground md:table-cell"><When at={f.saidAt} stale={f.stale} stacked /></td>
-                        <td className="hidden truncate px-2 py-2.5 text-muted-foreground lg:table-cell"><SourceLabel source={f.person.source} /></td>
+                        <td className="hidden truncate px-2 py-2.5 text-muted-foreground lg:table-cell"><OpenInLink to={f.person.openIn} name={f.person.name}><SourceLabel source={f.person.source} /></OpenInLink></td>
                         <td className="hidden truncate px-2 py-2.5 text-muted-foreground xl:table-cell">{f.origin === 'rule' ? 'A rule' : f.origin}</td>
                       </tr>
                     ))}

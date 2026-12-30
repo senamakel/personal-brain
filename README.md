@@ -85,7 +85,8 @@ constellation. Orange needs something, green offers something, pink has plans.
 
 <img src="docs/assets/person.webp" alt="The camera has flown to one person. A panel shows what they offer, the insight about them and the conversation." width="940" />
 
-What they need, what they offer, what the agents found, and every word you exchanged. Add `#tags` and any
+What they need, what they offer, what the agents found, and every word you exchanged. One click opens their LinkedIn profile, your
+WhatsApp chat or your mails, so you can carry on there. Add `#tags` and any
 `key: value` you like.
 
 ### Every need, offer and plan, in one list
