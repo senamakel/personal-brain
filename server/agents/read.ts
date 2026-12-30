@@ -4,12 +4,12 @@ import type { Db } from '../db.ts'
 const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
   FROM messages m JOIN people p ON p.id = m.person_id`
 const READABLE = `m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
-const FACTS = `SELECT f.person_id AS personId, p.name, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt
+const FACTS = `SELECT f.person_id AS personId, p.name, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt, m.clean_body AS text
   FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id
   WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 
 type MessageRow = { id: number; personId: number; name: string; fromMe: number; sentAt: string; text: string }
-type FactRow = { personId: number; name: string; kind: string; value: string; messageId: number; sentAt: string }
+type FactRow = { personId: number; name: string; kind: string; value: string; messageId: number; sentAt: string; text: string | null }
 
 const PROFILE_MESSAGES = 40
 const PROFILE_CHARS = 16_000
@@ -41,19 +41,21 @@ export function stems(query: string) {
   return [...new Set(words.map((w) => w.slice(0, Math.max(4, w.length - 2))))].slice(0, 20)
 }
 
-/** Facts matching any of the words, best matches first. Without words, the newest ones. */
+/**
+ * Facts whose value or original message contains the most of these words, then the newest others:
+ * people rarely word a need and an offer the same way.
+ */
 export function searchFacts(db: Db, today: Date, options: { words: string; kinds?: string[]; not?: number; limit?: number }) {
-  const { words, kinds, not, limit = 25 } = options
+  const { words, kinds, not, limit = 20 } = options
   const rows = db
     .prepare(
-      `SELECT *, (SELECT count(*) FROM json_each(?1) WHERE instr(lower(value_), value)) AS hits
-       FROM (SELECT q.*, q.value AS value_ FROM (${FACTS}) q)
+      `SELECT *, (SELECT count(*) FROM json_each(?1) AS word WHERE instr(haystack, word.value)) AS hits
+       FROM (SELECT f.*, lower(f.value || ' ' || coalesce(f.text, '')) AS haystack FROM (${FACTS}) f)
        WHERE (?2 IS NULL OR kind IN (SELECT value FROM json_each(?2))) AND personId IS NOT ?3
-         AND (hits > 0 OR json_array_length(?1) = 0)
        ORDER BY hits DESC, sentAt DESC LIMIT ?4`,
     )
     .all(JSON.stringify(stems(words)), kinds?.length ? JSON.stringify(kinds) : null, not ?? null, limit)
-  return (rows as FactRow[]).map((f) => showFact(f, today))
+  return (rows as FactRow[]).map((f) => ({ ...showFact(f, today), message: cut(f.text ?? '', 300) }))
 }
 
 /** Messages matching any of the words, best matches first. */
