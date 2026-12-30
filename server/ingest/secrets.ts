@@ -127,3 +127,7 @@ export function hideSecretsIn<T>(value: T): T {
   if (typeof value !== 'object' || value === null) return value
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, hideSecretsIn(v)])) as T
 }
+
+const ONLY_LABEL = new RegExp(String.raw`^\P{L}*(?:[\p{L}\p{N}]+ ){0,2}${LABEL}\P{L}*$`, 'iu')
+/** Whether a column, a property or a heading is called "Password", "API key" and the like, so that all of what is in it is one. */
+export const namesSecret = (label: string) => label.length <= 60 && ONLY_LABEL.test(label.trim()) && !/^\P{L}*seed\P{L}*$/iu.test(label) // which is also a round of funding

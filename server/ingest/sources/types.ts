@@ -19,6 +19,8 @@ export type PersonIn = {
   emails?: string[]
   /** Other ids of the same person. Whoever is stored under one of them is renamed, or merged with this one. */
   aliases?: string[]
+  /** Only add them if nobody in the brain has one of their `emails` yet */
+  unlessKnown?: boolean
 }
 
 export type GroupIn = {
@@ -45,6 +47,16 @@ export type NoteIn = {
   body: string
   /** ISO 8601 */
   createdAt: string
+  /** ISO 8601. A version that is older than the stored one is ignored. */
+  editedAt?: string
+  /** Where to open it in the other app, starting with https:// */
+  url?: string
+  /** What it is in there, such as "Work / Plans" */
+  path?: string
+  /** Some of its text could not be read. It never replaces a complete one. */
+  partial?: boolean
+  /** Email addresses in it. Whoever in the brain has exactly this address is linked. */
+  mentions?: string[]
 }
 
 export type MessageIn = {

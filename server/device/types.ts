@@ -31,6 +31,10 @@ export type ReadOptions = {
   book?: AddressBook
   /** Also finished reminders. */
   completed?: boolean
+  /** Notion: also pages that only others wrote in. */
+  shared?: boolean
+  /** Notion: also people from databases that are contact lists. */
+  contacts?: boolean
   /** For events without a time zone. This Mac's own if left out. */
   zone?: string
   now?: number
@@ -42,6 +46,8 @@ export type DeviceBatch = Batch & {
   chats: Chat[]
   /** Pairs with the same full name and nothing else in common. */
   maybeSame: { id: string; contact: string; name: string }[]
+  /** What else to say about it. Counts and dates only. */
+  remarks?: string[]
 }
 export const emptyDeviceBatch = (): DeviceBatch => ({ people: [], messages: [], notes: [], events: [], skipped: {}, chats: [], maybeSame: [] })
 

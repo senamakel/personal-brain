@@ -6,7 +6,7 @@ import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
 import { hideSecrets } from './secrets.ts'
 import { isSensitive } from './sensitive.ts'
-import { importEvents } from './events.ts'
+import { byHandle, importEvents } from './events.ts'
 import { finishTasks, importNotes } from './notes.ts'
 import { openGroup } from '../groups.ts'
 import { peopleWriter } from './people.ts'
@@ -25,7 +25,7 @@ export const withoutSecrets = <B extends Batch>(batch: B): B => ({
   people: batch.people.map((p) => ({ ...p, name: hideSecrets(p.name), ...(p.role && { role: hideSecrets(p.role) }), ...(p.company && { company: hideSecrets(p.company) }) })),
   messages: batch.messages.map((m) => ({ ...m, body: hideSecrets(m.body) })),
   ...(batch.groups && { groups: batch.groups.map((g) => ({ ...g, name: hideSecrets(g.name) })) }),
-  ...(batch.notes && { notes: batch.notes.map((n) => ({ ...n, title: hideSecrets(n.title), body: hideSecrets(n.body) })) }),
+  ...(batch.notes && { notes: batch.notes.map((n) => ({ ...n, title: hideSecrets(n.title), body: hideSecrets(n.body), ...(n.path && { path: hideSecrets(n.path) }) })) }),
 })
 
 /** Stage 1: stores people and messages. Importing the same data again changes nothing. */
@@ -64,7 +64,9 @@ export function importBatch(db: Db, original: Batch) {
 
     const me = storePerson({ source: 'manual', id: 'me', name: 'Me' })
     const touched = new Set<number>()
+    const known = batch.people.some((p) => p.unlessKnown) ? byHandle(db) : undefined
     for (const p of batch.people) {
+      if (p.unlessKnown && !findPerson.get(p.source, p.id) && p.emails?.some((email) => known!.has(email))) continue
       const id = storePerson(p)
       touched.add(id)
       for (const phone of p.phones ?? []) addContact.run(id, 'phone', phone)

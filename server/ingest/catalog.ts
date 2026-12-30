@@ -27,6 +27,7 @@ export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
   calendar: { label: 'Calendar', reader: device('Calendar reader', 'Reads who you met and when from the calendars on this Mac. Places, links and descriptions stay out.', 'calendar') },
   reminders: { label: 'Reminders', reader: device('Reminders reader', 'Reads your open reminders from this Mac. They are stored as private and no model sees them.', 'reminders') },
   calls: { label: 'Calls', reader: device('Calls reader', 'Reads when you called people you already know, from this Mac.', 'calls') },
+  notion: { label: 'Notion', reader: device('Notion reader', 'Reads the pages you wrote from the Notion app on this Mac, and with pnpm ingest:notion the rest from its API. They are stored as private and no model sees them.', 'notion') },
   google: { label: 'Google' },
   twitter: { label: 'Twitter / X' },
 }

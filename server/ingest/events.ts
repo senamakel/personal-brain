@@ -18,7 +18,7 @@ type Counts = {
  * Who has this exact email address or phone number: one person from each source at most, because nobody is merged.
  * Only what an import says about somebody counts. An address that was found in a message can be anyone's.
  */
-function byHandle(db: Db) {
+export function byHandle(db: Db) {
   const found = new Map<string, Map<string, Set<number>>>()
   const rows = db
     .prepare(

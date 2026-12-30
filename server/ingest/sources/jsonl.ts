@@ -19,7 +19,7 @@ const REQUIRED = {
  *   {"type":"message","source":"whatsapp","id":"m2","groupId":"g1","personId":"p1","body":"Hi all","sentAt":"2026-01-01T00:00:00Z"}
  *   {"type":"note","source":"apple-notes","id":"n1","title":"Ideas","body":"...","createdAt":"2026-01-01T00:00:00Z"}
  *   {"type":"event","source":"calendar","id":"e1","kind":"meeting","title":"Lunch","startsAt":"2026-01-01T12:00:00Z","people":[{"handle":"ada@orbit.example","counts":true}]}
- * A note can have "kind": "task", "done" and "due". "finished" and "complete" lines say what is over, see types.ts.
+ * A note can have "kind": "task", "done" and "due", and also "editedAt", "url", "path", "partial" and "mentions". "finished" and "complete" lines say what is over, see types.ts.
  * In a group, personId is whoever wrote it, and left out with "fromMe": true. A person can also have "nameSource",
  * "phones", "emails" and "aliases" (other ids), and a message "replace": true, see types.ts.
  */
@@ -45,9 +45,9 @@ export const jsonl: Source = {
         const { source, id, name, company, role, email } = row
         for (const key of ['phones', 'emails', 'aliases'])
           if (row[key] !== undefined && !(Array.isArray(row[key]) && row[key].every((v: unknown) => typeof v === 'string'))) throw fail(`"${key}" must be a list of strings`)
-        const { phones, emails, aliases, nameSource } = row
+        const { phones, emails, aliases, nameSource, unlessKnown } = row
         if (nameSource !== undefined && !isNameSource(nameSource)) throw fail('"nameSource" is not one of those in types.ts')
-        batch.people.push({ source, id, name, company, role, email, ...(nameSource && { nameSource }), ...(phones && { phones }), ...(emails && { emails }), ...(aliases && { aliases }) })
+        batch.people.push({ source, id, name, company, role, email, ...(nameSource && { nameSource }), ...(phones && { phones }), ...(emails && { emails }), ...(aliases && { aliases }), ...(unlessKnown === true && { unlessKnown }) })
         return
       }
       if (row.type === 'group') {
@@ -78,9 +78,13 @@ export const jsonl: Source = {
         return
       }
       if (row.type === 'note') {
-        const { source, id, title, body, kind, done, due } = row
+        const { source, id, title, body, kind, done, due, url, path, partial, mentions } = row
         if (source === 'world') throw fail('"source" can\'t be "world", which the agents read')
-        ;(batch.notes ??= []).push({ source, id, title, body: typeof body === 'string' ? body : '', createdAt: date('createdAt'), ...(kind === 'task' && { kind, done: done === true, ...(due && { due: date('due').slice(0, 10) }) }) })
+        // It becomes a link in the dashboard.
+        if (url !== undefined && !(typeof url === 'string' && /^https:\/\/[^\s"<>]+$/.test(url))) throw fail('"url" must start with https://')
+        if (path !== undefined && typeof path !== 'string') throw fail('"path" must be a string')
+        if (mentions !== undefined && !(Array.isArray(mentions) && mentions.every((v: unknown) => typeof v === 'string'))) throw fail('"mentions" must be a list of strings')
+        ;(batch.notes ??= []).push({ source, id, title, body: typeof body === 'string' ? body : '', createdAt: date('createdAt'), ...(row.editedAt !== undefined && { editedAt: date('editedAt') }), ...(url && { url }), ...(path && { path }), ...(partial === true && { partial }), ...(mentions?.length && { mentions }), ...(kind === 'task' && { kind, done: done === true, ...(due && { due: date('due').slice(0, 10) }) }) })
       } else {
         const { source, id, personId = '', fromMe, body, replace, groupId } = row
         if (typeof personId !== 'string' || (!personId && !(groupId && fromMe === true))) throw fail('"personId" must be a non-empty string')

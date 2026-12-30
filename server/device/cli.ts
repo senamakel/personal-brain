@@ -15,6 +15,7 @@ import { calls } from './sources/calls.ts'
 import { readContacts } from './sources/contacts.ts'
 import { deviceSources as SOURCES } from './sources/index.ts'
 import { imessage } from './sources/messages.ts'
+import { notion } from './sources/notion.ts'
 import { telegram } from './sources/telegram.ts'
 import { whatsapp, whatsappNames } from './sources/whatsapp.ts'
 import { NOT_IMPORTED, sizeOf } from './survey.ts'
@@ -37,6 +38,8 @@ changes the apps' own data, opens your database, or uses the network.
                   up to that many members, "none" leaves groups out. ${whatsapp.label}: known. ${imessage.label}: none
   --country <XX>  Where phone numbers without a country code are from, such as DE
   --completed     Also finished reminders
+  --shared        ${notion.label}: also pages that only others wrote in
+  --people        ${notion.label}: also add people from databases that are lists of contacts
   --choose        Write a list of your chats, to mark the ones you want to leave out
   --clean         Delete the exported files. Lists made with --choose stay`
 
@@ -154,7 +157,7 @@ const NAME_FROM: Record<NameSource, string> = {
   contacts: 'from your contacts', 'whatsapp-contacts': "from WhatsApp's contacts", business: 'of businesses', profile: 'from their profile', card: 'from a contact card', none: 'unknown',
 }
 
-function report(source: DeviceSource, batch: DeviceBatch, known: PersonIn[]) {
+export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch, known: PersonIn[] = []) {
   const { people, messages, notes, events, linked, strangers, nameless, llm, documents } = rehearse(batch, batch.events?.length ? known : [])
   const given = batch.events ?? []
   const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt), ...given.map((e) => e.startsAt)].sort()
@@ -177,6 +180,7 @@ function report(source: DeviceSource, batch: DeviceBatch, known: PersonIn[]) {
   if (batch.groups?.length) console.log(`  ${n(inGroups.length)} of them in groups, ${n(inGroups.filter((m) => m.fromMe).length)} from you. ${n(batch.groups.length)} groups, ${n(new Set(inGroups.map((m) => m.groupId)).size)} with messages`)
   if (notes) console.log(`  ${n(notes)} ${batch.notes!.some((x) => x.kind === 'task') ? 'reminders' : 'notes'}, all of them tagged #private`)
   if (dates.length) console.log(`  from ${day(dates[0])} to ${day(dates.at(-1))}`)
+  for (const line of batch.remarks ?? []) console.log(`  ${line}`)
   for (const [reason, count] of Object.entries(batch.skipped).sort((a, b) => b[1] - a[1])) console.log(`  left out ${n(count)}: ${reason}`)
   if (batch.maybeSame.length) console.log(`  ${n(batch.maybeSame.length)} may be one of your contacts: same full name, but no phone number or email in common. Not linked`)
   console.log(
@@ -226,7 +230,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     args,
     allowPositionals: true,
     options: {
-      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'string' }, choose: { type: 'boolean' }, clean: { type: 'boolean' }, completed: { type: 'boolean' },
+      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'string' }, choose: { type: 'boolean' }, clean: { type: 'boolean' }, completed: { type: 'boolean' }, shared: { type: 'boolean' }, people: { type: 'boolean' },
       since: { type: 'string' }, country: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   })
@@ -234,7 +238,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
   if (values.help || (!values.list && positionals.length === 0)) return console.log(USAGE)
   if (values.since && !(/^\d{4}-\d\d-\d\d$/.test(values.since) && !Number.isNaN(Date.parse(values.since)))) throw new DeviceError('Write --since as a date, such as 2025-01-01')
   if (values.country && !/^[A-Z]{2}$/.test(values.country)) throw new DeviceError('Write --country as two capital letters, such as DE')
-  const options: ReadOptions = { home, dir, since: values.since, groups: groupsOf(values.groups), country: values.country, completed: values.completed }
+  const options: ReadOptions = { home, dir, since: values.since, groups: groupsOf(values.groups), country: values.country, completed: values.completed, shared: values.shared, contacts: values.people }
   removeOldCopies(dir)
   if (values.list) return list(options)
 
@@ -268,7 +272,10 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     if (batch.maybeSame.length) writePrivate(join(dir, `${source.name}-maybe-same.json`), JSON.stringify(batch.maybeSame, null, 2))
     written.push(`data/device/${source.name}.jsonl`)
   }
-  if (!written.length) return
+  if (written.length) howToImport(written)
+}
+
+export function howToImport(written: string[]) {
   console.log('\nExported. To import with Docker running, without sending anything to a model:')
   for (const path of written) console.log(`  docker compose run --rm ingest ${path} --no-llm`)
   console.log('Without Docker, use "pnpm ingest" instead of "docker compose run --rm ingest".\nAfterwards delete the exported files: pnpm ingest:device --clean')
