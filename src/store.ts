@@ -20,7 +20,6 @@ type BrainState = Network & {
   /** What is typed in the search at the top, and the messages it found */
   search: string
   hits: MessageHit[]
-  sidebarOpen: boolean
   /** Goes up after every edit, so whatever is on screen asks again */
   version: number
   error: string | null
@@ -97,7 +96,6 @@ export const useBrain = create<BrainState>()(
         loaded: false,
         search: '',
         hits: [],
-        sidebarOpen: true,
         version: 0,
         error: null,
 
@@ -187,7 +185,7 @@ export const useBrain = create<BrainState>()(
         },
       }
     },
-    { name: 'personal-brain', partialize: ({ scope, sidebarOpen }) => ({ scope, sidebarOpen }) },
+    { name: 'personal-brain', partialize: ({ scope }) => ({ scope }) },
   ),
 )
 
