@@ -47,9 +47,9 @@ async function run(args: string[] = [], options: Parameters<typeof fakeSlack>[1]
   const env = Object.fromEntries(Object.keys(teams).map((token, i) => [`SLACK_TOKEN_W${i}`, token]))
   await main(args, { home, dir, env, api: { base: server.base, sleep, now: () => clock } })
 }
-const rows = () => readFileSync(join(dir, 'slack.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+const rows = () => readFileSync(join(dir, 'slack.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const of = (type: string) => rows().filter((r) => r.type === type)
-const load = () => importFile(db, detectSource('slack.jsonl'), join(dir, 'slack.jsonl')).added
+const load = () => importFile(db, detectSource(join(dir, 'slack.jsonl')), join(dir, 'slack.jsonl')).added
 const all = (sql: string) => db.prepare(sql).all() as any[]
 const kept = () => readdirSync(join(dir, 'slack-cache/T0ORBIT')).map((f) => readFileSync(join(dir, 'slack-cache/T0ORBIT', f), 'utf8')).join('\n')
 
@@ -66,7 +66,7 @@ test('direct chats, with real names, titles and emails, and contacts found by ex
   expect(of('message').map((m) => [m.personId, m.fromMe, m.body])).toEqual([
     ['T0ORBIT:U0ADA', false, 'Hi @me, we are hiring a **baker** 🎉'],
     ['T0ORBIT:U0ADA', true, 'Good to know, see [the jobs](https://orbit.example/jobs?team=1&x=2)'],
-    ['T0ORBIT:U0ADA', false, 'Here are the credentials'],
+    ['T0ORBIT:U0ADA', false, 'the staging password is [secret]'], ['T0ORBIT:U0ADA', false, 'Here are the credentials'],
     ['T0ORBIT:U0BO', false, 'Bye everyone'], ['T0ORBIT:U0EXT', false, 'Hello from another company'],
   ])
   expect(of('group')).toEqual([])
@@ -99,7 +99,7 @@ test('--groups all and a number bring everybody', async () => {
 test('bots, notices and secrets stay out, and are never written down', async () => {
   await run()
   const text = printed.join('\n')
-  expect(text).toContain('left out 2: password, key or token')
+  expect(text).toMatch(/left out 1: password, key or token[^]*cut out of 1 messages/)
   expect(text).toContain('left out 1: one-time code or bank message')
   expect(text).toContain('left out 1: joined, left, renamed and other notices')
   expect(text).toContain('left out 1: from a bot or app')
@@ -110,13 +110,21 @@ test('bots, notices and secrets stay out, and are never written down', async () 
   expect(disk).not.toMatch(/hunter22|Tr0ub4dor|482913|xoxp|Quarterly|Build failed|note to self/)
 })
 
+test('a password in the message after the one that announces it is left out, and nothing else', async () => {
+  teams[TOKEN].messages.D0BO = ['What is the wifi password?', 'hunter22', 'thanks', 'ok2go'].map((text, i) => say(10 + i, 'U0BO', text))
+  teams[TOKEN].messages.D0EXT = [say(1, 'U0EXT', 'Pls send the api key'), say(500, 'U0EXT', 'Web3Summit'), say(501, 'U0EXT', '*Password:* `letmein`, <https://a.example/r?token=abcdef123&amp;x=1|reset>')]
+  await run(['--groups', 'none'])
+  expect(of('message').filter((m) => m.personId !== 'T0ORBIT:U0ADA').map((m) => m.body)).toEqual(['What is the wifi password?', 'thanks', 'ok2go', 'Pls send the api key', 'Web3Summit', expect.stringContaining('[secret]')])
+  expect(kept() + readFileSync(join(dir, 'slack.jsonl'), 'utf8')).not.toMatch(/hunter22|letmein|abcdef123/)
+})
+
 test('a thread stays with the message that started it, for whatever a model reads', async () => {
   await run(['--groups', 'all'])
   load()
   runRules(db)
   buildDocuments(db)
   expect(all("SELECT body, thread_at FROM messages WHERE body = 'I can bake'")).toEqual([{ body: 'I can bake', thread_at: '2026-03-01T10:21:00.000Z' }])
-  const [{ text }] = all("SELECT text FROM documents WHERE title LIKE '%general%'") as { text: string }[]
+  const [{ text }] = all("SELECT body AS text FROM documents WHERE title LIKE '%general%'") as { text: string }[]
   const order = ['Who can bake', 'So can I', 'I can bake', 'Lunch is ready', 'On my way'].map((s) => text.indexOf(s))
   expect(order).toEqual([...order].sort((a, b) => a - b))
   expect(order[0]).toBeGreaterThan(-1)
@@ -161,8 +169,8 @@ test('a dry run writes no export, prints only counts, and says what other choice
   const text = printed.join('\n')
   expect(text).toMatch(/3 people, 1 of them you wrote to[^]*1 workspace: 3 direct chats, 1 group chats and 2 channels read/)
   expect(text).toContain('not imported: 1 channels')
-  expect(text).toMatch(/--groups none: 3 people, 5 messages, \d+ tokens/)
-  expect(text).toMatch(/--groups all: 4 people, 15 messages and up to 1 replies, \d+ tokens/)
+  expect(text).toMatch(/--groups none: 3 people, 6 messages, \d+ tokens/)
+  expect(text).toMatch(/--groups all: 4 people, 16 messages and up to 1 replies, \d+ tokens/)
   expect(text).toMatch(/would send \d+ messages to a model/)
   expect(text).not.toMatch(/Ada|Orbit|general|bake|@|T0|U0|xox/)
   for (const f of readdirSync(join(dir, 'slack-cache/T0ORBIT'))) expect(statSync(join(dir, 'slack-cache/T0ORBIT', f)).mode & 0o777).toBe(0o600)
@@ -240,7 +248,6 @@ test.each([
   ['at <!date^1700000000^{date}|14 Nov 2023>', 'at 14 Nov 2023'],
   ['<https://a.example/x_y_z?a=1&amp;b=2>', 'https://a.example/x_y_z?a=1&b=2'],
   ['<https://a.example/x|a.example/x> <https://a.example/x|the *plan*>', 'https://a.example/x [the *plan*](https://a.example/x)'],
-  ['<https://a.example/join?token=abc123&amp;x=1|Join>', '[Join](https://a.example/join)'],
   ['<mailto:ada@home.example|ada@home.example> <tel:+1415|+1 415>', 'ada@home.example +1 415'],
   ['*bold* _it_ ~gone~ 2*3*4 a*b', '**bold** _it_ ~~gone~~ 2*3*4 a*b'],
   ['*see <https://a.example|this>*', '**see [this](https://a.example)**'],

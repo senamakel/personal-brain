@@ -37,6 +37,8 @@ None of these databases is encrypted, so no key is needed.
 Keychain, and macOS gives that one only to Telegram's own programs, without a question you could say yes to. Export from
 Telegram Desktop as JSON instead (see the [guide](guide.md)). The ids are the ones Telegram uses, so exports don't add duplicates.
 
+**Slack** has its own command, `pnpm ingest:slack`, because its app keeps nearly nothing on this Mac: see [Slack](slack.md).
+
 `--list` also counts Calendar, Reminders and Calls and shows if Mail, iCloud Drive, LINE and Signal are there. They are not imported.
 
 ## Options

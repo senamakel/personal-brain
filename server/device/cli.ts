@@ -4,6 +4,7 @@ import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { openDb } from '../db.ts'
+import { withoutSecrets } from '../ingest/pipeline.ts'
 import { buildDocuments } from '../documents/build.ts'
 import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
 import type { NameSource } from '../ingest/sources/types.ts'
@@ -88,7 +89,8 @@ function list(options: ReadOptions) {
   if (denied) console.log(`\n${permissionHelp()}`)
 }
 
-export function toJsonl(batch: DeviceBatch) {
+export function toJsonl(original: DeviceBatch) {
+  const batch = withoutSecrets(original)
   const lines = [
     ...batch.people.map((p) => ({ type: 'person', ...p })),
     ...(batch.groups ?? []).map((g) => ({ type: 'group', ...g })),

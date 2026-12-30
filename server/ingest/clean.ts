@@ -1,20 +1,11 @@
+import { hideSecrets } from './secrets.ts'
 import { decodeEntities, htmlToMarkdown, isHtml } from './html.ts'
 
 /** Raise this after changing anything here: the next run then cleans every message again, for free. */
-export const CLEAN_VERSION = 2
+export const CLEAN_VERSION = 4
 
 const CODE_LINE =
   /^\s*(?:import [\w.]+(?: as \w+)?|from [\w.]+ import .+|(?:import|export|const|let|var|function|def|class|return|if|for|while|elif|else|try|catch|except|public|private|fn|func|package|#include|SELECT|INSERT|UPDATE)\b.*[;:{}()=]|at \S+ ?\(.*\)|File ".*", line \d+|\$ \S+|[{}()[\];,]+|.*[;{}]|<\/?\w+[^>]*>)\s*$/
-
-const SECRETS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}/g,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /\bAKIA[A-Z0-9]{16}\b/g,
-  /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*/g,
-  /\b(?:0x)?[a-fA-F0-9]{64}\b/g,
-]
 
 /** Characters nobody sees, which hide text from our rules and cost tokens. The joiners stay inside emoji and scripts that need them. */
 const stripInvisible = (text: string) =>
@@ -79,9 +70,7 @@ export function toMarkdown(text: string) {
 
 /** Final pass before the LLM: hides credentials, shortens links and drops blobs. */
 export function compact(text: string) {
-  let out = text
-  for (const pattern of SECRETS) out = out.replace(pattern, '[secret]')
-  return out
+  return hideSecrets(text)
     // The address in a Markdown link ends at its bracket.
     .replace(/(?<=\]\()https?:\/\/[^\s)]+|https?:\/\/\S+/g, (url) => url.replace(/[?#].*?([).,;:!]*)$/, '$1'))
     .replace(/\S{200,}/g, '[blob]')

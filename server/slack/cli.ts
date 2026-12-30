@@ -120,6 +120,8 @@ export async function main(args: string[], { home = homedir(), dir = deviceDir()
   const count = (kind: string, wanted = true) => all.filter((c) => c.kind === kind && c.wanted === wanted).length
   console.log(`  ${n(workspaces.length)} ${workspaces.length === 1 ? 'workspace' : 'workspaces'}: ${n(count('im'))} direct chats, ${n(count('mpim'))} group chats and ${n(count('channel'))} channels read`)
   const other = count('mpim', false) + count('channel', false)
+  const hidden = all.filter((c) => c.wanted).flatMap((c) => c.messages).filter((m) => m.hidden).length
+  if (hidden) console.log(`  passwords, keys or tokens cut out of ${n(hidden)} messages`)
   if (other) console.log(`  not imported: ${n(other)} channels and group chats you never wrote in. Only counts of them were kept`)
   const notRead: Record<string, number> = {}
   for (const w of workspaces) for (const [reason, k] of Object.entries(w.notRead)) notRead[reason] = (notRead[reason] ?? 0) + k

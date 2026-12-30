@@ -1,4 +1,3 @@
-import { withoutSecrets } from '../ingest/secrets.ts'
 import { withEmoji } from './emoji.ts'
 
 export type Lookup = {
@@ -17,15 +16,15 @@ function reference(inside: string, find: Lookup, code: boolean) {
   if (target.startsWith('#')) return `#${label || find.channel(target.slice(1)) || 'channel'}`
   if (target.startsWith('!')) {
     if (target.startsWith('!subteam')) return label ? `@${label.replace(/^@/, '')}` : '@group'
-    return label.replace(/^@?/, target.startsWith('!date') ? '' : '@') || `@${target.slice(1).split('^')[0]}`
+    if (target.startsWith('!date')) return label || 'a date'
+    return `@${label.replace(/^@/, '') || target.slice(1)}`
   }
   const url = decode(target)
   if (/^(?:mailto|tel):/i.test(url)) return label || url.replace(/^\w+:/, '')
   if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) return decode(`<${inside}>`)
-  const link = withoutSecrets(url)
   // Slack often puts the address itself in the label, sometimes without https.
   const same = !label || url.includes(label.replace(/…$/, '')) || /^https?:/i.test(label)
-  return code || same ? link : `[${label.replace(/[[\]]/g, '')}](${link})`
+  return code || same ? url : `[${label.replace(/[[\]]/g, '')}](${url})`
 }
 
 /** Turns Slack's own markup into Markdown, with names instead of ids. What is in code stays as it is, except for the links Slack put there. */

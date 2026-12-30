@@ -1,3 +1,4 @@
+import { hideSecrets } from './ingest/secrets.ts'
 import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.ts'
 import { GraphQLError, GraphQLScalarType } from 'graphql'
 import { createSchema } from 'graphql-yoga'
@@ -398,7 +399,7 @@ export function buildSchema(db: Db) {
             for (const m of input)
               run(
                 'INSERT INTO messages (person_id, channel, from_me, body, sent_at) VALUES (?, ?, ?, ?, ?)',
-                m.personId, m.channel, m.fromMe ? 1 : 0, m.body, m.sentAt,
+                m.personId, m.channel, m.fromMe ? 1 : 0, hideSecrets(m.body), m.sentAt,
               )
           })
           return input.length

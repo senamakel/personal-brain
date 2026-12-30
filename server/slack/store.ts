@@ -11,6 +11,8 @@ export type Stored = {
   /** Instead of the text, in conversations that are not going to be imported */
   chars?: number
   out?: string
+  /** A password, key or the like was cut out of the text */
+  hidden?: boolean
   /** For a reply: ts of the message it answers */
   thread?: string
   /** For a message with replies */

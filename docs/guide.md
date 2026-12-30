@@ -70,12 +70,13 @@ pnpm ingest path/to/export
 | LinkedIn | Settings, Data privacy, Get a copy of your data | the unzipped folder |
 | Telegram | Telegram Desktop, Settings, Advanced, Export Telegram data, JSON format | `result.json` |
 | Contacts, WhatsApp, Messages and Apple Notes on this Mac | `pnpm ingest:device`, see [Data on this Mac](device.md) | `data/device/<source>.jsonl` |
+| Slack | `pnpm ingest:slack`, with a small read-only Slack app you make yourself, see [Slack](slack.md) | `data/device/slack.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | a `.jsonl` file |
 
 The stages are:
 
-1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent and [WhatsApp groups](device.md#groups).
-2. **Rules** turn HTML into Markdown, strip code, signatures, blobs and common credential formats, then pull out emails, phone numbers and links.
+1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent [WhatsApp groups](device.md#groups) and [Slack channels](slack.md#import).
+2. **Rules** turn HTML into Markdown, strip code, signatures and blobs, then pull out emails, phone numbers and links.
 3. **LLM** (`openai/gpt-oss-20b` by default) extracts roles, needs, offers, plans and so on, each linked to its message.
 
 Stage 3 sends cleaned chat text to OpenRouter, restricted to hosts that don't retain or train
@@ -91,6 +92,15 @@ worth sending to one count as read. The numbers open the matching page with that
 Every `pnpm ingest path/to/export` is recorded under **Import history**, with the file's name (never its folder), what it added, and
 what went wrong if it failed. Imports from before this was recorded are shown as unknown. People you add by hand
 and your notes in My world are not a source, so they are listed on a line of their own.
+
+### Passwords and keys
+
+Before anything is stored, `server/ingest/secrets.ts` replaces passwords, API keys and tokens, private keys, wallet recovery phrases, PINs, card
+numbers and sign-in links with `[secret]`, and keeps the rest of the message. That goes for every source, and for the files the device export writes.
+When in doubt it hides. What it can't recognise is a password that looks like a normal word and that nobody calls a password.
+
+To apply newer rules to what is already in the database, back it up, stop the app, and run `docker compose run --rm scrub --dry-run`, then the same without
+`--dry-run`. Without Docker it is `pnpm scrub`. Older backups and the requests already recorded in Langfuse keep what they had.
 
 ## Search by meaning
 

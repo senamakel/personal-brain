@@ -1,4 +1,4 @@
-import { hasSecret, announcesSecret, couldBePassword } from '../ingest/secrets.ts'
+import { HIDDEN_SECRET, hideSecrets } from '../ingest/secrets.ts'
 import { isSensitive } from '../ingest/sensitive.ts'
 import type { Groups } from '../device/types.ts'
 import { isLocal, type Api } from './api.ts'
@@ -46,6 +46,14 @@ export function isWanted(c: Pick<Conversation, 'kind' | 'iWrote' | 'memberCount'
   return groups === 'all' || c.iWrote || (typeof groups === 'number' && (c.memberCount ?? Infinity) <= groups)
 }
 
+const SECRET = 'password, key or token'
+const ANNOUNCED = /pass ?(?:word|code|phrase|wort)|passwd|\bpwd\b|\bpw\b|kennwort|credentials|\bcreds\b|\blogin\b|(?:api|access|secret|private)[ _-]?(?:key|token)|contraseña|mot de passe|senha|пароль|密码|\[secret\]/i
+/** One word that is more than letters, no link and no mention. hideSecrets can't know, because it sees one message at a time. */
+const couldBePassword = (text: string) => {
+  const word = plainText(text).replace(/[*`~]+/g, '')
+  return /^\S{6,}$/.test(word) && !/^(?:https?:|[@#:<])/.test(word) && /\d|[a-z][A-Z]|[!#$%^&*+=@]\S/.test(word)
+}
+
 /** Keeps what somebody wrote and drops the rest here, before anything is written to the disk. */
 export function toStored(m: any): Stored {
   const at: Stored = { ts: String(m.ts), ...(m.user && { user: String(m.user) }) }
@@ -57,9 +65,13 @@ export function toStored(m: any): Stored {
   else if (!WRITTEN.has(m.subtype)) at.out = 'joined, left, renamed and other notices'
   else if (!m.user) at.out = 'nobody knows from whom'
   else if (!text) at.out = 'no text (files, calls)'
-  else if (hasSecret(plain)) at.out = 'password, key or token'
   else if (isSensitive(plain)) at.out = 'one-time code or bank message'
-  else at.text = text
+  else {
+    const safe = hideSecrets(text)
+    // Slack's markup can hide one. Then there is no telling where it is in the original, so all of it goes.
+    if (!/\p{L}/u.test(safe.replaceAll(HIDDEN_SECRET, '')) && safe !== text || safe === text && hideSecrets(plain) !== plain) at.out = SECRET
+    else Object.assign(at, { text: safe }, safe !== text && { hidden: true })
+  }
   return at
 }
 
@@ -72,9 +84,9 @@ export function dropFollowingSecrets(messages: Stored[]) {
     const before = announced.get(place)
     if (m.text !== undefined && before && before.left-- > 0 && Number(m.ts) - before.at < FEW_MINUTES && couldBePassword(m.text)) {
       delete m.text
-      m.out = 'password, key or token'
+      m.out = SECRET
     }
-    if (m.out === 'password, key or token' || (m.text !== undefined && announcesSecret(m.text))) {
+    if (m.out === SECRET || (m.text !== undefined && ANNOUNCED.test(m.text))) {
       announced.set(place, { at: Number(m.ts), left: 3 })
       if (!m.thread) announced.set(m.ts, { at: Number(m.ts), left: 3 })
     }
@@ -137,7 +149,7 @@ async function readHistory(api: Api, store: Store, id: string, me: string, wants
   if (wanted && covers && !old.whole) ({ iWrote, messages } = await read())
   if (wanted) dropFollowingSecrets(messages)
   // Other people's words that nobody asked for don't belong on the disk.
-  else messages = messages.map(({ text, ...m }) => (text === undefined ? m : { ...m, chars: text.length }))
+  else messages = messages.map(({ text, hidden, ...m }) => (text === undefined ? m : { ...m, chars: text.length }))
   store.write(id, { since: covers ? old.since : since, whole: wanted, messages })
   return { iWrote, messages: since ? messages.filter((m) => Number(m.ts) >= Date.parse(since) / 1000) : messages }
 }
