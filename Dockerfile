@@ -5,5 +5,5 @@ RUN npm install --global pnpm@12.10.1
 WORKDIR /app
 RUN mkdir data && chown node:node . data
 USER node
-COPY --chown=node:node package.json pnpm-lock.yaml ./
+COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
