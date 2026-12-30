@@ -1,33 +1,26 @@
-import type { Connection, FactWithPerson, Insight, Person } from '@/lib/api'
+import type { Connection, Person } from '@/lib/api'
 
-export const WORLD = 'world'
-
-export type Network = { people: Person[]; connections: Connection[]; insights: Insight[]; leads: FactWithPerson[] }
+export type Network = { people: Person[]; connections: Connection[] }
 
 /** Only what came from one source. The node that stands for you always stays. */
-export function fromSource({ people, connections, insights, leads }: Network, source: string): Network {
+export function fromSource({ people, connections }: Network, source: string): Network {
   const shown = people.filter((p) => p.isMe || p.source === source)
-  const nodes = new Set(shown.map((p) => p.id))
-  const theirs = new Set(shown.filter((p) => !p.isMe).map((p) => p.id))
-  return {
-    people: shown,
-    connections: connections.filter((c) => nodes.has(c.source) && nodes.has(c.target)),
-    insights: insights
-      .filter((i) => i.people.some((p) => theirs.has(p.id)))
-      // Clicking an insight opens its first person, who has to be someone on screen.
-      .map((i) => ({ ...i, people: i.people.toSorted((a, b) => Number(theirs.has(b.id)) - Number(theirs.has(a.id))) })),
-    leads: leads.filter((l) => theirs.has(l.person.id)),
-  }
+  const ids = new Set(shown.map((p) => p.id))
+  return { people: shown, connections: connections.filter((c) => ids.has(c.source) && ids.has(c.target)) }
 }
 
 export type TagIndex = ReadonlyMap<string, string[]>
 
-/** "#tag" finds people with exactly that tag, a lone "#" anyone with tags, and other text a name, company or role. */
-export function matchPeople(people: Person[], search: string, tags: TagIndex) {
-  const term = search.trim().toLowerCase()
-  if (term.startsWith('#')) {
-    const tag = term.slice(1).trim().replace(/\s+/g, '-')
-    return people.filter((p) => tags.get(p.id)?.some((t) => !tag || t.toLowerCase() === tag))
-  }
+/** What to ask the API for: "#Seed Round" is a tag, anything else a name, company or role. */
+export function toFilter(search: string): { search?: string; tag?: string } {
+  const text = search.trim()
+  return text.startsWith('#') ? { tag: text.replace(/^#+/, '').trim().toLowerCase().replace(/\s+/g, '-') } : { search: text }
+}
+
+/** Matches people the way the API does, for lighting them up in the brain. */
+export function matchPeople(people: Person[], text: string, tags: TagIndex) {
+  const { search, tag } = toFilter(text)
+  if (search === undefined) return people.filter((p) => tags.get(p.id)?.some((t) => t === tag))
+  const term = search.toLowerCase()
   return people.filter((p) => [p.name, p.company, p.role].some((field) => field?.toLowerCase().includes(term)))
 }

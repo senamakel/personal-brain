@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import type { Person } from './api.ts'
 import { fromSource, matchPeople } from './filter.ts'
+import { groupActivity } from './activity.ts'
+import { toDate } from './format.ts'
 import { findTags, parseEntry, showValue, splitTags } from './tags.ts'
 
 describe('tags in a title', () => {
@@ -43,21 +45,9 @@ const people = [person('me', 'manual', true), person('ada', 'linkedin'), person(
 
 test('a source keeps its own people, their links and me', () => {
   const link = (source: string, target: string) => ({ id: source + target, source, target, strength: 1 })
-  const both = { id: '1', title: '', body: '', score: 1, people: [people[2], people[1]] }
-  const lead = (p: Person) => ({ id: p.id, kind: 'need' as const, value: '', person: p })
-  const shown = fromSource(
-    {
-      people,
-      connections: [link('me', 'ada'), link('me', 'bo'), link('ada', 'bo')],
-      insights: [both],
-      leads: [lead(people[1]), lead(people[2])],
-    },
-    'linkedin',
-  )
+  const shown = fromSource({ people, connections: [link('me', 'ada'), link('me', 'bo'), link('ada', 'bo')] }, 'linkedin')
   expect(shown.people.map((p) => p.id)).toEqual(['me', 'ada'])
   expect(shown.connections.map((c) => c.id)).toEqual(['meada'])
-  expect(shown.insights[0].people.map((p) => p.id)).toEqual(['ada', 'bo'])
-  expect(shown.leads.map((l) => l.person.id)).toEqual(['ada'])
 })
 
 test('#tag finds people whatever the case, and only by the whole tag', () => {
@@ -66,6 +56,24 @@ test('#tag finds people whatever the case, and only by the whole tag', () => {
   expect(found('#INVESTOR')).toEqual(['ada'])
   expect(found('#Seed Round')).toEqual(['ada'])
   expect(found('#invest')).toEqual([])
-  expect(found('#')).toEqual(['ada'])
+  expect(found('#')).toEqual([])
   expect(found('bo')).toEqual(['bo'])
+})
+
+test('dates from SQLite are read as UTC', () => {
+  expect(toDate('2026-12-30 10:00:00').toISOString()).toBe('2026-12-30T10:00:00.000Z')
+  expect(toDate('2026-12-30T10:00:00Z').toISOString()).toBe('2026-12-30T10:00:00.000Z')
+})
+
+test('months are grouped only when there are too many to draw', () => {
+  const months = Array.from({ length: 30 }, (_, i) => ({
+    month: `${2024 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`,
+    sent: 1,
+    received: 2,
+  }))
+  expect(groupActivity(months, 40)).toMatchObject({ unit: 'month', buckets: { length: 30 } })
+  const quarters = groupActivity(months, 12)
+  expect(quarters.unit).toBe('quarter')
+  expect(quarters.buckets[1]).toEqual({ label: 'Q2 2024', sent: 3, received: 6 })
+  expect(groupActivity(months, 5).buckets.map((b) => [b.label, b.sent])).toEqual([['2024', 12], ['2025', 12], ['2026', 6]])
 })

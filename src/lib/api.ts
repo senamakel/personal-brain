@@ -1,10 +1,9 @@
-import type { SignalKind } from '@/lib/signals'
-
 /** Free-form properties. "tags" is a list of strings; anything else can be any JSON. */
 export type Props = Record<string, unknown>
-export type Taggable = 'PERSON' | 'NOTE'
+export type Taggable = 'PERSON' | 'INSIGHT' | 'NOTE'
 export type Scope = { name: string; people: number }
 export type Note = { id: string; kind: string; title: string; body: string; done: boolean; props: Props }
+export type NameCount = { name: string; count: number }
 
 export type Person = {
   id: string
@@ -14,26 +13,39 @@ export type Person = {
   source: string
   isMe: boolean
 }
+export type PersonRef = Pick<Person, 'id' | 'name'>
 export type Connection = { id: string; source: string; target: string; strength: number }
 export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string }
-export type MessageHit = Message & { person: { id: string; name: string } }
+export type MessageHit = Message & { person: PersonRef }
 export type Insight = {
   id: string
   title: string
   body: string
+  /** 0 to 1 */
   score: number
+  createdBy: string
+  createdAt: string
+  messageIds: string[]
+  props: Props
   /** Everyone involved, the main person first */
-  people: { id: string; name: string }[]
+  people: PersonRef[]
 }
 export type Fact = { id: string; kind: string; value: string }
-export type FactWithPerson = Omit<Fact, 'kind'> & { kind: SignalKind } & { person: { id: string; name: string } }
-export type PersonDetail = Person & {
-  email: string | null
-  notes: string | null
-  props: Props
-  facts: Fact[]
-  messages: Message[]
+export type FactWithPerson = Fact & { origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> }
+export type Contact = { messageCount: number; lastMessageAt: string | null; talkedTo: boolean }
+export type Activity = { month: string; sent: number; received: number }
+export type Stats = {
+  people: number
+  talkedTo: number
+  messages: number
+  facts: number
+  insights: number
+  activity: Activity[]
+  factKinds: NameCount[]
 }
+
+export const INSIGHT = 'id title body score createdBy createdAt messageIds props people { id name }'
+export const FACT = 'id kind value origin person { id name company role source }'
 
 export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
   const res = await fetch('/graphql', {
