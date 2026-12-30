@@ -132,7 +132,7 @@ export function dashboardResolvers(db: Db) {
         activity: fillMonths(
           all(
             `SELECT strftime('%Y-%m', sent_at) AS month, sum(from_me) AS sent, sum(NOT from_me) AS received FROM messages
-             WHERE (?1 IS NULL OR channel = ?1) GROUP BY 1 HAVING month IS NOT NULL ORDER BY 1`,
+             WHERE (?1 IS NULL OR channel = ?1) GROUP BY 1 HAVING month GLOB '[12][0-9][0-9][0-9]-*' ORDER BY 1`,
             scope,
           ),
         ),
