@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { ActionBarPrimitive, AuiIf, ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAuiState } from '@assistant-ui/react'
+import { useEffect, useRef } from 'react'
+import { ActionBarPrimitive, AuiIf, ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { ArrowDown, ArrowUp, Check, CircleAlert, Copy, Pencil, RotateCw, Square } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
 import { Button } from '@/components/ui/button'
@@ -25,12 +25,12 @@ const MAX_QUESTION = 4_000
 const FIELD = 'max-h-48 w-full resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground [scrollbar-width:thin]'
 
 export function Thread() {
-  const current = useChat((s) => s.current)
+  const opened = useChat((s) => s.opened)
   const loading = useChat((s) => !s.current.startsWith('new') && !s.messages[s.current])
   return (
     <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col text-sm">
       {/* Each conversation starts at its own end. */}
-      <ThreadPrimitive.Viewport key={current.startsWith('new') ? 'new' : 'chat'} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4 [scrollbar-width:thin]">
+      <ThreadPrimitive.Viewport key={opened} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4 [scrollbar-width:thin]">
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
           {loading ? <p role="status" className="py-6 text-muted-foreground">Loading the conversation</p> : <AuiIf condition={(s) => s.thread.isEmpty}><Empty /></AuiIf>}
           <ThreadPrimitive.Messages>{({ message }) => (message.role === 'user' ? <Question /> : <Answer />)}</ThreadPrimitive.Messages>
@@ -172,7 +172,21 @@ function Answer() {
   )
 }
 
+/** What is typed but not sent, so that closing the panel doesn't lose it. */
+let draft = ''
+function useDraft() {
+  const composer = useAui().composer
+  const text = useAuiState((s) => s.composer.text)
+  const restored = useRef(false)
+  useEffect(() => {
+    if (!restored.current && draft) composer().setText(draft)
+    else draft = text
+    restored.current = true
+  }, [text, composer])
+}
+
 function Composer() {
+  useDraft()
   const ready = useChat((s) => s.ready)
   const model = useChat((s) => s.model)
   const scope = useBrain((s) => s.scope)

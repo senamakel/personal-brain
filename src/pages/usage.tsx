@@ -20,12 +20,12 @@ type Traced = {
   url: string; since: string | null; medianLatency: number | null; p95Latency: number | null
   unpriced: number; insights: number; groups: Group[]; series: Point[]; costliest: Call[]; failed: Call[]
 }
-type Untraced = { jobs: number; tokens: number; cost: number; messages: number }
+type Untraced = { jobs: number; tokens: number; cost: number; messages: number; answers: number; answersCost: number }
 type UsageData = { status: 'ready' | 'off' | 'down' | 'refused'; problem: string | null; traced: Traced | null; untraced: Untraced }
 
 const CALL = 'id url agent model source person { id name } at latency tokens cost error'
 const USAGE = `query ($range: UsageRange, $scope: String) { usage(range: $range, scope: $scope) {
-  status problem untraced { jobs tokens cost messages }
+  status problem untraced { jobs tokens cost messages answers answersCost }
   traced {
     url since medianLatency p95Latency unpriced insights
     groups { stage agent model source calls errors inputTokens outputTokens cost }
@@ -36,7 +36,7 @@ const USAGE = `query ($range: UsageRange, $scope: String) { usage(range: $range,
 const REFRESH_MS = 15_000
 
 const NAMES: Record<string, string> = {
-  extract: 'Extract facts', agents: 'Find insights',
+  extract: 'Extract facts', agents: 'Find insights', chat: 'Chat',
   'fact-extractor': 'Fact extractor', matchmaker: 'Matchmaker', 'follow-up': 'Follow-up', 'second-look': 'Second look', critic: 'Critic',
 }
 const nameOf = (key: string) => NAMES[key] ?? key

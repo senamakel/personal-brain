@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
+import { useChatPanel } from '@/chat/state'
 import { Bubble } from '@/components/bubble'
 import { Score } from '@/components/insight'
 import { Answer, Dot, LINK, Note } from '@/components/panel'
@@ -10,8 +11,9 @@ import { Button } from '@/components/ui/button'
 import { INSIGHT, type Contact, type Fact, type Insight, type Message, type Person, type Props } from '@/lib/api'
 import { ago, jobOf, plural, sourceName } from '@/lib/format'
 import { useQuery } from '@/lib/query'
-import { openPerson } from '@/lib/router'
+import { openPerson, useRoute } from '@/lib/router'
 import { isSignal } from '@/lib/signals'
+import { cn } from '@/lib/utils'
 
 type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[] }
 
@@ -29,6 +31,8 @@ const MOST = 500
 /** One person, over whatever page they were opened from. The page behind stays usable. */
 export function PersonDrawer({ id }: { id: string | null }) {
   const opener = useRef<Element | null>(null)
+  const { path } = useRoute()
+  const beside = useChatPanel((s) => s.open) && path !== 'chat'
   return (
     <Dialog.Root modal={false} open={id !== null} onOpenChange={(open) => !open && openPerson(null)}>
       <Dialog.Portal>
@@ -41,7 +45,11 @@ export function PersonDrawer({ id }: { id: string | null }) {
           }}
           // Clicking someone else on the page switches to them instead of closing.
           onInteractOutside={(e) => e.preventDefault()}
-          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-white/10 bg-popover shadow-2xl shadow-black/60 outline-none motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-right-8 motion-safe:fade-in md:w-[460px]"
+          className={cn(
+            'fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-white/10 bg-popover shadow-2xl shadow-black/60 outline-none motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-right-8 motion-safe:fade-in md:w-[460px]',
+            // Next to the chat, so that you can go through the people of an answer.
+            beside && 'lg:right-[400px]',
+          )}
         >
           {id !== null && <Body key={id} id={id} />}
         </Dialog.Content>

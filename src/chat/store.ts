@@ -12,6 +12,8 @@ type ChatState = {
   chats: Conversation[]
   /** The open conversation: its id, or "new…" until the server gave it one */
   current: string
+  /** Goes up with each conversation you open, but not when a new one gets its id */
+  opened: number
   /** By conversation. One that isn't in here has not been loaded yet. */
   messages: Record<string, Message[]>
   /** What stops the answer being written, by conversation */
@@ -46,6 +48,7 @@ export const useChat = create<ChatState>()(
         model: null,
         chats: [],
         current: NEW,
+        opened: 0,
         messages: {},
         running: {},
 
@@ -63,7 +66,7 @@ export const useChat = create<ChatState>()(
         },
 
         open: async (chat) => {
-          set({ current: chat })
+          set((s) => ({ current: chat, opened: s.opened + 1 }))
           if (get().messages[chat]) return
           try {
             const { chat: found } = await gql<{ chat: { messages: (Omit<Message, 'key' | 'id'> & { id: string })[] } | null }>(
@@ -78,7 +81,7 @@ export const useChat = create<ChatState>()(
           }
         },
 
-        startNew: () => set({ current: unique(NEW) }),
+        startNew: () => set((s) => ({ current: unique(NEW), opened: s.opened + 1 })),
 
         ask: async (text, replace) => {
           let chat = get().current

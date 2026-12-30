@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
-import { useChatPanel } from '@/chat/state'
+import { useChatCovers } from '@/chat/state'
 import { GlobalSearch } from '@/components/global-search'
 import { LangfuseStatus } from '@/components/langfuse-status'
 import { ScopeSwitcher } from '@/components/scope-switcher'
@@ -97,7 +97,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
   const error = useBrain((s) => s.error)
   // On its own page the chat needs no panel.
   const fullPage = current === 'chat'
-  const asking = useChatPanel((s) => s.open) && !fullPage
+  const covered = useChatCovers() && !fullPage
   return (
     <div className="flex h-dvh">
       <aside className={cn('hidden shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 transition-[width] md:flex', wide ? 'w-52' : 'w-[59px]')}>
@@ -118,7 +118,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
           {wide ? <PanelLeftClose /> : <PanelLeftOpen />}
         </Button>
       </aside>
-      <div inert={asking && !wideEnough} className="flex min-w-0 flex-1 flex-col">
+      <div inert={covered} className="flex min-w-0 flex-1 flex-col">
         <div className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-background px-3 md:justify-between md:px-3">
           <PhoneMenu current={current} />
           <GlobalSearch />
