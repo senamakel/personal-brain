@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // "pnpm stack": creates Langfuse's passwords the first time, checks that nothing on the host has the
@@ -62,7 +62,7 @@ const run = (...args: string[]) => spawnSync('docker', ['compose', ...args], { c
 function main() {
   if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) throw new Error('Docker is not running. Start Docker Desktop and try again.')
   if (!existsSync(SECRETS)) createSecrets()
-  const db = join(root, process.env.BRAIN_DATA ?? 'data', 'brain.db')
+  const db = resolve(root, process.env.BRAIN_DATA ?? 'data', 'brain.db')
   const users = hostUsers(db)
   if (users.length) {
     throw new Error(
