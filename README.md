@@ -22,6 +22,44 @@ Amber people need something, green ones offer something and red ones have plans.
 the agents suggest.
 Stronger connections tend to sit closer to you. Click someone to fly to them.
 
+### Everything in Docker, with Langfuse
+
+```sh
+pnpm stack   # the same UI and API, plus a private Langfuse that records every model call
+```
+
+This needs Docker Desktop with about 3 GB of free memory, and downloads about 4 GB the first time. It creates
+`.env.langfuse.local` with random passwords, builds the image, and waits until everything is healthy. From then on
+`docker compose up` works too. Edits to `server/` and `src/` still reload by themselves; run `pnpm stack` again after
+changing `package.json` or `vite.config.ts`.
+
+```sh
+docker compose run --rm ingest data/path/to/export   # exports have to be in data/
+docker compose run --rm worker --once                # both take the options described below
+docker compose logs -f api web
+docker compose stop
+```
+
+Langfuse is on http://localhost:3300. Sign in as `me@brain.local` with the password in `.env.langfuse.local`.
+`docker compose down -v` deletes its traces, and never touches `data/`. If a port is taken, set `WEB_PORT`, `API_PORT` or
+`LANGFUSE_PORT` in `.env`.
+
+**Use your database from one side at a time.** Both setups use `data/brain.db`, and SQLite's locks don't work between
+macOS and Docker, so opening it from both at once can corrupt it. The app refuses to: whichever starts second
+stops with a message. Other programs don't know about this, so don't open the file with `sqlite3` or a database viewer
+while Docker is running. To switch:
+
+```sh
+# to Docker: stop "pnpm dev" with Ctrl-C, then
+pnpm stack
+# and back
+docker compose stop api
+pnpm dev
+```
+
+After `docker compose stop api`, Langfuse keeps running, and `pnpm worker` and `pnpm ingest` on the host send their
+traces to it as well.
+
 `pnpm test` runs the API tests, `pnpm build` type-checks and bundles the UI.
 
 ## Ingest your data
@@ -67,10 +105,20 @@ through them:
   it approves shows up under Insights.
 
 The worker uses the same provider settings and privacy limits as stage 3, only sends cleaned text, and
-keeps LangChain's tracing off. It costs money, so `pnpm dev` never starts it. With the default model a
+keeps LangChain's own tracing off. It costs money, so neither `pnpm dev` nor `pnpm stack` ever starts it. With the default model a
 job costs roughly $0.0003. Use `--limit 10` to try a few first, `--concurrency` to change how many run at
 once and `--verbose` to see what the critic rejected. Set `AGENT_MODEL` to use a different model from the
 ingest stage. Expect some weak insights: these are small models.
+
+## What it costs
+
+The **Usage** page shows the cost, tokens, errors and latency of every model call, by stage, agent, model and source, with
+links to the full prompts and answers in Langfuse. It needs the Docker setup above. Without Langfuse everything
+else works the same, only untraced: agent jobs then keep just their total, which the page lists separately, and fact
+extraction only prints its cost.
+
+Traces contain your chats, so they are only sent to this computer. To use a Langfuse elsewhere, set `BRAIN_LANGFUSE_URL`
+and its two keys (see `.env.langfuse.local`), and `BRAIN_LANGFUSE_ALLOW_REMOTE=yes`.
 
 ## Scopes, tags and your own notes
 
@@ -90,11 +138,12 @@ evidence. Finished notes are left out, and so is any note tagged `#private` (or 
 
 - `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`, the agents and their queue in `agents/`.
 - `src/`: Vite, React, shadcn/ui, a Zustand store, and a three.js galaxy.
+- `compose.yaml`: the app and Langfuse in Docker. `scripts/stack.ts` starts it.
 - `data/`: your database and raw exports. Gitignored. Set `BRAIN_DB` to use another path.
 
 ## Privacy
 
-The API has no authentication, so it only listens on localhost. Keep exports in `data/`
+The API has no authentication, so it only listens on localhost. So does Langfuse, with its telemetry and sign-up off. Keep exports in `data/`
 and never commit them.
 
 ## Not built yet
