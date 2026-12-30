@@ -1,5 +1,5 @@
 import { LangfuseSpanProcessor } from '@langfuse/otel'
-import { setLangfuseTracerProvider, startObservation, type LangfuseEvent, type LangfuseObservation } from '@langfuse/tracing'
+import { setLangfuseTracerProvider, startObservation, type LangfuseAgent, type LangfuseChain, type LangfuseGeneration, type LangfuseTool } from '@langfuse/tracing'
 import { ExportResultCode } from '@opentelemetry/core'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import { BasicTracerProvider, type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base'
@@ -24,7 +24,7 @@ export type Trace = {
   tool: (name: string, input: unknown) => Call
   end: (error?: unknown) => void
 }
-type Observation = Exclude<LangfuseObservation, LangfuseEvent>
+type Observation = LangfuseAgent | LangfuseChain | LangfuseGeneration | LangfuseTool
 /** Model usage of one job that has safely arrived in Langfuse. */
 export type Arrived = { jobId: number; tokens: number; cost: number }
 
