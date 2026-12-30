@@ -54,7 +54,8 @@ function readIds(options: ReadOptions, contacts: Row[]) {
   }
   const lidsOf = new Map<string, string[]>()
   for (const [lid, phone] of phones) lidsOf.set(phone, [...(lidsOf.get(phone) ?? []), `lid:${lid}`])
-  return { toHandle, lidsOf, handleOfDigits: (digits: string) => phones.get(digits) ?? toPhone(`+${digits}`) ?? `lid:${digits}` }
+  return { toHandle, lidsOf, /** Digits alone can be an id or a phone number, and some ids look like one. */
+    handlesOf: (digits: string) => [phones.get(digits), `lid:${digits}`, toPhone(`+${digits}`)].filter((h) => h !== undefined) }
 }
 type Ids = ReturnType<typeof readIds>
 
@@ -87,15 +88,15 @@ function readNames(db: Copy['db'], options: ReadOptions, contacts: Row[], { toHa
   return names
 }
 
-function* messages(db: Copy['db'], { toHandle, handleOfDigits }: Ids, nameOf: (handle: string) => string | undefined, skipped: Record<string, number>): Generator<RawMessage> {
+function* messages(db: Copy['db'], { toHandle, handlesOf }: Ids, nameOf: (handle: string) => string | undefined, skipped: Record<string, number>): Generator<RawMessage> {
   const count = (reason: string) => (skipped[reason] = (skipped[reason] ?? 0) + 1)
   // Received messages are addressed to you, which is where your own id is.
   const me = new Set((db.prepare('SELECT DISTINCT ZTOJID AS jid FROM ZWAMESSAGE WHERE ZISFROMME = 0 AND ZTOJID IS NOT NULL').all() as Row[]).map((r) => toHandle(r.jid)))
   /** In the text, a mention is "@" and an id or a phone number. */
   const nameMentions = (text: string) =>
     text.replace(/@(\d{6,18})(?!\d)/g, (_, digits) => {
-      const handle = handleOfDigits(digits)
-      return me.has(handle) ? '@me' : `@${nameOf(handle) ?? 'someone'}`
+      const handles = handlesOf(digits)
+      return handles.some((h) => me.has(h)) ? '@me' : `@${handles.map(nameOf).find(Boolean) ?? 'someone'}`
     })
 
   const members = new Map<number, string[]>()
