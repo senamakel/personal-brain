@@ -1,14 +1,14 @@
 import type { Db } from '../db.ts'
-import { parseProps } from '../props.ts'
+import { isPrivate, parseProps } from '../props.ts'
 import { isPlanted } from './planted.ts'
 import type { JobKind } from './queue.ts'
 
-/** What the agents may read. Always clean_body, never the raw body, and never contact details. */
+/** What the agents may read. Always clean_body, never the raw body, never contact details, and nothing from another source than the person's. */
 const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
   FROM messages m JOIN people p ON p.id = m.person_id`
-const READABLE = `m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
+const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 const FACTS = `SELECT f.person_id AS personId, p.name, p.source, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt, m.clean_body AS text
-  FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id
+  FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id AND m.channel = p.source
   WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 
 type MessageRow = { id: number; personId: number; name: string; fromMe: number; sentAt: string; text: string }
@@ -112,14 +112,18 @@ export function readPerson(db: Db, today: Date, id: number, maxMessages = PROFIL
 
 /**
  * Insights that already exist for any of these people. Leaves out the other agent's: "tell Bo if you
- * hear of a tenant" must not make an actual tenant for Bo look like old news.
+ * hear of a tenant" must not make an actual tenant for Bo look like old news. Also leaves out those
+ * that involve someone from another source.
  */
 export const readInsights = (db: Db, personIds: number[], agent: JobKind) =>
   db
     .prepare(
       `SELECT title, body, substr(created_at, 1, 10) AS created FROM insights WHERE id IN
-         (SELECT insight_id FROM insight_people WHERE person_id IN (SELECT value FROM json_each(?)))
-         AND created_by <> ? ORDER BY id DESC LIMIT 20`,
+         (SELECT insight_id FROM insight_people WHERE person_id IN (SELECT value FROM json_each(?1)))
+         AND created_by <> ?2 AND NOT EXISTS (
+           SELECT 1 FROM insight_people i JOIN people p ON p.id = i.person_id WHERE i.insight_id = insights.id
+             AND p.source NOT IN (SELECT source FROM people WHERE id IN (SELECT value FROM json_each(?1))))
+       ORDER BY id DESC LIMIT 20`,
     )
     .all(JSON.stringify(personIds), agent === 'matchmaker' ? 'follow-up' : 'matchmaker')
 
@@ -131,17 +135,19 @@ const WORLD_CHARS = 4_000
  */
 export function readWorld(db: Db) {
   const rows = db
-    .prepare(
-      `SELECT kind, title, body, props FROM notes WHERE scope = 'world' AND NOT done
-         AND NOT EXISTS (SELECT 1 FROM json_each(props, '$.tags') WHERE value = 'private') ORDER BY kind, id`,
-    )
+    .prepare("SELECT kind, title, body, props FROM notes WHERE scope = 'world' AND NOT done ORDER BY kind, id")
     .all() as { kind: string; title: string; body: string; props: string }[]
   const world = []
   let size = 0
-  for (const { props, body, ...row } of rows) {
-    const note = { ...row, ...(body && { body: cut(body, 1_000) }), ...parseProps(props) }
-    size += JSON.stringify(note).length
-    if (size > WORLD_CHARS) break
+  for (const { kind, title, body, ...row } of rows) {
+    const props = parseProps(row.props)
+    if (isPrivate({ title, body, props })) continue
+    // The note's own fields last, so a property called "title" can't replace them.
+    const note = { ...props, kind, title, ...(body && { body: cut(body, 1_000) }) }
+    const length = JSON.stringify(note).length
+    // One huge note shouldn't push out the others.
+    if (size + length > WORLD_CHARS) continue
+    size += length
     world.push(note)
   }
   return world

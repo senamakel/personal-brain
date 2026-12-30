@@ -171,7 +171,7 @@ const typeDefs = /* GraphQL */ `
     "Changes only the fields you give"
     updateNote(id: ID!, input: NoteInput!): Note!
     deleteNote(id: ID!): Boolean!
-    "Changes only the keys you give; null removes one. Returns all of them."
+    "Replaces only the keys you give; null removes one. Returns all of them."
     setProps(on: Taggable!, id: ID!, props: Props!): Props!
     addPerson(input: PersonInput!): Person!
     connect(input: ConnectionInput!): Connection!
@@ -237,7 +237,7 @@ export function buildSchema(db: Db) {
                  SELECT source AS name, count(*) AS p, 0 AS m FROM people WHERE NOT (source = 'manual' AND external_id IS 'me') GROUP BY 1
                  UNION ALL SELECT channel, 0, count(*) FROM messages GROUP BY 1)
                GROUP BY name ORDER BY people DESC, name`),
-        notes: (_: unknown, { scope }: Row) => all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope),
+        notes: (_: unknown, { scope }: Row) => all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope ?? 'world'),
         graph: () => ({ people: all(PEOPLE), connections: all(CONNECTIONS) }),
         people: (_: unknown, args: Row) => all(`${PEOPLE} WHERE ${PEOPLE_FILTER} ORDER BY name`, ...peopleArgs(args)),
         person: (_: unknown, { id }: Row) => personById(id),
@@ -298,17 +298,18 @@ export function buildSchema(db: Db) {
           return transaction(db, () => {
             const { lastInsertRowid: id } = run(
               'INSERT INTO notes (scope, kind, title, body, done) VALUES (?, ?, ?, ?, ?)',
-              i.scope ?? 'world', i.kind ?? 'note', i.title.trim(), i.body ?? '', i.done ? 1 : 0,
+              i.scope?.trim() || 'world', i.kind?.trim() || 'note', i.title.trim(), i.body ?? '', i.done ? 1 : 0,
             )
             if (props) setProps(db, 'NOTE', id, props)
             return get(`${NOTES} WHERE id = ?`, id)
           })
         },
         updateNote: (_: unknown, { id, input: i }: Row) => {
+          if (i.title != null && !i.title.trim()) throw new GraphQLError('A note needs a title')
           run(
             `UPDATE notes SET scope = coalesce(?, scope), kind = coalesce(?, kind), title = coalesce(?, title),
                body = coalesce(?, body), done = coalesce(?, done) WHERE id = ?`,
-            i.scope ?? null, i.kind ?? null, i.title?.trim() || null, i.body ?? null, i.done == null ? null : Number(i.done), id,
+            i.scope?.trim() || null, i.kind?.trim() || null, i.title?.trim() ?? null, i.body ?? null, i.done == null ? null : Number(i.done), id,
           )
           const note = get(`${NOTES} WHERE id = ?`, id)
           if (!note) throw new GraphQLError(`No note with id ${id}`)
