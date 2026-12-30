@@ -1,0 +1,5 @@
+# Nothing personal gets into the image, whatever ends up in this folder.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml

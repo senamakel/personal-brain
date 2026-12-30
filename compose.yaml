@@ -1,0 +1,247 @@
+# The whole app plus a private Langfuse. Start it with "pnpm stack", which first creates
+# .env.langfuse.local with random passwords and keys. After that, "docker compose up" works too.
+#
+# Everything is published on 127.0.0.1 only. The databases and the Langfuse worker hold private chats,
+# so they are on a network without a way out to the internet.
+
+x-app: &app
+  build: .
+  image: ${COMPOSE_PROJECT_NAME}-app
+  init: true
+  volumes:
+    - ./server:/app/server:ro
+    - ./src:/app/src:ro
+    - ./index.html:/app/index.html:ro
+    - ./vite.config.ts:/app/vite.config.ts:ro
+    - ./tsconfig.json:/app/tsconfig.json:ro
+    - ${BRAIN_DATA:-./data}:/app/data
+
+# These spend money, so they only run when you ask: docker compose run --rm worker --once
+x-job: &job
+  <<: *app
+  profiles: [jobs]
+  networks: [app, langfuse]
+  env_file: .env.langfuse.local
+  environment:
+    BRAIN_LANGFUSE_URL: http://langfuse-web:3000
+    # From your shell or .env, and left out when set in neither.
+    OPENROUTER_API_KEY:
+    LLM_BASE_URL:
+    LLM_API_KEY:
+    LLM_MODEL:
+    LLM_PROVIDER:
+    AGENT_MODEL:
+    AGENT_PROVIDER:
+    # For search by meaning, see docs/guide.md.
+    EMBED_BASE_URL:
+    EMBED_API_KEY:
+    EMBED_MODEL:
+    EMBED_DIMENSIONS:
+    EMBED_PROVIDER:
+
+x-langfuse: &langfuse
+  restart: on-failure
+  env_file: .env.langfuse.local
+  networks: [langfuse]
+  depends_on:
+    postgres: { condition: service_healthy }
+    clickhouse: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    minio: { condition: service_healthy }
+
+x-langfuse-env: &langfuse-env
+  NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3300}
+  HOSTNAME: 0.0.0.0 # all networks and loopback, not just the first network
+  TELEMETRY_ENABLED: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_HOST: redis
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+
+services:
+  api:
+    <<: *app
+    command: node --watch server/index.ts
+    networks: [app, langfuse]
+    env_file: .env.langfuse.local
+    environment:
+      BRAIN_HOST: 0.0.0.0
+      BRAIN_LANGFUSE_URL: http://langfuse-web:3000
+      LANGFUSE_PORT: ${LANGFUSE_PORT:-3300}
+      OPENROUTER_API_KEY:
+      LLM_BASE_URL:
+      LLM_API_KEY:
+      # For search by meaning, see docs/guide.md.
+      EMBED_BASE_URL:
+      EMBED_API_KEY:
+      EMBED_MODEL:
+      EMBED_DIMENSIONS:
+      EMBED_PROVIDER:
+    ports: ["127.0.0.1:${API_PORT:-4000}:4000"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  web:
+    <<: *app
+    command: node_modules/.bin/vite --strictPort
+    # Everything the page needs, and no data.
+    volumes:
+      - ./src:/app/src:ro
+      - ./index.html:/app/index.html:ro
+      - ./vite.config.ts:/app/vite.config.ts:ro
+      - ./tsconfig.json:/app/tsconfig.json:ro
+    networks: [app]
+    environment:
+      BRAIN_HOST: 0.0.0.0
+      API_URL: http://api:4000
+    ports: ["127.0.0.1:${WEB_PORT:-5173}:5173"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:5173/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+
+  ingest:
+    <<: *job
+    entrypoint: node server/ingest/cli.ts
+  embed:
+    <<: *job
+    entrypoint: node server/documents/cli.ts
+  worker:
+    <<: *job
+    entrypoint: node server/agents/cli.ts
+
+  langfuse-web:
+    <<: *langfuse
+    image: docker.langfuse.com/langfuse/langfuse:4.106.0
+    networks: [langfuse, app]
+    ports: ["127.0.0.1:${LANGFUSE_PORT:-3300}:3000"]
+    environment:
+      <<: *langfuse-env
+      AUTH_DISABLE_SIGNUP: "true"
+      LANGFUSE_DISABLE_SIGNUP_ONBOARDING: "true"
+      LANGFUSE_INIT_ORG_ID: brain
+      LANGFUSE_INIT_ORG_NAME: Personal Brain
+      LANGFUSE_INIT_PROJECT_ID: brain
+      LANGFUSE_INIT_PROJECT_NAME: Personal Brain
+      LANGFUSE_INIT_USER_EMAIL: me@brain.local
+      LANGFUSE_INIT_USER_NAME: Me
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:3000/api/public/ready
+      interval: 10s
+      start_period: 180s
+      start_interval: 2s
+
+  langfuse-worker:
+    <<: *langfuse
+    image: docker.langfuse.com/langfuse/langfuse-worker:4.106.0
+    environment: *langfuse-env
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:3030/api/health
+      interval: 10s
+      start_period: 180s
+      start_interval: 2s
+
+  postgres:
+    image: postgres:17.12
+    restart: on-failure
+    env_file: .env.langfuse.local
+    networks: [langfuse]
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U postgres -h 127.0.0.1
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.87.14
+    restart: on-failure
+    user: "101:101"
+    env_file: .env.langfuse.local
+    networks: [langfuse]
+    volumes: [clickhouse:/var/lib/clickhouse]
+    configs:
+      - source: clickhouse
+        target: /etc/clickhouse-server/config.d/brain.xml
+    mem_limit: 2g
+    ulimits: { nofile: 262144 }
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:8123/ping
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+
+  redis:
+    image: redis:7.4.12
+    restart: on-failure
+    env_file: .env.langfuse.local
+    command: sh -c 'exec redis-server --requirepass "$$REDIS_AUTH" --maxmemory-policy noeviction'
+    networks: [langfuse]
+    volumes: [redis:/data]
+    healthcheck:
+      test: redis-cli ping
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+
+  minio:
+    # Chainguard only tags "latest", so this pins the build of 2026-12-21.
+    image: cgr.dev/chainguard/minio@sha256:b0fc52c15a40ea904b64ee10dbc6a4c2031c7244b3b73c9c4147f05ae712e6f5
+    restart: on-failure
+    env_file: .env.langfuse.local
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && exec minio server --address :9000 /data'
+    networks: [langfuse]
+    volumes: [minio:/data]
+    healthcheck:
+      test: mc ready local
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+
+configs:
+  clickhouse:
+    content: |
+      <clickhouse>
+        <!-- On by default, and a crash report could contain a query. -->
+        <send_crash_reports><enabled>false</enabled></send_crash_reports>
+        <!-- These grow by gigabytes and nobody reads them here. -->
+        <trace_log remove="1"/>
+        <text_log remove="1"/>
+        <metric_log remove="1"/>
+        <asynchronous_metric_log remove="1"/>
+        <query_metric_log remove="1"/>
+        <query_thread_log remove="1"/>
+        <processors_profile_log remove="1"/>
+        <background_schedule_pool_log remove="1"/>
+        <query_log><ttl>event_date + INTERVAL 3 DAY</ttl></query_log>
+        <part_log><ttl>event_date + INTERVAL 3 DAY</ttl></part_log>
+      </clickhouse>
+
+networks:
+  # Needed to publish a port. This one does reach the internet, for the models.
+  app:
+  langfuse:
+    internal: true
+
+volumes:
+  postgres:
+  clickhouse:
+  redis:
+  minio:

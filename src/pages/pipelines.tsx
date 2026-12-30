@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { Check, CircleAlert, Copy, Download, FileSearch, ScanText, Sparkles, WandSparkles, X, type LucideIcon } from 'lucide-react'
-import { Answer, CARD, LINK, Note, PageHeader } from '@/components/panel'
+import { Check, CircleAlert, Download, FileSearch, ScanText, Sparkles, WandSparkles, X, type LucideIcon } from 'lucide-react'
+import { CopyCommand } from '@/components/copy-command'
+import { Answer, CARD, LINK, Note, PageHeader, Total } from '@/components/panel'
 import { PersonLink } from '@/components/person'
-import { Button } from '@/components/ui/button'
 import type { PersonRef } from '@/lib/api'
-import { ago, plural, short, sourceName } from '@/lib/format'
+import { ago, dollars, plural, short, sourceName } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -42,7 +42,6 @@ const STAGES: Record<StageKey, { icon: LucideIcon; unit: string; output: string;
   agents: { icon: Sparkles, unit: 'job', output: 'insight', about: 'Agents look at one person at a time for something worth your attention.', command: 'pnpm worker' },
 }
 
-const dollars = (n: number) => `$${n.toLocaleString('en', { minimumFractionDigits: n > 0 && n < 1 ? 4 : 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`
 const count = (n: number, unit: string) => `${short(n)} ${unit}${n === 1 ? '' : 's'}`
 const total = (pipelines: Pipeline[], key: StageKey, field: 'pending' | 'failed' | 'tokens' | 'cost') =>
   pipelines.reduce((sum, p) => sum + (p.stages.find((s) => s.key === key)?.[field] ?? 0), 0)
@@ -114,17 +113,6 @@ function Lanes({ pipelines }: { pipelines: Pipeline[] }) {
     </>
   )
 }
-
-const Total = ({ name, value, extra, alert, className }: { name: string; value: string; extra?: string; alert?: boolean; className?: string }) => (
-  <div className={className}>
-    <dt className="text-xs text-muted-foreground">{name}</dt>
-    <dd className="mt-0.5 flex items-center gap-2 text-xl font-semibold">
-      {alert && <CircleAlert aria-hidden className="size-4 text-destructive" />}
-      {value}
-      {extra && <span className="text-xs font-normal text-muted-foreground">{extra}</span>}
-    </dd>
-  </div>
-)
 
 function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolean; open: string | null }) {
   const { source, label, status, command, people, messages, lastImportAt, stages } = pipeline
@@ -325,7 +313,7 @@ function Jobs({ source }: { source: string }) {
                     <th scope="col" className="hidden w-20 px-2 text-right font-medium md:table-cell">Tries</th>
                     <th scope="col" className="hidden w-24 px-2 text-right font-medium md:table-cell">Tokens</th>
                     <th scope="col" className="hidden w-24 px-2 text-right font-medium md:table-cell">Cost</th>
-                    <th scope="col" className="w-28 py-2.5 pr-4 pl-2 text-right font-medium">Updated</th>
+                    <th scope="col" className="w-34 py-2.5 pr-4 pl-2 text-right font-medium">Updated</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -360,26 +348,5 @@ function Jobs({ source }: { source: string }) {
         }}
       </Answer>
     </section>
-  )
-}
-
-function CopyCommand({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      useBrain.setState({ error: "Couldn't copy. Select the command and copy it by hand." })
-    }
-  }
-  return (
-    <span className="flex w-fit max-w-full items-center gap-1 bg-white/5 py-1 pr-1 pl-3">
-      <code className="min-w-0 font-mono text-xs break-words">{command}</code>
-      <Button variant="ghost" size="icon-xs" aria-label={copied ? 'Copied' : `Copy ${command}`} onClick={() => void copy()}>
-        {copied ? <Check /> : <Copy />}
-      </Button>
-    </span>
   )
 }

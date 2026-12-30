@@ -11,6 +11,12 @@ export const short = (n: number) => (Math.abs(n) < 10_000 ? n.toLocaleString('en
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 
+/** One call can cost a small part of a cent, so small amounts keep two digits that mean something. */
+export const dollars = (n: number) =>
+  `$${n.toLocaleString('en', n > 0 && n < 0.01 ? { maximumSignificantDigits: 2 } : { minimumFractionDigits: n > 0 && n < 1 ? 4 : 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`
+
+export const duration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60_000)} min`)
+
 /** SQLite writes UTC as "2026-12-30 10:00:00", which browsers would read as local time. */
 export const toDate = (at: string) => new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(at) ? `${at.replace(' ', 'T')}Z` : at)
 

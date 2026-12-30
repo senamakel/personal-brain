@@ -1,4 +1,5 @@
 import { transaction, type Db } from '../db.ts'
+import { startTrace } from '../tracing.ts'
 import { Fatal, type Embedder } from './client.ts'
 import type { EmbedConfig } from './config.ts'
 
@@ -8,15 +9,15 @@ const BATCH = { texts: 64, tokens: 6_000 }
 const MAX_FAILED_BATCHES = 4
 
 type Space = Pick<EmbedConfig, 'model' | 'dimensions'>
-type Waiting = { id: number; hash: string; tokens: number }
+type Waiting = { id: number; hash: string; tokens: number; scope: string | null }
 
 /** Takes ?1 model and ?2 dimensions. Vectors of another model or length are as good as none. */
 const EMBEDDED = 'EXISTS (SELECT 1 FROM vectors v WHERE v.document_id = d.id AND v.model = ?1 AND (?2 IS NULL OR v.dimensions = ?2))'
 const args = (space: Space | null) => [space?.model ?? null, space?.dimensions ?? null]
 
-/** Documents without a vector, newest first. */
+/** Documents without a vector, newest first within each source, so that a request is about one source only. */
 const waiting = (db: Db, space: Space) =>
-  db.prepare(`SELECT id, hash, tokens FROM documents d WHERE NOT ${EMBEDDED} ORDER BY last_at DESC, id`).all(...args(space)) as Waiting[]
+  db.prepare(`SELECT id, hash, tokens, scope FROM documents d WHERE NOT ${EMBEDDED} ORDER BY scope, last_at DESC, id`).all(...args(space)) as Waiting[]
 
 export type DocumentCount = { scope: string | null; documents: number; vectors: number; tokens: number; waitingTokens: number }
 
@@ -34,7 +35,7 @@ function batches(rows: Waiting[]) {
   let tokens = 0
   for (const row of rows) {
     const batch = out.at(-1)
-    if (!batch || batch.length >= BATCH.texts || tokens + row.tokens > BATCH.tokens) {
+    if (!batch || batch[0].scope !== row.scope || batch.length >= BATCH.texts || tokens + row.tokens > BATCH.tokens) {
       out.push([row])
       tokens = row.tokens
     } else {
@@ -82,8 +83,12 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
       })
       result.skipped += batch.length - texts.length
       if (texts.length === 0) continue
+      const trace = startTrace('embedder', { stage: 'embed', source: batch[0].scope ?? 'none' })
+      // The ids are enough: the texts are in this database, and a copy in every trace would be a lot.
+      const call = trace.call({ model, input: { documents: texts.map((t) => t.id) } })
       try {
         const { vectors, tokens, cost } = await embedder.embed(texts.map((t) => t.body))
+        call.done({ inputTokens: tokens, cost })
         result.tokens += tokens
         result.cost += cost
         const lengths = vectors.flatMap((v) => (v instanceof Error ? [] : v.length))
@@ -102,8 +107,11 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
         if (refused.length) fail(refused[0], refused.length)
         failedInARow = lengths.length ? 0 : failedInARow + 1
       } catch (err) {
+        call.fail(err)
         fail(err, texts.length)
         failedInARow++
+      } finally {
+        trace.end()
       }
       // The service is down or wants something else. The rest can wait for the next run.
       if (failedInARow >= MAX_FAILED_BATCHES) stop = true

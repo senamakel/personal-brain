@@ -11,7 +11,7 @@ export default defineConfig({
   // Explicit so tests in worktrees/ copies aren't picked up too.
   test: { include: ['{server,src}/**/*.test.{ts,tsx}'] },
   server: {
-    host: '127.0.0.1',
-    proxy: { '/graphql': `http://127.0.0.1:${process.env.PORT ?? 4000}` },
+    host: process.env.BRAIN_HOST ?? '127.0.0.1',
+    proxy: { '/graphql': process.env.API_URL ?? `http://127.0.0.1:${process.env.PORT ?? 4000}` },
   },
 })

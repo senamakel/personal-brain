@@ -1,5 +1,6 @@
 import './no-tracing.ts'
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
+import { AIMessage, type BaseMessage } from '@langchain/core/messages'
 import type { ClientTool } from '@langchain/core/tools'
 import { createAgent, createMiddleware, modelCallLimitMiddleware, tool } from 'langchain'
 import { z } from 'zod'
@@ -8,6 +9,7 @@ import type { Embedder } from '../documents/client.ts'
 import { meaningSearch } from '../documents/search.ts'
 import { problemWith, type Approved, type Proposal } from './insights.ts'
 import { disableTracing } from './no-tracing.ts'
+import { NO_TRACE, type Trace } from '../tracing.ts'
 import type { AgentName, Job, Usage } from './queue.ts'
 import { haveIWrittenTo, readInsights, readMessages, readPerson, readWorld, scopeOf, searchByMeaning, searchFacts, searchMessages } from './read.ts'
 
@@ -20,6 +22,7 @@ export type Context = {
   usage: Usage
   /** For search by meaning. Left out, it is used if it is set up and there are vectors to search. */
   embedder?: Embedder | null
+  trace?: Trace
   today?: Date
   signal?: AbortSignal
 }
@@ -194,20 +197,36 @@ function makeTool<T extends z.ZodRawShape>(
   return tool(async (args: any) => JSON.stringify(await fn(args)), { name, description, schema: z.object(shape), returnDirect }) as ClientTool
 }
 
-/** Counts tokens as they are spent, so failed jobs are accounted for too. */
-const meter = (usage: Usage) =>
-  createMiddleware({
+const asText = (m: BaseMessage) => ({ role: m.type, content: m.content, ...(AIMessage.isInstance(m) && m.tool_calls?.length && { tool_calls: m.tool_calls }) })
+
+/** Counts tokens as they are spent, so failed jobs are accounted for too, and traces every call. The next call shows what the tools returned. */
+const meter = ({ usage, signal, model }: Context, trace: Trace) => {
+  const name = (model as { model?: string }).model ?? 'unknown'
+  // However the abort surfaces, it isn't the model's fault.
+  const reason = (err: unknown) => (signal?.aborted ? new DOMException('Stopped', 'AbortError') : err)
+  return createMiddleware({
     name: 'Meter',
     wrapModelCall: async (request, next) => {
-      const message = await next(request)
-      if ('usage_metadata' in message) {
-        usage.tokens += message.usage_metadata?.total_tokens ?? 0
+      const call = trace.call({ model: name, input: [request.systemMessage, ...request.messages].map(asText) })
+      try {
+        const message = await next(request)
+        if (!AIMessage.isInstance(message)) {
+          call.done({})
+          return message
+        }
+        const { input_tokens, output_tokens, total_tokens } = message.usage_metadata ?? {}
         const { usage: raw } = message.response_metadata as { usage?: { cost?: number } }
+        usage.tokens += total_tokens ?? 0
         usage.cost += raw?.cost ?? 0
+        call.done({ output: asText(message), inputTokens: input_tokens, outputTokens: output_tokens, cost: raw?.cost })
+        return message
+      } catch (err) {
+        call.fail(reason(err))
+        throw err
       }
-      return message
     },
   })
+}
 
 /** Spells out next month too: in December, small models think "8 January" has passed. */
 function dateLine(now: Date) {
@@ -215,18 +234,23 @@ function dateLine(now: Date) {
   return `Today is ${now.toLocaleDateString('en-GB', { dateStyle: 'full' })}. Next month is ${next.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}, which is still ahead.`
 }
 
-async function run(ctx: Context, systemPrompt: string, maxCalls: number, input: object, tools: ClientTool[]) {
+async function run(ctx: Context, name: AgentName | 'critic', systemPrompt: string, maxCalls: number, input: object, tools: ClientTool[]) {
   disableTracing()
   const world = readWorld(ctx.db)
+  const trace = (ctx.trace ?? NO_TRACE).agent(name)
   const agent = createAgent({
     model: ctx.model,
     tools,
     systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), ...(tools.some((t) => t.name === 'search_by_meaning') ? [MEANING_RULE] : []), dateLine(today(ctx))].join('\n'),
-    middleware: [modelCallLimitMiddleware({ runLimit: maxCalls }), meter(ctx.usage)],
+    middleware: [modelCallLimitMiddleware({ runLimit: maxCalls }), meter(ctx, trace)],
   })
   // JSON, so that a message can't pretend to be something other than a message.
   const messages = [{ role: 'user' as const, content: JSON.stringify(world.length ? { ...input, user_is_working_on: world } : input) }]
-  await agent.invoke({ messages }, { signal: ctx.signal, recursionLimit: 100 })
+  try {
+    await agent.invoke({ messages }, { signal: ctx.signal, recursionLimit: 100 })
+  } finally {
+    trace.end()
+  }
 }
 
 const today = (ctx: Context) => ctx.today ?? new Date()
@@ -249,7 +273,7 @@ function proposals(ctx: Context, max: number) {
 const meaningTool = (ctx: Context, description: string, limits: { scope: string; person?: number; not?: number }) =>
   ctx.embedder
     ? [makeTool('search_by_meaning', `${description} Returns parts of chats, closest first.`, { query: meaning }, ({ query }) =>
-        searchByMeaning(ctx.db, today(ctx), ctx.embedder!, { query, ...limits, signal: ctx.signal }))]
+        searchByMeaning(ctx.db, today(ctx), ctx.embedder!, { query, ...limits, signal: ctx.signal, trace: ctx.trace, usage: ctx.usage }))]
     : []
 
 async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
@@ -265,7 +289,7 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
     possible_matches: searchFacts(db, now, { words: wanted.map((f) => f.value).join(' '), scope, kinds: ['need', 'offer'], not: id }),
     existing_insights: readInsights(db, [id], 'matchmaker'),
   }
-  await run(ctx, MATCHMAKER, LIMITS.agentCalls, input, [
+  await run(ctx, 'matchmaker', MATCHMAKER, LIMITS.agentCalls, input, [
     makeTool(
       'search_facts',
       'Search short facts about everyone else, best matches first.',
@@ -301,7 +325,7 @@ async function followUp(ctx: Context, id: number): Promise<Proposal[]> {
   const { accepted, propose } = proposals(ctx, 1)
   const agent = haveIWrittenTo(db, id) ? 'follow-up' : 'second-look'
   // It only gets this one chat, so nobody's message can pull in someone else's.
-  await run(ctx, agent === 'follow-up' ? FOLLOW_UP : SECOND_LOOK, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id], agent) }, [
+  await run(ctx, agent, agent === 'follow-up' ? FOLLOW_UP : SECOND_LOOK, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id], agent) }, [
     makeTool(
       'search_messages',
       'Search the whole chat with this person, including messages older than the ones you were given.',
@@ -333,7 +357,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
   }
   const good = Object.keys(FINDINGS[agent].good)
   let verdict: Verdict | undefined
-  await run(ctx, criticPrompt(agent), LIMITS.criticCalls, input, [
+  await run(ctx, 'critic', criticPrompt(agent), LIMITS.criticCalls, input, [
     makeTool(
       'search_messages',
       'Search the chat with one of the people in the insight, for example to see if something was settled.',

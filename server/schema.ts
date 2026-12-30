@@ -7,6 +7,7 @@ import { transaction, type Db } from './db.ts'
 import { rebuild } from './documents/build.ts'
 import { documentResolvers, documentTypes } from './documents/schema.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
+import { usageResolvers, usageTypes } from './usage.ts'
 import { isPrivate, parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
 
 const typeDefs = /* GraphQL */ `
@@ -240,8 +241,8 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, documentTypes, pipelineTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db), {
+    typeDefs: [typeDefs, dashboardTypes, documentTypes, pipelineTypes, usageTypes],
+    resolvers: [dashboardResolvers(db), documentResolvers(db), usageResolvers(db), {
       Props: PropsScalar,
       Query: {
         scopes: () =>

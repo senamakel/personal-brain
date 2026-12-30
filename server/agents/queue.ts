@@ -120,6 +120,12 @@ export function fail(db: Db, job: Job, usage: Usage, error: string, now = Date.n
   return (row as { status: string } | undefined)?.status === 'queued'
 }
 
+/** Notes which part of a job's usage is in Langfuse. See server/usage.ts. */
+export function markTraced(db: Db, usage: { jobId: number; tokens: number; cost: number }[]) {
+  const update = db.prepare('UPDATE jobs SET traced_tokens = traced_tokens + ?, traced_cost = traced_cost + ? WHERE id = ?')
+  transaction(db, () => usage.forEach((u) => update.run(u.tokens, u.cost, u.jobId)))
+}
+
 /** Gives back a job we stopped on purpose. It doesn't count as an attempt. */
 export function release(db: Db, job: Job, usage: Usage, now = Date.now()) {
   db.prepare(

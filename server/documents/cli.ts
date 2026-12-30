@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util'
 import { openDb } from '../db.ts'
 import { runRules } from '../ingest/pipeline.ts'
+import { flushOnSignal, flushTraces, startTracing, tracingProblem } from '../tracing.ts'
 import { buildDocuments, sourceLabel } from './build.ts'
 import { createEmbedder } from './client.ts'
 import { embedConfig, type EmbedConfig } from './config.ts'
@@ -67,6 +68,10 @@ async function main() {
   if (waiting === 0) return console.log('Everything is embedded.')
   if (!config) throw new Error('Set OPENROUTER_API_KEY, or EMBED_BASE_URL and EMBED_MODEL for a local model')
 
+  const untraced = await tracingProblem()
+  if (untraced) console.log(untraced)
+  startTracing({ quiet: true })
+  flushOnSignal()
   const run = await embedDocuments(db, createEmbedder(config), {
     limit,
     concurrency,
@@ -74,6 +79,7 @@ async function main() {
       if (process.stderr.isTTY) process.stderr.write(`\rEmbedding: ${done}/${total}${done === total ? '\n' : ''}`)
     },
   })
+  await flushTraces()
   console.log(`Embedded ${run.saved} documents with ${config.model}, ${run.tokens} tokens, $${run.cost.toFixed(4)}`)
   if (run.remaining) console.log(`  ${run.remaining} still waiting, run "pnpm embed" to continue`)
   if (run.failed) throw new Error(`${run.failed} documents failed. First error: ${run.error}`)

@@ -3,6 +3,7 @@ import type { Kind } from './build.ts'
 import { createEmbedder, type Embedder } from './client.ts'
 import { embedConfig } from './config.ts'
 import { hasVectors, nearest } from './index-cache.ts'
+import { startTrace, type Trace } from '../tracing.ts'
 import { cleaned } from './text.ts'
 
 export type SearchOptions = {
@@ -111,28 +112,37 @@ const asked = new Map<string, Float32Array>()
 const MAX_ASKED = 200
 
 /** The query's vector, or null if the service doesn't answer: words alone will do then. Contact details in it stay here. */
-export async function embedQuery(embedder: Embedder, query: string, signal?: AbortSignal) {
+export async function embedQuery(embedder: Embedder, query: string, trace: Trace, options: { signal?: AbortSignal; usage?: { tokens: number; cost: number } } = {}) {
+  const { signal, usage } = options
   const text = cleaned(query).slice(0, QUERY_CHARS)
   if (!/\p{L}{2}/u.test(text.replace(/\[\w+\]/g, ''))) return null
   const key = `${embedder.model} ${embedder.dimensions} ${text}`
-  let vector = asked.get(key)
-  if (!vector) {
-    try {
-      const { vectors: [found] } = await embedder.embed([text], { use: 'query', attempts: 1, timeout: QUERY_TIMEOUT_MS, signal })
-      if (found instanceof Error) throw found
-      vector = found
-    } catch (err) {
-      if (signal?.aborted) throw err
-      console.warn('Searching by words only:', err instanceof Error ? err.message : err)
-      return null
+  const known = asked.get(key)
+  if (known) return known
+  const call = trace.call({ model: embedder.model, input: text })
+  try {
+    const { vectors: [vector], tokens, cost } = await embedder.embed([text], { use: 'query', attempts: 1, timeout: QUERY_TIMEOUT_MS, signal })
+    if (vector instanceof Error) throw vector
+    call.done({ inputTokens: tokens, cost })
+    if (usage) {
+      usage.tokens += tokens
+      usage.cost += cost
     }
     if (asked.size >= MAX_ASKED) asked.delete(asked.keys().next().value!)
     asked.set(key, vector)
+    return vector
+  } catch (err) {
+    call.fail(err)
+    if (signal?.aborted) throw err
+    console.warn('Searching by words only:', err instanceof Error ? err.message : err)
+    return null
   }
-  return vector
 }
 
 /** Words and meaning if possible, otherwise words alone. */
 export async function search(db: Db, options: SearchOptions, embedder = meaningSearch(db)) {
-  return searchDocuments(db, options, embedder ?? undefined, embedder && (await embedQuery(embedder, options.query)))
+  if (!embedder) return searchDocuments(db, options)
+  const trace = startTrace('search', { stage: 'search', source: options.scope ?? 'all' })
+  const vector = await embedQuery(embedder, options.query, trace).finally(() => trace.end())
+  return searchDocuments(db, options, embedder, vector)
 }

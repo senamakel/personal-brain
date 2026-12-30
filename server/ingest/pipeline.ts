@@ -1,5 +1,6 @@
 import { enqueueFor } from '../agents/queue.ts'
 import { transaction, type Db } from '../db.ts'
+import { startTrace } from '../tracing.ts'
 import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
 import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
@@ -85,13 +86,13 @@ export function runRules(db: Db) {
   }
 }
 
-type Pending = { id: number; personId: number; fromMe: number; sentAt: string; text: string }
+type Pending = { id: number; personId: number; source: string; fromMe: number; sentAt: string; text: string }
 
 /** Groups unprocessed messages into per-person chunks small enough for one request, latest conversations first. */
 function pendingChunks(db: Db): Pending[][] {
   const rows = db
     .prepare(
-      `SELECT id, person_id AS personId, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
+      `SELECT id, person_id AS personId, channel AS source, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
        FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL
        ORDER BY max(sent_at) OVER (PARTITION BY person_id) DESC, person_id, sent_at, id`,
     )
@@ -143,8 +144,11 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
     while (!stop && next < queue.length) {
       const chunk = queue[next++]
       const lines: ChatLine[] = chunk.map((m) => ({ fromMe: Boolean(m.fromMe), sentAt: m.sentAt, text: m.text }))
+      const { source, personId } = chunk[0]
+      const trace = startTrace('fact-extractor', { stage: 'extract', source, personId })
       try {
-        const { facts, tokens, cost } = await extractor.extract(lines)
+        const { facts, tokens, cost } = await extractor.extract(lines, trace)
+        trace.end()
         transaction(db, () => {
           for (const f of facts) {
             const { personId, id } = chunk[f.line]
@@ -157,6 +161,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
         result.tokens += tokens
         result.cost += cost
       } catch (err) {
+        trace.end(err)
         result.failed++
         result.error ||= err instanceof Error ? err.message : String(err)
         // A bad key or model name will fail every time, so don't work through the queue.

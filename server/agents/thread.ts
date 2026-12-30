@@ -1,10 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parentPort, workerData } from 'node:worker_threads'
 import { openDb } from '../db.ts'
+import { flushTraces, startTrace, startTracing } from '../tracing.ts'
 import { runJob } from './agents.ts'
 import { saveInsight } from './insights.ts'
 import { createModel } from './model.ts'
-import { claim, countJobs, fail, finish, LEASE_MS, release, renew, type Job, type JobKind, type Usage } from './queue.ts'
+import { scopeOf } from './read.ts'
+import { claim, countJobs, fail, finish, LEASE_MS, markTraced, release, renew, type Job, type JobKind, type Usage } from './queue.ts'
 
 export type ThreadOptions = {
   /** Leave once nothing is waiting or running. */
@@ -35,18 +37,23 @@ const pause = (ms: number) => sleep(ms, undefined, { signal: stop.signal }).catc
 
 const db = openDb()
 const model = createModel()!
+// The main thread already said it if tracing is refused.
+startTracing({ quiet: true, onArrived: (usage) => markTraced(db, usage) })
 
 async function work(job: Job) {
   const usage: Usage = { tokens: 0, cost: 0 }
   const report: Report = { kind: job.kind, personId: job.personId, insights: 0, rejected: [], usage }
+  const trace = startTrace(job.kind, { stage: 'agents', source: scopeOf(db, job.personId) ?? 'unknown', personId: job.personId, jobId: job.id })
   const heartbeat = setInterval(() => renew(db, job), LEASE_MS / 4)
   try {
-    const { approved, rejected } = await runJob({ db, model, usage, signal: stop.signal }, job)
+    const { approved, rejected } = await runJob({ db, model, usage, trace, signal: stop.signal }, job)
+    trace.end()
     finish(db, job, usage, () => {
       for (const proposal of approved) if (saveInsight(db, proposal)) report.insights++
     })
     report.rejected = rejected.map(({ proposal, reason }) => `${proposal.title}: ${reason}`)
   } catch (err) {
+    trace.end(stop.signal.aborted ? undefined : err)
     if (stop.signal.aborted) {
       report.stopped = true
       release(db, job, usage)
@@ -78,5 +85,6 @@ while (!stop.signal.aborted) {
   if (once && queued + running === 0) break
   await pause(POLL_MS)
 }
+await flushTraces()
 db.close()
 port.close()
