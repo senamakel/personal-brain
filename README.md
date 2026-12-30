@@ -1,157 +1,134 @@
-# personal-brain
+<div align="center">
 
-A personal brain to analyze everything about your life (contacts, messages, socials, etc.).
+# Personal Brain
 
-It stores your network in a local SQLite file, shows it as a 3D galaxy, and exposes
-everything over GraphQL so agents can search it and write back what they find.
+**Your network is a galaxy. There is gold hidden in it.**
 
-## Run it
+Personal Brain reads the messages you forgot about, maps everyone you know,<br />
+and sends small AI agents to find the intros, promises and people worth your time.
 
-Needs Node 24+ and pnpm.
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-ffffff?style=flat-square&labelColor=000000)](LICENSE)
+[![Node 24+](https://img.shields.io/badge/node-24%2B-00dc82?style=flat-square&labelColor=000000)](https://nodejs.org)
+[![Database: local SQLite](https://img.shields.io/badge/database-local%20SQLite-ffa800?style=flat-square&labelColor=000000)](#your-data-stays-yours)
+[![Models: bring your own](https://img.shields.io/badge/models-bring%20your%20own-ff2e63?style=flat-square&labelColor=000000)](docs/guide.md)
+
+[See it](#see-it) · [Try it in a minute](#try-it-in-a-minute) · [How it works](#how-it-works) · [Your data](#your-data-stays-yours) · [Guide](docs/guide.md)
+
+<br />
+
+<img src="docs/assets/galaxy.webp" alt="A turning spiral galaxy where every star is a person. Named constellations such as Investors and AI light up one after the other." width="940" />
+
+<sub>Every star is someone you know, and you are the one in the middle. Everybody in these pictures is made up.</sub>
+
+</div>
+
+## What it finds
+
+You have talked to thousands of people. Somewhere in there:
+
+- somebody **needs** exactly what somebody else you know **offers**
+- you **promised** something in June and never sent it
+- a message you took for a sales pitch came from a person you **would have loved to meet**
+
+Personal Brain goes through all of it, and brings back a short list. Each find is scored and comes with the
+messages behind it, so you can check it before you act on it.
+
+> **90 · Introduce Ada to Bruno**<br />
+> Ada is raising in March and Bruno is looking for developer tools companies.
+
+## See it
+
+### A map you can read
+
+<img src="docs/assets/overview.webp" alt="The overview: the galaxy with its constellations, the best insights next to it, and messages over time below." width="940" />
+
+The sooner you last talked to someone, the closer they are. People with something in common form a
+constellation. Orange needs something, green offers something, pink has plans.
+
+### Fly to anyone
+
+<img src="docs/assets/person.webp" alt="The camera has flown to one person. A panel shows what they offer, the insight about them and the conversation." width="940" />
+
+What they need, what they offer, what the agents found, and every word you exchanged. Add `#tags` and any
+`key: value` you like.
+
+### Every need, offer and plan, in one list
+
+<img src="docs/assets/signals.webp" alt="A table of needs, offers and plans, each with the person it came from." width="940" />
+
+Pulled out of your chats and linked to who said it. People you never wrote to stay hidden until you ask.
+
+## Try it in a minute
+
+You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This starts a made-up network of 1,850
+people. No account, no API key, nothing sent anywhere.
 
 ```sh
+git clone https://github.com/senamakel/personal-brain.git
+cd personal-brain
 pnpm install
-pnpm dev    # UI on http://localhost:5173, GraphQL on http://localhost:4000/graphql
-pnpm demo   # the same with a made-up network, on http://localhost:5174 (separate database)
+pnpm demo      # http://localhost:5174
 ```
 
-In the galaxy, you are the star in the middle and the sooner you last talked to someone, the closer
-they are. People with something in common share an arm, joined as a constellation: click its name to
-light it up. Give someone a `topic: Climate` property to put them in a constellation of your own.
-Amber people need something, green ones offer something and red ones have plans. Arcs are introductions
-the agents suggest.
-Stronger connections tend to sit closer to you. Click someone to fly to them.
-
-### Everything in Docker, with Langfuse
+Then bring your own:
 
 ```sh
-pnpm stack   # the same UI and API, plus a private Langfuse that records every model call
+cp .env.example .env            # add your OpenRouter key, or point it at a local model
+pnpm ingest path/to/export      # add --no-llm to import without using a model
+pnpm worker --once              # send in the agents
+pnpm dev                        # http://localhost:5173
 ```
 
-This needs Docker Desktop with about 3 GB of free memory, and downloads about 4 GB the first time. It creates
-`.env.langfuse.local` with random passwords, builds the image, and waits until everything is healthy. From then on
-`docker compose up` works too. Edits to `server/` and `src/` still reload by themselves; run `pnpm stack` again after
-changing `package.json` or `vite.config.ts`.
+Or run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that records every
+model call and a Usage page that adds up the cost.
 
-```sh
-docker compose run --rm ingest data/path/to/export   # exports have to be in data/
-docker compose run --rm worker --once                # both take the options described below
-docker compose logs -f api web
-docker compose stop
+| Source | Status |
+| --- | --- |
+| LinkedIn | Ready |
+| Telegram | Ready |
+| Anything you can turn into JSONL | Ready |
+| WhatsApp, Google, Twitter / X | Planned |
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Your export] --> B[Clean]
+  B --> C[Extract facts]
+  C --> D[Matchmaker]
+  C --> E[Follow-up]
+  D --> F{Critic}
+  E --> F
+  F -->|backed by your messages| G[Insights]
+  F -->|not good enough| H[Rejected]
 ```
 
-Langfuse is on http://localhost:3300. Sign in as `me@brain.local` with the password in `.env.langfuse.local`.
-`docker compose down -v` deletes its traces, and never touches `data/`. If a port is taken, set `WEB_PORT`, `API_PORT` or
-`LANGFUSE_PORT` in `.env`.
+1. **Clean.** Plain code strips markup, code and common kinds of passwords and keys before any model sees a message.
+2. **Extract.** A small, cheap model picks out roles, needs, offers and plans, each tied to the message it came from.
+3. **Match.** The matchmaker looks for two people who should meet.
+4. **Follow up.** Another agent looks for loose ends, and takes a second look at people you never answered.
+5. **Doubt.** A critic rereads the evidence and turns down what it doesn't support.
 
-**Use your database from one side at a time.** Both setups use `data/brain.db`, and SQLite's locks don't work between
-macOS and Docker, so opening it from both at once can corrupt it. The app refuses to: whichever starts second
-stops with a message. Other programs don't know about this, so don't open the file with `sqlite3` or a database viewer
-while Docker is running. To switch:
+Small models make mistakes, so expect some weak finds among the good ones. Tell the agents what you are working on
+under **My world**, and they use it to judge what is worth your time.
 
-```sh
-# to Docker: stop "pnpm dev" with Ctrl-C, then
-pnpm stack
-# and back
-docker compose stop api web
-pnpm dev
-```
+## Your data stays yours
 
-After that, Langfuse keeps running, and `pnpm worker` and `pnpm ingest` on the host send their
-traces to it as well.
+- Your messages live in one SQLite file on your computer. The app only listens on localhost.
+- Cleaned messages do go to a model when you run the AI steps. On OpenRouter, only to hosts that don't keep them or
+  train on them. Use a local model and they never leave your computer.
+- Notes tagged `#private` are never sent to a model.
+- Nothing that costs money starts by itself.
 
-`pnpm test` runs the API tests, `pnpm build` type-checks and bundles the UI.
+Cleaning catches the common formats of passwords and keys, not every secret someone might have typed into a chat.
+The [guide](docs/guide.md) has the details.
 
-## Ingest your data
+## Point your own agent at it
 
-```sh
-pnpm ingest path/to/export
-```
-
-| Source | How to get it | Path to pass |
-| --- | --- | --- |
-| LinkedIn | Settings, Data privacy, Get a copy of your data | the unzipped folder |
-| Telegram | Telegram Desktop, Settings, Advanced, Export Telegram data, JSON format | `result.json` |
-| Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | a `.jsonl` file |
-
-The stages are:
-
-1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent.
-2. **Rules** strip code, markup, blobs and common credential formats, then pull out emails, phone numbers and links.
-3. **LLM** (`openai/gpt-oss-20b` by default) extracts roles, needs, offers, plans and so on, each linked to its message.
-
-Stage 3 sends cleaned chat text to OpenRouter, restricted to hosts that don't retain or train
-on it. Use `--no-llm` to skip it, or point it at a local model (see `.env.example`). Use
-`--limit 5` to try a few requests first. If it stops partway, `pnpm ingest` continues.
-
-## Find insights
-
-```sh
-pnpm worker --once     # work through the queue, then stop
-pnpm worker            # keep running and pick up new jobs as you ingest
-pnpm worker --enqueue  # also queue people the agents haven't looked at since their last messages
-```
-
-Ingesting a new need, offer or plan queues a job for that person. Three small LangChain agents work
-through them:
-
-- The **matchmaker** looks for someone who offers what they need, or needs what they offer.
-- The **follow-up** agent looks for a promise you haven't kept, a question you never answered,
-  or a plan with a date coming up.
-- For people you never answered, the follow-up agent takes a **second look** instead: it skips the sales
-  pitches and points out anyone worth a reply. Only people you have written to, or who passed the
-  second look, are matched with others.
-- The **critic** rereads the cited messages and rejects whatever they don't support. Only what
-  it approves shows up under Insights.
-
-The worker uses the same provider settings and privacy limits as stage 3, only sends cleaned text, and
-keeps LangChain's own tracing off. It costs money, so neither `pnpm dev` nor `pnpm stack` ever starts it. With the default model a
-job costs roughly $0.0003. Use `--limit 10` to try a few first, `--concurrency` to change how many run at
-once and `--verbose` to see what the critic rejected. Set `AGENT_MODEL` to use a different model from the
-ingest stage. Expect some weak insights: these are small models.
-
-## What it costs
-
-The **Usage** page shows the cost, tokens, errors and latency of every model call, by stage, agent, model and source, with
-links to the full prompts and answers in Langfuse. It needs the Docker setup above. Without Langfuse everything
-else works the same, only untraced: agent jobs then keep just their total, which the page lists separately, and fact
-extraction only prints its cost.
-
-Traces contain your chats, so they are only sent to this computer. To use a Langfuse elsewhere, set `BRAIN_LANGFUSE_URL`
-and its two keys (see `.env.langfuse.local`), and `BRAIN_LANGFUSE_ALLOW_REMOTE=yes`.
-
-## Scopes, tags and your own notes
-
-Each source (LinkedIn, Telegram and so on) is a **scope** of its own. The agents only compare people from the
-same scope, and only read messages that came in through it.
-
-People, insights and notes can carry any **properties** you like, with **tags** as a list among them. They are
-stored as JSON, and importing a newer export keeps them. Tags are saved in lower case with dashes, so
-`#Seed Round` becomes `seed-round`.
-
-The **world** scope holds short notes about what you are working on: your job, goals and tasks. The worker
-sends the open ones to the model along with each job, to judge what is worth your time. They never count as
-evidence. Finished notes are left out, and so is any note tagged `#private` (or `#private/health`), or with
-`#private` in its title or text. The tag only does this for notes, not for people or insights.
-
-## Layout
-
-- `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`, the agents and their queue in `agents/`.
-- `src/`: Vite, React, shadcn/ui, a Zustand store, and a three.js galaxy.
-- `compose.yaml`: the app and Langfuse in Docker. `scripts/stack.ts` starts it.
-- `data/`: your database and raw exports. Gitignored. Set `BRAIN_DB` to use another path.
-
-## Privacy
-
-The API has no authentication, so it only listens on localhost. So does Langfuse, with its telemetry and sign-up off. Keep exports in `data/`
-and never commit them.
-
-## Not built yet
-
-A WhatsApp reader, and merging the same person across sources. You can also point any coding agent at
-this repo; `AGENTS.md` tells it how to use the data.
+Everything is available over GraphQL at `http://localhost:4000/graphql`. Open the repository in a coding agent:
+[AGENTS.md](AGENTS.md) tells it how to search your network and write back what it finds.
 
 ## License
 
-[GPL-3.0](LICENSE). Use it, change it, share it; if you distribute a modified version, it
-has to stay open under the same license.
+[GPL-3.0](LICENSE). Use it, change it, share it. If you distribute a modified version, it has to stay open under the
+same license.
