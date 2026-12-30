@@ -416,6 +416,33 @@ test('a dry run counts and writes nothing, and nothing private is printed', asyn
   expect(out).toMatch(/Google Contacts\n {2}2 people[^]*Gmail\n {2}1 people, 1 of them you wrote to\n[^\n]*\n {2}2 messages, 1 from you[^]*left out 1: spam[^]*read 3 mails[^]*Google Chat/)
   expect(out).not.toMatch(/ada|orbit|designer|me@|sample/i)
 })
+test('two exports of two accounts: each knows whose it is, and neither loses what the other left behind', async () => {
+  const out = join(dir, 'device')
+  const db = openDb(':memory:')
+  const exported = async (name: string, address: string, more: Record<string, string> = {}) => {
+    const folder = join(dir, name)
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'All mail.mbox'), mbox([
+      mail({ 'X-Gmail-Labels': 'Inbox', 'Message-ID': '<both@orbit.example>', To: `${ME}, work.me@gmail.com`, 'Delivered-To': address }, 'To both of you'),
+      mail({ 'X-Gmail-Labels': 'Inbox', 'Message-ID': `<${name}@orbit.example>`, To: address, 'Delivered-To': address, ...more }, `Only in ${name}`),
+      // Sent from another address, which is not what the account is called.
+      ...[1, 2].map((n) => mail({ From: 'Me <me@studio.example>', To: 'ada@orbit.example', 'X-Gmail-Labels': 'Sent', 'Message-ID': `<${name}${n}@x>` }, `Sent ${n} from ${name}`)),
+      mail({ From: `Me <${address}>`, To: 'ada@orbit.example', 'X-Gmail-Labels': 'Sent', 'Message-ID': `<${name}3@x>` }, `Sent from ${name}`),
+    ]))
+    writeFileSync(join(folder, 'takeout-1.zip'), zip([{ name: 'Takeout/Contacts/All Contacts/All Contacts.vcf', data: vcards }]))
+    await main([folder], dir, out)
+    return ['gmail', 'google-contacts'].map((s) => join(out, `${s}.jsonl`)).map((path) => importFile(db, detectSource(path), path).added.messages)[0]
+  }
+  expect(await exported('first', ME)).toBe(5)
+  expect(await exported('second', 'work.me@gmail.com')).toBe(4)
+  expect(db.prepare("SELECT source, handle FROM accounts ORDER BY id").all().map((r) => Object.values(r))).toEqual([['gmail', ME], ['google-contacts', ME], ['gmail', 'work.me@gmail.com'], ['google-contacts', 'work.me@gmail.com']])
+  // One Ada, whom both know.
+  expect(db.prepare("SELECT count(*) AS n FROM people WHERE source = 'gmail'").get()).toEqual({ n: 1 })
+  expect(db.prepare("SELECT count(*) AS n FROM person_accounts JOIN people ON id = person_id WHERE source = 'gmail'").get()).toEqual({ n: 2 })
+  // Apple Mail has to leave out the mails of both.
+  expect(readFileSync(join(out, 'gmail-ids.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))).toHaveLength(10)
+  db.close()
+})
 test('exports privately, imports, and running it again adds nothing', async () => {
   const [folder, out] = [takeout(), join(dir, 'device')]
   const db = openDb(':memory:')
@@ -426,7 +453,9 @@ test('exports privately, imports, and running it again adds nothing', async () =
   expect((await run()).map((a) => a.messages)).toEqual([0, 2, 2])
   expect((await run()).map((a) => [a.people, a.messages])).toEqual([[0, 0], [0, 0], [0, 0]])
   for (const f of readdirSync(out)) expect([f, statSync(join(out, f)).mode & 0o777]).toEqual([f, 0o600])
-  expect(readFileSync(join(out, 'gmail-ids.txt'), 'utf8').trim().split('\n')).toHaveLength(3)
+  // And a line that says which account they are from, without its address.
+  expect(readFileSync(join(out, 'gmail-ids.txt'), 'utf8').trim().split('\n')).toHaveLength(4)
+  expect(readFileSync(join(out, 'gmail-ids.txt'), 'utf8')).not.toContain('@')
   // Three sources, three scopes, one name.
   expect(db.prepare("SELECT source, name, company FROM people WHERE email = 'ada@orbit.example' ORDER BY 1").all()).toEqual(['gmail', 'google-chat', 'google-contacts'].map((source) => ({ source, name: 'Ada Example', company: 'Orbit, Inc' })))
   db.close()

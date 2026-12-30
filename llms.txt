@@ -59,6 +59,10 @@ Ask which of these they want. Docker only sees files in `data/`, so exports go t
 | Slack | `pnpm ingest:slack --manifest` on the Mac, the user follows it and types the token into `.env`, then `--dry-run`, then without it. More: docs/slack.md | `data/device/slack.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | `data/<name>.jsonl` |
 
+**Several accounts:** a source can have several accounts of the user. Ask which ones they want, and import each file like the first. If an import stops and asks whose the file is, let the user
+run it again with `--account` and their address, number or Telegram user id. Data from an older version needs `--name-account <source> <handle>` once, or the field under Sources.
+Don't ask for a handle in the chat, and don't read it from a file: they can type it themselves.
+
 **Device export:** the user runs `pnpm ingest:device` themselves, on the Mac, not in Docker. In Claude Code they can type `!` before a command.
 First they switch on System Settings > Privacy & Security > Full Disk Access for their terminal app, which you can't do for them, then
 quit and reopen it. `claude --continue` brings this conversation back. The commands print only totals.

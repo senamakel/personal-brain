@@ -67,6 +67,11 @@ Each source stays a scope of its own, and nobody is merged across sources. If a 
 contact, the chat gets that contact's name, company and role. If only the full name is the same, both stay as they are and the pair is written to
 `data/device/<source>-maybe-same.json` for you to look at.
 
+## Whose data it is
+
+Apple Mail and Notion can have several [accounts](guide.md#several-accounts-of-the-same-source), and the export tells them apart. WhatsApp's messages mostly have your number. Everything else exists once on a Mac.
+To add WhatsApp from another Mac, export it there and import the file with `--account` and that number.
+
 ## Names
 
 The first of these that has a name wins, and the brain remembers which it was (`Person.nameSource`):

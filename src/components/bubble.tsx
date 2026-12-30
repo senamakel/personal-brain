@@ -23,6 +23,7 @@ export function Bubble({ message, from, open }: { message: Message; from?: React
       <p className="px-1 text-xs text-muted-foreground">
         {toDate(message.sentAt).toLocaleDateString('en', { dateStyle: 'medium' })} on{' '}
         <OpenInLink to={open} className="align-bottom"><SourceLabel source={message.channel} /></OpenInLink>
+        {message.account && <span className="break-words">, {message.account.label}</span>}
       </p>
     </div>
   )

@@ -16,16 +16,23 @@ export function toDate(text = '') {
 
 const handleOf = (user?: User) => (user?.email?.includes('@') ? canonical(user.email.trim().toLowerCase()) : undefined)
 
+const json = (file: Entry) => {
+  try {
+    return JSON.parse(file.read().toString('utf8'))
+  } catch (err) {
+    if (err instanceof DeviceError) throw err
+    throw new DeviceError('A file from Google Chat is not what this command expects, so nothing was read.')
+  }
+}
+
+/** The address of the account an export is from, if Google Chat is in it. */
+export function chatAddress(files: Entry[]): string | undefined {
+  const user = files.filter((f) => f.name.endsWith('/user_info.json')).map((f) => json(f).user as User | undefined).find(handleOf)
+  return user?.email?.trim().toLowerCase()
+}
+
 /** Reads direct chats, and groups if asked to, from Google Chat and old Hangouts. */
 export function readGoogleChat(files: Entry[], own: Set<string>, options: ReadOptions) {
-  const json = (file: Entry) => {
-    try {
-      return JSON.parse(file.read().toString('utf8'))
-    } catch (err) {
-      if (err instanceof DeviceError) throw err
-      throw new DeviceError('A file from Google Chat is not what this command expects, so nothing was read.')
-    }
-  }
   const me = new Set(own)
   for (const f of files) if (f.name.endsWith('/user_info.json')) {
     const handle = handleOf(json(f).user)

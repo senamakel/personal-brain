@@ -16,7 +16,7 @@ const QUERY = `query ($id: ID!, $limit: Int) {
   group(id: $id) {
     id name source memberCount props messageCount
     members { id name: displayName }
-    messages(limit: $limit) { id channel fromMe body sentAt person { id name: displayName } }
+    messages(limit: $limit) { id channel fromMe body sentAt account { label } person { id name: displayName } }
   }
 }`
 /** The most messages the API returns at once */

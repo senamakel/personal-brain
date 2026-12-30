@@ -40,7 +40,7 @@ export async function main(args: string[], env = process.env, home = homedir(), 
   )
   const skipped = { ...app?.skipped }
   for (const [why, n] of Object.entries(found.skipped)) skipped[why] = (skipped[why] ?? 0) + n
-  const batch = toBatch(found.pages, { since, shared, contacts: values.people }, new Set([...(app?.own ?? []), ...found.own]), skipped)
+  const batch = toBatch(found.pages, { since, shared, contacts: values.people }, new Set([...(app?.own ?? []), ...found.own]), skipped, new Map([...(app?.workspaces ?? []), ...found.workspaces]))
   report({ label: 'Notion' }, batch)
   console.log(`  ${found.requests.toLocaleString('en')} requests to Notion. ${found.reused.toLocaleString('en')} pages were already complete on this Mac`)
   if (values['dry-run']) return

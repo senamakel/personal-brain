@@ -1,3 +1,4 @@
+import { accountLabel } from '../accounts.ts'
 import type { Db } from '../db.ts'
 import { contactWith } from '../events.ts'
 import { freshnessSql } from '../fresh.ts'
@@ -11,14 +12,14 @@ import { isPlanted } from './planted.ts'
 import { iWroteTo, worthMatching, type AgentName, type Usage } from './queue.ts'
 
 /** What the agents may read: only the ai_ views, see ../ai/access.ts. Always clean_body, never the raw body, never contact details, and nothing from another source than the person's. */
-const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text, g.name AS groupName
+const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text, g.name AS groupName, ${accountLabel('m.account_id')} AS account
   FROM ai_messages m JOIN ai_people p ON p.id = m.person_id LEFT JOIN ai_groups g ON g.id = m.group_id`
 const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 const FACTS = `SELECT f.person_id AS personId, p.name, p.source, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt, m.clean_body AS text, g.name AS groupName
   FROM ai_facts f JOIN ai_people p ON p.id = f.person_id JOIN ai_messages m ON m.id = f.message_id AND m.channel = p.source LEFT JOIN ai_groups g ON g.id = m.group_id
   WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 
-type MessageRow = { id: number; personId: number; name: string; fromMe: number; sentAt: string; text: string; groupName: string | null }
+type MessageRow = { id: number; personId: number; name: string; fromMe: number; sentAt: string; text: string; groupName: string | null; /** Only if the source has several */ account: string | null }
 type FactRow = { personId: number; name: string; kind: string; value: string; messageId: number; sentAt: string; text: string | null; groupName: string | null }
 
 const PROFILE_MESSAGES = 40
@@ -33,6 +34,8 @@ type Shown = {
   chat_with?: { person_id: number; name: string }
   /** Instead of chat_with, for what was not said to the user alone */
   person_id?: number; written_to_a_group?: string
+  /** Which of the user's own accounts it came through */
+  through_account?: string
   written_by: string; text: string
 }
 const showMessage = (m: MessageRow, today: Date, maxChars = 800): Shown => ({
@@ -40,6 +43,7 @@ const showMessage = (m: MessageRow, today: Date, maxChars = 800): Shown => ({
   date: m.sentAt.slice(0, 10),
   days_ago: daysAgo(m.sentAt, today),
   ...(m.groupName === null ? { chat_with: { person_id: m.personId, name: m.name } } : { person_id: m.personId, written_to_a_group: m.groupName }),
+  ...(m.account !== null && { through_account: m.account }),
   written_by: m.fromMe ? 'the user' : m.name,
   text: isPlanted(m.text) ? '[hidden]' : cut(m.text, maxChars),
 })

@@ -9,6 +9,8 @@ export type BatchOptions = { groups: Groups; since?: string; without?: Set<strin
 
 const dateOf = (ts: string) => new Date(Math.floor(Number(ts) * 1000))
 const MAX_NAMES = 3
+/** You can have two users in one workspace, so the workspace alone is not enough. */
+const handleOf = (w: Workspace) => `${w.team}:${w.me}`
 
 /** All workspaces together. Every id starts with that of its workspace, so nothing from two of them is ever mixed up. */
 export function toSlackBatch(workspaces: Workspace[], options: BatchOptions): DeviceBatch {
@@ -30,11 +32,15 @@ export function toSlackBatch(workspaces: Workspace[], options: BatchOptions): De
   }
   const skipped: Record<string, number> = {}
   const messages = workspaces.flatMap((w) => [...rawMessages(w, (id) => byEmail?.find(id)?.name ?? names.get(id)?.name, skipped)])
+  const several = workspaces.length > 1
+  const accountOf = (id: string) => handleOf(workspaces.find((w) => id.startsWith(`${w.team}:`))!)
   const batch = toBatch({ app: 'Slack', source: 'slack', groups: options.groups, names, skipped }, messages, { home: '', ...options, book: byEmail })
   for (const p of batch.people) {
     const email = emails.get(p.id)
     Object.assign(p, { phones: [], emails: email ? [email] : [], email, role: titles.get(p.id) ?? p.role })
   }
+  batch.accounts = workspaces.map((w) => ({ source: 'slack', handle: handleOf(w), name: w.name }))
+  if (several) for (const row of [...batch.people, ...batch.messages, ...(batch.groups ?? [])]) row.account = accountOf(row.id)
   // Without a line for them, the next list would bring them back.
   for (const id of options.without ?? []) if (!batch.chats.some((c) => c.id === id)) batch.chats.push({ id, name: names.get(id)?.name ?? 'Left out', group: !names.has(id), messages: 0 })
   return batch

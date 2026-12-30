@@ -1,3 +1,4 @@
+import { accountResolvers, accountTypes, withAccounts } from './account-schema.ts'
 import { openIn } from './open-in.ts'
 import { hideSecrets } from './ingest/secrets.ts'
 import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.ts'
@@ -84,6 +85,8 @@ const typeDefs = /* GraphQL */ `
     fromMe: Boolean!
     body: String!
     sentAt: String!
+    "As of the person, in the account it came through"
+    openIn: OpenIn
   }
   type Insight {
     id: ID!
@@ -227,7 +230,7 @@ type Row = Record<string, any>
 
 const PEOPLE = 'SELECT * FROM people'
 const CONNECTIONS = 'SELECT id, source_id AS source, target_id AS target, kind, strength FROM connections'
-const MESSAGES = 'SELECT m.id, m.person_id AS personId, m.channel, m.from_me AS fromMe, m.body, m.sent_at AS sentAt, m.group_id AS groupId FROM messages m'
+const MESSAGES = 'SELECT m.id, m.person_id AS personId, m.channel, m.from_me AS fromMe, m.body, m.sent_at AS sentAt, m.group_id AS groupId, m.account_id AS accountId FROM messages m'
 const INSIGHTS = `SELECT id, person_id AS personId, message_id AS messageId, title, body, score,
   created_by AS createdBy, created_at AS createdAt, props,
   (SELECT max(m.sent_at) FROM insight_messages c JOIN messages m ON m.id = c.message_id WHERE c.insight_id = insights.id) AS evidenceAt FROM insights`
@@ -276,11 +279,21 @@ export function buildSchema(db: Db) {
   const run = (sql: string, ...args: any[]) => db.prepare(sql).run(...args)
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
+  const phoneOf = (id: unknown) => get("SELECT value FROM facts WHERE person_id = ? AND kind = 'phone' AND message_id IS NULL ORDER BY id LIMIT 1", id)?.value as string | undefined
+  /** In the account of yours the latest mail with them came through, or else one that knows them. On a connection from forAi no account has an address. */
+  const mailbox = (person: unknown) =>
+    get(`SELECT handle FROM accounts WHERE id = coalesce((SELECT account_id FROM direct_messages WHERE person_id = ?1 AND account_id IS NOT NULL ORDER BY sent_at DESC LIMIT 1),
+      (SELECT min(account_id) FROM person_accounts WHERE person_id = ?1))`, person)?.handle as string | null | undefined
+  const openPerson = ({ id, source, external_id, email }: Row, account = source === 'gmail' ? mailbox(id) : null) => {
+    const someone = { source, external_id, email, account }
+    return openIn(someone) ?? openIn({ ...someone, phone: phoneOf(id) })
+  }
+
   const { rename, ...groups } = groupResolvers(db, MESSAGES)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), groups, {
+    typeDefs: [typeDefs, accountTypes, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes],
+    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), accountResolvers(db), groups, {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -320,8 +333,8 @@ export function buildSchema(db: Db) {
             ...factArgs(args), clamp(args.limit), toOffset(args.offset),
           ),
         factCount: (_: unknown, args: Row) => get(`SELECT count(*) AS n FROM facts f LEFT JOIN messages m ON m.id = f.message_id WHERE ${FACT_FILTER}`, ...factArgs(args))!.n,
-        pipelines: () => pipelines(db),
-        sources: () => sources(db),
+        pipelines: () => withAccounts(db, pipelines(db)),
+        sources: () => withAccounts(db, sources(db)),
         strayImports: () => strayImports(db),
         jobs: () => Object.entries(countJobs(db)).map(([status, count]) => ({ status, count })),
       },
@@ -329,11 +342,7 @@ export function buildSchema(db: Db) {
       Person: {
         ...withProps,
         isMe: (p: Row) => p.source === 'manual' && p.external_id === 'me',
-        openIn: (p: Row) => {
-          const { source, external_id, email } = p as { source: string; external_id: string | null; email: string | null }
-          return openIn({ source, external_id, email }) 
-            ?? openIn({ source, external_id, email, phone: get("SELECT value FROM facts WHERE person_id = ? AND kind = 'phone' AND message_id IS NULL ORDER BY id LIMIT 1", p.id)?.value as string | undefined })
-        },
+        openIn: (p: Row) => openPerson(p),
         messages: (p: Row, { limit }: Row) =>
           all(`${MESSAGES} WHERE m.person_id = ? AND m.group_id IS NULL ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
         insights: (p: Row) =>
@@ -346,6 +355,10 @@ export function buildSchema(db: Db) {
       Message: {
         person: (m: Row) => personById(m.personId),
         fromMe: (m: Row) => Boolean(m.fromMe),
+        openIn: (m: Row) => {
+          const person = personById(m.personId)
+          return person ? openPerson(person, person.source !== 'gmail' ? null : m.accountId == null ? undefined : get('SELECT handle FROM accounts WHERE id = ?', m.accountId)?.handle) : null
+        },
       },
       Insight: {
         ...withProps,

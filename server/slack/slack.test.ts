@@ -257,3 +257,17 @@ test.each([
   ['a &lt;b&gt; &amp;amp; c', 'a <b> &amp; c'],
   ['`*not bold* :tada: &lt;x&gt;` and ```a *b* <https://a.example|a.example>```', '`*not bold* :tada: <x>` and ```a *b* https://a.example```'],
 ])('mrkdwn: %s', (from, to) => expect(fromMrkdwn(from, find)).toBe(to))
+
+test('every workspace is an account, with its own name, people and channels', async () => {
+  teams[TOKEN_2] = comet()
+  await run()
+  load()
+  expect(all('SELECT source, name FROM accounts ORDER BY id')).toEqual([{ source: 'slack', name: 'Orbit' }, { source: 'slack', name: 'Comet' }])
+  expect(all("SELECT DISTINCT a.name, substr(external_id, 1, instr(external_id, ':') - 1) = substr(upper(handle), 1, instr(handle, ':') - 1) AS own FROM messages m JOIN accounts a ON a.id = account_id ORDER BY 1")).toEqual([{ name: 'Comet', own: 1 }, { name: 'Orbit', own: 1 }])
+  expect(all('SELECT count(*) AS n FROM person_accounts')).toEqual(all("SELECT count(*) AS n FROM people WHERE source = 'slack'"))
+  // Only one of them connected the next time: the other keeps what it has.
+  delete teams[TOKEN_2]
+  await run()
+  expect(load()).toMatchObject({ people: 0, messages: 0 })
+  expect(all('SELECT count(*) AS n FROM accounts')).toEqual([{ n: 2 }])
+})

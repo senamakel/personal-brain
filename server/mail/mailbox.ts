@@ -102,6 +102,8 @@ type Found = {
   sensitive: boolean
   /** The address of the mailing list it came through. */
   list?: string
+  /** Which of your accounts it was in, as `add` got it. */
+  account: string
   /** Why it may be automatic. Doesn't count for somebody you wrote to. */
   doubt?: string
 }
@@ -160,6 +162,8 @@ export class Mailbox {
   readonly #own = new Map<string, number>()
   /** Where mail was delivered to. Not only yours: also the lists you are on. */
   readonly #delivered = new Set<string>()
+  /** Per account, how often mail in it was delivered to an address, and how often it was sent from one, as they are written there. */
+  readonly #addresses = new Map<string, { delivered: Map<string, number>; sent: Map<string, number> }>()
   /** Addresses that are a list or a group of people. */
   readonly #lists = new Set<string>()
   readonly #authors = new Map<string, string>()
@@ -184,7 +188,7 @@ export class Mailbox {
   }
 
   /** Throws nothing: a broken mail is counted and left out. */
-  add(mail: Mail, receivedAt: Date, place: Place) {
+  add(mail: Mail, receivedAt: Date, place: Place, account = '') {
     this.total++
     const id = mailId(mail)
     if (this.#seen.has(id)) return this.#skip('the same mail again')
@@ -193,8 +197,16 @@ export class Mailbox {
     if (place.leftOut) return this.#skip({ spam: 'spam', trash: 'in the trash', draft: 'draft' }[place.leftOut])
     const [from] = mail.addresses('from')
     if (!from) return this.#skip('no readable sender')
-    if (place.sent) count(this.#own, canonical(from.email))
-    for (const a of mail.addresses('delivered-to')) this.#delivered.add(canonical(a.email))
+    if (!this.#addresses.has(account)) this.#addresses.set(account, { delivered: new Map(), sent: new Map() })
+    const addresses = this.#addresses.get(account)!
+    if (place.sent) {
+      count(this.#own, canonical(from.email))
+      count(addresses.sent, from.email.toLowerCase())
+    }
+    for (const a of mail.addresses('delivered-to')) {
+      this.#delivered.add(canonical(a.email))
+      count(addresses.delivered, a.email.toLowerCase())
+    }
     this.#authors.set(id, canonical(from.email))
     const list = listOf(mail)
     if (list) this.#lists.add(list)
@@ -232,7 +244,7 @@ export class Mailbox {
     this.#found.push({
       id, from, to, direct: Math.min(direct.length, to.length), subject, opens: !parent && !IS_REPLY.test(subject),
       parent: parent && createHash('sha256').update(parent.slice(1, -1).replace(/\s+/g, '')).digest('base64url').slice(0, 24),
-      sent: place.sent === true, sentAt, text: letter.text, doubt, list,
+      sent: place.sent === true, sentAt, text: letter.text, doubt, list, account,
       sensitive: isSensitiveMail(`${subject}\n${letter.text}`),
     })
   }
@@ -242,6 +254,20 @@ export class Mailbox {
     const most = Math.max(0, ...this.#own.values())
     const sure = [...this.#own].filter(([address, n]) => n >= Math.min(5, most) || this.#delivered.has(address)).map(([address]) => address)
     return new Set([...sure, ...more.map((e) => canonical(e.trim().toLowerCase()))])
+  }
+
+  /**
+   * The address of an account: the one of yours that its mail is delivered to, because you can also send from another one. If the mail doesn't
+   * say, the one you send from most. Undefined if nothing in it is from or to you.
+   */
+  handleOf(account = '', more: string[] = []) {
+    const own = this.own(more)
+    const { delivered, sent } = this.#addresses.get(account) ?? { delivered: new Map<string, number>(), sent: new Map<string, number>() }
+    const total = (counts: Map<string, number>, key: string) => [...counts].reduce((sum, [address, n]) => sum + (canonical(address) === key ? n : 0), 0)
+    const mine = [...new Set([...delivered.keys(), ...sent.keys()].map(canonical))].filter((a) => own.has(a))
+    const [best] = mine.map((key) => ({ key, delivered: total(delivered, key), sent: total(sent, key) })).sort((a, b) => b.delivered - a.delivered || b.sent - a.sent)
+    // As it is written most, because Google wants to have the dots where they are.
+    return best && [...delivered, ...sent].filter(([a]) => canonical(a) === best.key && !a.includes('+')).sort((a, b) => b[1] - a[1])[0]?.[0]
   }
 
   toBatch(app: string, source: string, options: MailOptions = {}): DeviceBatch {
@@ -315,6 +341,7 @@ export class Mailbox {
 
     const ends = cutSameEnds(this.#found)
     const kept: { m: Found; id: string; others: number }[] = []
+    const handles = new Map([...this.#addresses.keys()].map((key) => [key, this.handleOf(key, options.me) ?? (key || undefined)]))
     const totals = new Map<string, number>()
     const emails = new Map<string, string>()
     for (const m of this.#found) {
@@ -348,10 +375,12 @@ export class Mailbox {
       const maybe = contact || named.nameSource === 'none' ? undefined : book?.maybe(named.name)
       if (maybe) batch.maybeSame.push({ id, contact: maybe.id, name: named.name })
     }
+    const used = [...new Set(kept.map(({ m }) => handles.get(m.account)))]
+    batch.accounts = used.flatMap((handle) => (handle ? [{ source, handle }] : []))
     for (const { m, id, others } of kept) {
       // Only what the mail itself says goes into its text, so that it is the same in every export.
       const head = [m.opens && m.subject ? `Subject: ${m.subject.slice(0, 300)}` : '', others ? `(also to ${others} ${others === 1 ? 'other person' : 'others'})` : ''].filter(Boolean).join('\n')
-      batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: [head, ends.get(m) ?? m.text].filter(Boolean).join('\n\n'), sentAt: m.sentAt.toISOString() })
+      batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: [head, ends.get(m) ?? m.text].filter(Boolean).join('\n\n'), sentAt: m.sentAt.toISOString(), ...(used.length > 1 && { account: handles.get(m.account) }) })
     }
     batch.chats = [...totals].map(([id, messages]) => ({ id, name: nameFor(id).name, group: false, messages }))
     batch.own = [...own]

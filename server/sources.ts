@@ -77,12 +77,12 @@ type FactRow = { source: string; n: number; signals: number }
 type InsightRow = { source: string; n: number; open: number }
 type Import = {
   id: number; source: string | null; file: string; startedAt: string; endedAt: string | null
-  people: number; messages: number; notes: number; events: number; error: string | null
+  people: number; messages: number; notes: number; events: number; error: string | null; accountId: number | null
 }
 type Unrecorded = { source: string; people: number; firstAt: string; lastAt: string }
 
 const imports = (db: Db) =>
-  db.prepare('SELECT id, source, file, started_at AS startedAt, ended_at AS endedAt, people, messages, notes, events, error FROM imports ORDER BY id DESC').all() as Import[]
+  db.prepare('SELECT id, source, file, started_at AS startedAt, ended_at AS endedAt, people, messages, notes, events, error, account_id AS accountId FROM imports ORDER BY id DESC').all() as Import[]
 
 export function sources(db: Db) {
   const all = <T extends { source: string }>(sql: string) => new Map((db.prepare(sql).all() as T[]).map((row) => [row.source, row]))

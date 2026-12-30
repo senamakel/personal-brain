@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import { ChevronRight, CircleAlert } from 'lucide-react'
+import { Accounts, type AddAccount } from '@/components/accounts'
 import { SourceAccess, type AiSource } from '@/components/ai-access'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, LINK, Meter, Note, PageHeader } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
+import { ACCOUNT, type Account } from '@/lib/api'
 import type { Destination } from '@/lib/ai'
 import { ago, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -11,7 +13,7 @@ import { hrefTo } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type Import = { id: string; source: string | null; file: string; startedAt: string; endedAt: string | null; people: number; messages: number; notes: number; events: number; error: string | null }
+type Import = { id: string; accountId: string | null; source: string | null; file: string; startedAt: string; endedAt: string | null; people: number; messages: number; notes: number; events: number; error: string | null }
 type Unrecorded = { people: number; firstAt: string; lastAt: string }
 type Source = {
   source: string
@@ -34,14 +36,17 @@ type Source = {
   read: number
   lastImportAt: string | null
   imports: Import[]
+  accounts: Account[]
+  addAccount: AddAccount | null
   unrecorded: Unrecorded | null
 }
 type Data = { sources: Source[]; strayImports: Import[]; scopes: { name: string; people: number; messages: number }[]; aiSources: AiSource[]; aiDestinations: Destination[] }
 
-const IMPORT = 'id source file startedAt endedAt people messages notes events error'
+const IMPORT = 'id accountId source file startedAt endedAt people messages notes events error'
 const QUERY = `{
   sources {
     source label status command people received sent notes events firstEventAt lastEventAt facts signals insights openInsights firstMessageAt lastMessageAt read lastImportAt
+    accounts { ${ACCOUNT} } addAccount { command help }
     imports { ${IMPORT} } unrecorded { people firstAt lastAt }
   }
   strayImports { ${IMPORT} }
@@ -74,6 +79,7 @@ function Lists({ sources, strayImports, scopes, aiSources, aiDestinations }: Dat
   const scope = useBrain((s) => s.scope)
   const active = sources.filter((s) => s.status === 'active')
   const others = sources.filter((s) => s.status !== 'active')
+  const unnamedGoogle = active.filter((s) => (s.source === 'gmail' || s.source.startsWith('google-')) && s.accounts.some((a) => a.needsHandle)).map((s) => s.source)
   return (
     <>
       {active.length === 0 && (
@@ -83,7 +89,7 @@ function Lists({ sources, strayImports, scopes, aiSources, aiDestinations }: Dat
         </div>
       )}
       {active.map((s) => (
-        <SourceCard key={s.source} source={s} inScope={s.source === scope} ai={aiOf(s.source)} destinations={aiDestinations} />
+        <SourceCard key={s.source} source={s} inScope={s.source === scope} ai={aiOf(s.source)} destinations={aiDestinations} unnamedGoogle={unnamedGoogle} />
       ))}
       <ByHand scope={scopes.find((s) => s.name === 'manual')} ai={aiOf('manual')} destinations={aiDestinations} />
       {strayImports.length > 0 && (
@@ -108,7 +114,7 @@ function ScopeLink({ to, params, scope, label, children }: { to: string; params?
   )
 }
 
-function SourceCard({ source: s, inScope, ai, destinations }: { source: Source; inScope: boolean; ai?: AiSource; destinations: Destination[] }) {
+function SourceCard({ source: s, inScope, ai, destinations, unnamedGoogle }: { unnamedGoogle: string[]; source: Source; inScope: boolean; ai?: AiSource; destinations: Destination[] }) {
   const messages = s.received + s.sent
   const link = { scope: s.source }
   const failed = Boolean(s.imports[0]?.error)
@@ -167,6 +173,7 @@ function SourceCard({ source: s, inScope, ai, destinations }: { source: Source; 
           {s.insights > 0 && <ScopeLink {...link} to="insights">{full(s.openInsights)} open</ScopeLink>}
         </Figure>
       </dl>
+      <Accounts source={s.source} name={s.label} accounts={s.accounts} unnamedGoogle={unnamedGoogle} add={s.addAccount} />
       {ai && <SourceAccess ai={ai} name={s.label} destinations={destinations} />}
       <details className="group border-t border-white/[0.07]">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
@@ -175,7 +182,7 @@ function SourceCard({ source: s, inScope, ai, destinations }: { source: Source; 
           <span className="ml-auto">{s.imports.length ? plural(s.imports.length, 'import') : 'Not recorded'}</span>
         </summary>
         <div className="flex flex-col gap-2 px-4 pb-4">
-          <History imports={s.imports} />
+          <History imports={s.imports} accounts={s.accounts} />
           {s.unrecorded && (
             <Note>
               {plural(s.unrecorded.people, 'person', 'people')} came in before imports were recorded, {s.unrecorded.firstAt.slice(0, 10) === s.unrecorded.lastAt.slice(0, 10) ? 'on' : 'from'}{' '}
@@ -218,7 +225,7 @@ const When = ({ at, children }: { at: string; children: ReactNode }) => (
   </time>
 )
 
-function History({ imports, named }: { imports: Import[]; named?: boolean }) {
+function History({ imports, named, accounts = [] }: { imports: Import[]; named?: boolean; accounts?: Account[] }) {
   if (imports.length === 0) return null
   return (
     <ul className="max-h-72 overflow-y-auto text-sm [scrollbar-width:thin]">
@@ -230,6 +237,7 @@ function History({ imports, named }: { imports: Import[]; named?: boolean }) {
           <span className="min-w-0 flex-1 basis-40 break-words">
             {i.file}
             {named && <span className="text-muted-foreground"> {i.source ? <SourceLabel source={i.source} /> : 'unknown source'}</span>}
+            {accounts.length > 1 && i.accountId && <span className="text-muted-foreground"> {accounts.find((a) => a.id === i.accountId)?.label}</span>}
           </span>
           <span className={cn('min-w-0 text-xs break-words text-muted-foreground tabular-nums', i.error && 'basis-full text-destructive')}>
             {i.error

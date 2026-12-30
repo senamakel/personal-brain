@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import type { Accounts } from './accounts.ts'
 import type { Batch } from './sources/types.ts'
 
 type Counts = {
@@ -43,33 +44,34 @@ export function byHandle(db: Db) {
 }
 
 /** Stores meetings and calls and links the people in them. Importing them again updates them in place. */
-export function importEvents(db: Db, { events = [], complete = [] }: Batch): Counts {
+export function importEvents(db: Db, { events = [], complete = [] }: Batch, accounts: Accounts): Counts {
   const result: Counts = { events: 0, linked: 0, strangers: 0, nameless: 0, touched: new Set() }
   if (events.length === 0 && complete.length === 0) return result
   const people = byHandle(db)
   const find = db.prepare('SELECT id FROM events WHERE source = ? AND external_id = ?')
   const save = db.prepare(`
-    INSERT INTO events (source, external_id, uid, kind, title, starts_at, ends_at, all_day, repeats, last_at, next_at, people, from_me, missed, private)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO events (source, external_id, uid, kind, title, starts_at, ends_at, all_day, repeats, last_at, next_at, people, from_me, missed, private, account_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (source, external_id) DO UPDATE SET uid = excluded.uid, title = excluded.title, starts_at = excluded.starts_at, ends_at = excluded.ends_at, all_day = excluded.all_day,
-      repeats = excluded.repeats, last_at = excluded.last_at, next_at = excluded.next_at, people = excluded.people, from_me = excluded.from_me, missed = excluded.missed, private = max(private, excluded.private)
+      repeats = excluded.repeats, last_at = excluded.last_at, next_at = excluded.next_at, people = excluded.people, from_me = excluded.from_me, missed = excluded.missed, private = max(private, excluded.private), account_id = coalesce(account_id, excluded.account_id)
     RETURNING id`)
   const addPerson = db.prepare('INSERT INTO people (source, external_id, name, email) VALUES (?, ?, ?, ?) RETURNING id')
   const addEmail = db.prepare("INSERT INTO facts (person_id, kind, value, origin) VALUES (?, 'email', ?, 'rule') ON CONFLICT DO NOTHING")
   const link = db.prepare('INSERT INTO event_people VALUES (?, ?, ?) ON CONFLICT (event_id, person_id) DO UPDATE SET counts = max(counts, excluded.counts)')
+  const inAccount = db.prepare('INSERT INTO person_accounts VALUES (?, ?) ON CONFLICT DO NOTHING')
   const unlink = db.prepare('DELETE FROM event_people WHERE event_id = ?')
   const seen = new Map<string, Set<string>>()
 
   // Everybody new comes first, so that they are also linked to the events before the one they were met at.
-  const met = new Map<string, { handle: string; source: string; name?: string; counts: boolean }>()
+  const met = new Map<string, { handle: string; source: string; name?: string; counts: boolean; account: number | null }>()
   for (const e of events)
     for (const p of e.people) {
       if (e.kind !== 'meeting' || people.has(p.handle)) continue
       const known = met.get(p.handle.toLowerCase())
-      met.set(p.handle.toLowerCase(), { handle: p.handle, source: e.source, name: known?.name ?? p.name, counts: p.counts || (known?.counts ?? false) })
+      met.set(p.handle.toLowerCase(), { handle: p.handle, source: e.source, name: known?.name ?? p.name, counts: p.counts || (known?.counts ?? false), account: known?.account ?? accounts.need(e) })
     }
   const added = new Set<number>()
-  for (const { handle, source, name, counts } of met.values()) {
+  for (const { handle, source, name, counts, account } of met.values()) {
     if (!counts) continue
     if (!name || !handle.includes('@')) {
       result.nameless++
@@ -77,6 +79,7 @@ export function importEvents(db: Db, { events = [], complete = [] }: Batch): Cou
     }
     const { id } = addPerson.get(source, handle, name, handle) as { id: number }
     addEmail.run(id, handle)
+    if (account !== null) inAccount.run(id, account)
     people.add({ id, source, handle: handle.toLowerCase() })
     added.add(id)
   }
@@ -87,14 +90,16 @@ export function importEvents(db: Db, { events = [], complete = [] }: Batch): Cou
       result.strangers++
       continue
     }
-    const isNew = !find.get(e.source, e.id)
+    const account = accounts.need(e)
+    const externalId = accounts.idOf('events', e, account, e.startsAt)
+    const isNew = !find.get(e.source, externalId)
     const { id } = save.get(
-      e.source, e.id, e.uid ?? null, e.kind, e.title ?? null, e.startsAt, e.endsAt ?? null, Number(e.allDay ?? false), e.repeats ?? null, e.lastAt ?? null, e.nextAt ?? null,
-      e.others, Number(e.fromMe ?? false), Number(e.missed ?? false), Number(e.private ?? false),
+      e.source, externalId, e.uid ?? null, e.kind, e.title ?? null, e.startsAt, e.endsAt ?? null, Number(e.allDay ?? false), e.repeats ?? null, e.lastAt ?? null, e.nextAt ?? null,
+      e.others, Number(e.fromMe ?? false), Number(e.missed ?? false), Number(e.private ?? false), account,
     ) as { id: number }
     if (isNew) result.events++
-    if (!seen.has(e.source)) seen.set(e.source, new Set())
-    seen.get(e.source)!.add(e.id)
+    const key = `${account} ${e.source}`
+    seen.set(key, (seen.get(key) ?? new Set()).add(externalId))
 
     unlink.run(id)
     for (const p of e.people)
@@ -105,14 +110,18 @@ export function importEvents(db: Db, { events = [], complete = [] }: Batch): Cou
   }
   // Without those that an earlier import of the same events added.
   const here = db.prepare('SELECT count(*) AS n FROM people WHERE id IN (SELECT value FROM json_each(?)) AND source NOT IN (SELECT value FROM json_each(?))')
-  result.linked = (here.get(JSON.stringify([...result.touched].filter((id) => !added.has(id))), JSON.stringify([...seen.keys()])) as { n: number }).n
+  result.linked = (here.get(JSON.stringify([...result.touched].filter((id) => !added.has(id))), JSON.stringify([...new Set(events.map((e) => e.source))])) as { n: number }).n
 
+  // Only of the same account: this says nothing about the others.
+  const of = 'source = ?1 AND account_id IS ?4'
   // What was called off since the last time. What has already happened stays, as with everything else you delete in an app.
-  for (const { source, from } of complete) {
-    const here = JSON.stringify([...(seen.get(source) ?? [])])
-    db.prepare('DELETE FROM events WHERE source = ?1 AND repeats IS NULL AND starts_at >= ?2 AND external_id NOT IN (SELECT value FROM json_each(?3))').run(source, from, here)
-    db.prepare('DELETE FROM events WHERE source = ?1 AND repeats IS NOT NULL AND last_at IS NULL AND next_at >= ?2 AND external_id NOT IN (SELECT value FROM json_each(?3))').run(source, from, here)
-    db.prepare('UPDATE events SET next_at = NULL WHERE source = ?1 AND next_at >= ?2 AND external_id NOT IN (SELECT value FROM json_each(?3))').run(source, from, here)
+  for (const c of complete) {
+    const { source, from } = c
+    const account = accounts.need(c)
+    const here = JSON.stringify([...(seen.get(`${account} ${source}`) ?? [])])
+    db.prepare(`DELETE FROM events WHERE ${of} AND repeats IS NULL AND starts_at >= ?2 AND external_id NOT IN (SELECT value FROM json_each(?3))`).run(source, from, here, account)
+    db.prepare(`DELETE FROM events WHERE ${of} AND repeats IS NOT NULL AND last_at IS NULL AND next_at >= ?2 AND external_id NOT IN (SELECT value FROM json_each(?3))`).run(source, from, here, account)
+    db.prepare(`UPDATE events SET next_at = NULL WHERE ${of} AND next_at >= ?2 AND external_id NOT IN (SELECT value FROM json_each(?3))`).run(source, from, here, account)
   }
   return result
 }

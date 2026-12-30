@@ -8,6 +8,7 @@ import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
 import { hideSecrets } from './secrets.ts'
 import { isSensitiveIn } from './sensitive.ts'
+import { importAccounts, type AccountOptions } from './accounts.ts'
 import { byHandle, importEvents } from './events.ts'
 import { finishTasks, importNotes } from './notes.ts'
 import { peopleWriter } from './people.ts'
@@ -26,38 +27,43 @@ export const withoutSecrets = <B extends Batch>(batch: B): B => ({
   people: batch.people.map((p) => ({ ...p, name: hideSecrets(p.name), ...(p.role && { role: hideSecrets(p.role) }), ...(p.company && { company: hideSecrets(p.company) }) })),
   messages: batch.messages.map((m) => ({ ...m, body: hideSecrets(m.body) })),
   ...(batch.groups && { groups: batch.groups.map((g) => ({ ...g, name: hideSecrets(g.name) })) }),
+  ...(batch.accounts && { accounts: batch.accounts.map((a) => ({ ...a, ...(a.name && { name: hideSecrets(a.name) }) })) }),
   ...(batch.notes && { notes: batch.notes.map((n) => ({ ...n, title: hideSecrets(n.title), body: hideSecrets(n.body), ...(n.path && { path: hideSecrets(n.path) }), ...(n.url && { url: hideSecrets(n.url) }) })) }),
   ...(batch.events && { events: batch.events.map((e) => ({ ...e, ...(e.title && { title: hideSecrets(e.title) }), people: e.people.map((p) => ({ ...p, ...(p.name && { name: hideSecrets(p.name) }) })) })) }),
 })
 
+/** What is new of one source and one account. The account is null if a reader brought in something that belongs to none. */
+export type Added = { source: string; account: number | null; people: number; messages: number; notes: number; events: number }
+
 /** Stage 1: stores people and messages. Importing the same data again changes nothing. */
-export function importBatch(db: Db, original: Batch) {
+export function importBatch(db: Db, original: Batch, options: AccountOptions = {}) {
   const batch = withoutSecrets(original)
   return transaction(db, () => {
     const number = (sql: string, ...args: number[]) => (db.prepare(sql).get(...args) as { n: number }).n
     // By id, because two people who turn out to be one make the number of people smaller.
     const lastPerson = number('SELECT coalesce(max(id), 0) AS n FROM people')
     const newPeople = () => number('SELECT count(*) AS n FROM people WHERE id > ?', lastPerson)
+    const [lastMessage, lastNote, lastEvent] = ['messages', 'notes', 'events'].map((table) => number(`SELECT coalesce(max(id), 0) AS n FROM ${table}`))
     const messagesBefore = number('SELECT count(*) AS n FROM messages')
-    const bySource = () => {
-      const rows = db.prepare(`SELECT source, sum(kind = 'p' AND id > ${lastPerson}) AS people, sum(kind = 'm') AS messages, sum(kind = 'n') AS notes, sum(kind = 'e') AS events FROM
-        (SELECT source, 'p' AS kind, id FROM people UNION ALL SELECT channel, 'm', id FROM messages UNION ALL SELECT scope, 'n', id FROM notes UNION ALL SELECT source, 'e', id FROM events) GROUP BY 1`).all()
-      return new Map((rows as { source: string; people: number; messages: number; notes: number; events: number }[]).map((r) => [r.source, r]))
-    }
-    const old = bySource()
     const { last } = db.prepare('SELECT coalesce(max(id), 0) AS last FROM people').get() as { last: number }
 
+    const accounts = importAccounts(db, batch, options)
+    const inAccount = db.prepare('INSERT INTO person_accounts VALUES (?, ?) ON CONFLICT DO NOTHING')
+    const link = (person: number, account: number | null | undefined) => account != null && inAccount.run(person, account)
     const storePerson = peopleWriter(db)
     const findPerson = db.prepare('SELECT id FROM people WHERE source = ? AND external_id = ?')
     // One that came in before groups were kept apart learns which group it is from.
     const insertMessage = db.prepare(`
-      INSERT INTO messages (person_id, channel, external_id, from_me, body, sent_at, group_id, thread_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO messages (person_id, channel, external_id, from_me, body, sent_at, group_id, thread_at, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (channel, external_id) DO UPDATE SET group_id = excluded.group_id, person_id = excluded.person_id
         WHERE excluded.group_id IS NOT NULL AND group_id IS NOT excluded.group_id`)
     const storeGroup = db.prepare(`
-      INSERT INTO groups (source, external_id, name, members) VALUES (?, ?, ?, ?)
-      ON CONFLICT (source, external_id) DO UPDATE SET name = excluded.name, members = coalesce(excluded.members, members) RETURNING id`)
-    const leaveGroup = db.prepare('DELETE FROM group_members WHERE group_id = ?')
+      INSERT INTO groups (source, external_id, name, members, account_id) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (source, external_id) DO UPDATE SET name = excluded.name, members = coalesce(excluded.members, members), account_id = coalesce(account_id, excluded.account_id) RETURNING id`)
+    // Of a group that two of your accounts are in, a file only knows the people of its own.
+    const leaveGroup = db.prepare('DELETE FROM group_members WHERE group_id = ?1 AND person_id NOT IN (SELECT person_id FROM person_accounts WHERE account_id <> ?2)')
+    const accountOf = db.prepare('SELECT account_id AS account FROM messages WHERE channel = ? AND external_id = ?')
+    const moveMessage = db.prepare('UPDATE messages SET account_id = ?1 WHERE channel = ?2 AND external_id = ?3 AND account_id IS NOT ?1')
     const joinGroup = db.prepare('INSERT INTO group_members VALUES (?, ?) ON CONFLICT DO NOTHING')
     const addContact = db.prepare("INSERT INTO facts (person_id, kind, value, origin) VALUES (?, ?, ?, 'rule') ON CONFLICT DO NOTHING")
     // An edited message is cleaned and read again, and what was found in the old text goes.
@@ -72,33 +78,44 @@ export function importBatch(db: Db, original: Batch) {
       if (p.unlessKnown && !findPerson.get(p.source, p.id) && p.emails?.some((email) => known!.has(email))) continue
       const id = storePerson(p)
       touched.add(id)
+      link(id, accounts.of(p))
       for (const phone of p.phones ?? []) addContact.run(id, 'phone', phone)
       for (const email of p.emails ?? []) addContact.run(id, 'email', email)
     }
     const groupIds = new Map<string, number>()
     for (const g of batch.groups ?? []) {
-      const { id } = storeGroup.get(g.source, g.id, g.name, g.members ?? null) as { id: number }
+      const account = accounts.need(g)
+      const { id } = storeGroup.get(g.source, accounts.idOf('groups', g, account, undefined, g.name), g.name, g.members ?? null, account) as { id: number }
+      groupIds.set(`${account} ${g.source} ${g.id}`, id)
       groupIds.set(`${g.source} ${g.id}`, id)
-      leaveGroup.run(id)
+      leaveGroup.run(id, account)
       for (const member of g.people) {
         const person = findPerson.get(g.source, member) as { id: number } | undefined
         if (person) joinGroup.run(id, person.id)
       }
     }
     for (const m of batch.messages) {
-      const group = m.groupId === undefined ? null : groupIds.get(`${m.source} ${m.groupId}`)
+      const account = accounts.need(m)
+      const group = m.groupId === undefined ? null : groupIds.get(`${account} ${m.source} ${m.groupId}`) ?? groupIds.get(`${m.source} ${m.groupId}`)
       if (group === undefined) throw new Error(`Message ${m.id} refers to an unknown ${m.source} group`)
       const person = group !== null && m.fromMe ? { id: me } : (findPerson.get(m.source, m.personId) as { id: number } | undefined)
       if (!person) throw new Error(`Message ${m.id} refers to unknown ${m.source} person ${m.personId}`)
       touched.add(person.id)
-      insertMessage.run(person.id, m.source, m.id, m.fromMe ? 1 : 0, m.body, m.sentAt, group, m.threadAt ?? null)
+      if (person.id !== me) link(person.id, account)
+      const externalId = accounts.idOf('messages', m, account, m.sentAt, m.body)
+      insertMessage.run(person.id, m.source, externalId, m.fromMe ? 1 : 0, m.body, m.sentAt, group, m.threadAt ?? null, account)
+      if (accounts.claimed.has(m.source) && accounts.follows(m.source, (accountOf.get(m.source, externalId) as { account: number | null }).account)) moveMessage.run(account, m.source, externalId)
       if (!m.replace) continue
-      const edited = edit.get(m.body, m.source, m.id) as { id: number } | undefined
+      const edited = edit.get(m.body, m.source, externalId) as { id: number } | undefined
       if (edited) forget.run(edited.id)
     }
-    const notes = importNotes(db, batch.notes ?? [])
-    finishTasks(db, batch.finished ?? [])
-    const { touched: met, ...events } = importEvents(db, batch)
+    const notes = importNotes(db, batch.notes ?? [], accounts)
+    finishTasks(db, batch.finished ?? [], accounts)
+    const { touched: met, ...events } = importEvents(db, batch, accounts)
+    // Rows that moved to the account they are really from leave people behind in the one that had them all.
+    for (const account of accounts.claimed.values())
+      db.prepare(`DELETE FROM person_accounts AS x WHERE account_id = ?1 AND EXISTS (SELECT 1 FROM person_accounts WHERE person_id = x.person_id AND account_id <> ?1)
+        AND NOT EXISTS (SELECT 1 FROM messages WHERE person_id = x.person_id AND account_id = ?1)`).run(account)
     for (const id of met) touched.add(id)
     // After the meetings, which add people too.
     inheritPrivate(db, last)
@@ -110,11 +127,14 @@ export function importBatch(db: Db, original: Batch) {
       ON CONFLICT (source_id, target_id, kind) DO UPDATE SET strength = excluded.strength`)
     for (const id of touched) if (id !== me) connect.run(me, id)
 
-    const added = [...bySource()].map(([source, now]) => {
-      const { people, messages, notes, events } = old.get(source) ?? { people: 0, messages: 0, notes: 0, events: 0 }
-      return [source, { people: now.people - people, messages: now.messages - messages, notes: now.notes - notes, events: now.events - events }] as const
-    })
-    return { people: newPeople(), messages: number('SELECT count(*) AS n FROM messages') - messagesBefore, notes, ...events, bySource: new Map(added) }
+    const added = db.prepare(`
+      SELECT source, account, sum(kind = 'p') AS people, sum(kind = 'm') AS messages, sum(kind = 'n') AS notes, sum(kind = 'e') AS events FROM (
+        SELECT source, (SELECT min(account_id) FROM person_accounts WHERE person_id = people.id) AS account, 'p' AS kind FROM people WHERE id > ? AND source <> 'manual'
+        UNION ALL SELECT channel, account_id, 'm' FROM messages WHERE id > ? UNION ALL SELECT scope, account_id, 'n' FROM notes WHERE id > ? UNION ALL SELECT source, account_id, 'e' FROM events WHERE id > ?) GROUP BY 1, 2`,
+    ).all(lastPerson, lastMessage, lastNote, lastEvent) as Added[]
+    // Those in the file from which nothing was new, too.
+    for (const { source, account } of accounts.all) if (!added.some((a) => a.source === source && a.account === account)) added.push({ source, account, people: 0, messages: 0, notes: 0, events: 0 })
+    return { people: newPeople(), messages: number('SELECT count(*) AS n FROM messages') - messagesBefore, notes, ...events, byAccount: added }
   })
 }
 

@@ -55,6 +55,8 @@ export type App = {
   /** Your user ids and email addresses */
   me: Set<string>
   own: Set<string>
+  /** Names of the workspaces by their ids */
+  workspaces: Map<string, string>
 }
 
 export function readApp(options: Pick<ReadOptions, 'home' | 'dir'>): App {
@@ -276,13 +278,13 @@ export function readApp(options: Pick<ReadOptions, 'home' | 'dir'>): App {
       const database = row.parentTable === 'collection' ? row.parent! : undefined
       if (database) lists.set(database, [...(lists.get(database) ?? []), { id: row.id, name: title, properties }])
       pages.push({
-        id: row.id, title, path: pathOf(row), createdAt: row.created ?? row.edited ?? 0, editedAt: row.edited ?? row.created ?? 0, byBot: row.createdByTable === 'bot', database,
+        id: row.id, ...(row.space && { workspace: row.space }), title, path: pathOf(row), createdAt: row.created ?? row.edited ?? 0, editedAt: row.edited ?? row.created ?? 0, byBot: row.createdByTable === 'bot', database,
         properties: properties.map(({ name, text }) => ({ name, text })), ...content, people: [...people],
       })
     }
     const contacts = new Map([...lists.values()].flatMap((l) => [...findContacts(l)]))
     for (const p of pages) if (contacts.has(p.id)) p.contact = contacts.get(p.id)
-    return { pages, gone, skipped, me, own }
+    return { pages, gone, skipped, me, own, workspaces: spaces }
   } finally {
     close()
   }

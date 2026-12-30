@@ -51,15 +51,20 @@ export const linkedin: Source = {
       })
     }
 
+    const [profile] = readCsv(join(path, 'Profile.csv'), 'First Name')
+    const me = options.me ?? (profile && `${profile['First Name']} ${profile['Last Name']}`.trim())
     const rows = readCsv(join(path, 'messages.csv'), 'CONVERSATION ID')
     if (rows.length === 0) return batch
 
-    const [profile] = readCsv(join(path, 'Profile.csv'), 'First Name')
-    const me = options.me ?? (profile && `${profile['First Name']} ${profile['Last Name']}`.trim())
     if (!me) throw new Error('No Profile.csv in the export. Pass --me "Your Name" as shown on LinkedIn.')
     const isMe = (name: string) => name.trim().toLowerCase() === me.toLowerCase()
     if (!rows.some((r) => isMe(r['FROM']) || isMe(r['TO'])))
       throw new Error(`"${me}" is not in messages.csv. Pass --me with your name as shown there.`)
+
+    // The address of your profile is only in the messages, as sender or as the only one who received something.
+    const mine = profileId(rows.find((r) => isMe(r['FROM']) && profileId(r['SENDER PROFILE URL']))?.['SENDER PROFILE URL']
+      ?? rows.find((r) => isMe(r['TO']) && profileId(r['RECIPIENT PROFILE URLS']))?.['RECIPIENT PROFILE URLS'])
+    if (mine) batch.accounts = [{ source, handle: mine, name: me }]
 
     const known = new Set(batch.people.map((p) => p.id))
     for (const row of rows) {

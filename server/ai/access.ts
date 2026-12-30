@@ -119,7 +119,7 @@ export function deep<T>(value: T, change: (text: string) => string): T {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [change(k), deep(v, change)])) as T
 }
 
-const SHADOWED = ['people', 'messages', 'facts', 'insights', 'insight_people', 'insight_messages', 'connections', 'jobs', 'documents', 'direct_messages', 'groups', 'group_members', 'events', 'event_people', 'contacts', 'note_people']
+const SHADOWED = ['people', 'messages', 'facts', 'insights', 'insight_people', 'insight_messages', 'connections', 'jobs', 'documents', 'direct_messages', 'groups', 'group_members', 'events', 'event_people', 'contacts', 'note_people', 'accounts', 'person_accounts']
 const connections = new WeakMap<Db, Db>()
 
 /**

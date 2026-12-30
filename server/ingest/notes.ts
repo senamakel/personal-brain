@@ -1,7 +1,8 @@
 import type { Db } from '../db.ts'
 import { isPrivate, isPrivateTag } from '../props.ts'
+import type { Accounts } from './accounts.ts'
 import { byHandle } from './events.ts'
-import type { NoteIn } from './sources/types.ts'
+import type { Batch, NoteIn } from './sources/types.ts'
 
 /** They keep tags apart from the text, so a file that doesn't say whether a note is private was made before the reader looked. */
 const TAGS_APART = ['apple-notes', 'reminders']
@@ -20,9 +21,10 @@ function privateInApp(n: NoteIn): 'app' | 'unchecked' | null {
  * updates the text and leaves your tags and properties alone, so a #private you added or took off here stays that way. Whether it is
  * private in the app is kept apart from your tags, in "kept_private", and follows the app.
  */
-export function importNotes(db: Db, notes: NoteIn[]) {
-  const find = db.prepare("SELECT id FROM notes WHERE scope = ? AND props ->> '$.imported_id' = ?")
-  const add = db.prepare('INSERT INTO notes (scope, kind, title, body, done, props, created_at, ai_private) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+export function importNotes(db: Db, notes: NoteIn[], accounts: Accounts) {
+  const find = db.prepare("SELECT id, account_id AS account FROM notes WHERE scope = ? AND props ->> '$.imported_id' = ?")
+  const add = db.prepare('INSERT INTO notes (scope, kind, title, body, done, props, created_at, ai_private, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  const move = db.prepare('UPDATE notes SET account_id = ? WHERE id = ?')
   // What you finished here stays finished. The app doesn't know about it.
   const update = db.prepare('UPDATE notes SET title = ?1, body = ?2, done = max(done, ?4) WHERE id = ?3 AND (title <> ?1 OR body <> ?2 OR done < ?4)')
   const setDue = db.prepare("UPDATE notes SET props = CASE WHEN ?1 IS NULL THEN json_remove(props, '$.due') ELSE json_set(props, '$.due', ?1) END WHERE id = ?2 AND props ->> '$.due' IS NOT ?1")
@@ -38,7 +40,10 @@ export function importNotes(db: Db, notes: NoteIn[]) {
     // That one has no switch.
     if (n.source === 'world') throw new Error('Imported notes can\'t go into the "world" scope')
     const kept = privateInApp(n)
-    const known = find.get(n.source, n.id) as { id: number } | undefined
+    const account = accounts.need(n)
+    const externalId = accounts.idOf('notes', n, account, n.createdAt)
+    const known = find.get(n.source, externalId) as { id: number; account: number | null } | undefined
+    if (known && known.account !== account && (known.account === null || accounts.follows(n.source, known.account))) move.run(account, known.id)
     const done = Number(n.done ?? false)
     const more = { ...(n.editedAt && { edited: n.editedAt }), ...(n.url && { url: n.url }), ...(n.path && { path: n.path }), ...(n.partial && { partial: true }) }
     let id = known?.id
@@ -53,8 +58,8 @@ export function importNotes(db: Db, notes: NoteIn[]) {
       update.run(n.title, n.body, known.id, done)
       if (n.kind === 'task') setDue.run(n.due ?? null, known.id)
     } else {
-      const props = { imported_id: n.id, ...(n.due && { due: n.due }), ...more, ...(kept && { kept_private: kept }) }
-      id = Number(add.run(n.source, n.kind ?? 'note', n.title, n.body, done, JSON.stringify(props), n.createdAt, Number(isPrivate({ ...n, props }))).lastInsertRowid)
+      const props = { imported_id: externalId, ...(n.due && { due: n.due }), ...more, ...(kept && { kept_private: kept }) }
+      id = Number(add.run(n.source, n.kind ?? 'note', n.title, n.body, done, JSON.stringify(props), n.createdAt, Number(isPrivate({ ...n, props })), account).lastInsertRowid)
       added++
     }
     if (n.editedAt || n.mentions) unlink.run(id!)
@@ -64,7 +69,7 @@ export function importNotes(db: Db, notes: NoteIn[]) {
 }
 
 /** Marks tasks as done that were finished or deleted in their app. Those that were never stored stay out. */
-export function finishTasks(db: Db, tasks: { source: string; id: string }[]) {
+export function finishTasks(db: Db, tasks: NonNullable<Batch['finished']>, accounts: Accounts) {
   const finish = db.prepare("UPDATE notes SET done = 1 WHERE scope = ? AND props ->> '$.imported_id' = ? AND kind = 'task' AND NOT done")
-  for (const t of tasks) finish.run(t.source, t.id)
+  for (const t of tasks) finish.run(t.source, accounts.idOf('notes', t, accounts.need(t)))
 }

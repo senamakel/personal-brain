@@ -60,8 +60,8 @@ export const dashboardTypes = /* GraphQL */ `
   }
   extend type Query {
     stats(scope: String): Stats!
-    "Everyone but you"
-    peoplePage(search: String, scope: String, tag: String, talkedTo: Boolean, aiPrivate: Boolean, sort: PeopleSort = RECENT, offset: Int = 0, limit: Int = 50): PeoplePage!
+    "Everyone but you. With an account, only whoever that one knows."
+    peoplePage(search: String, scope: String, account: ID, tag: String, talkedTo: Boolean, aiPrivate: Boolean, sort: PeopleSort = RECENT, offset: Int = 0, limit: Int = 50): PeoplePage!
     "Newest first. The source is the person's."
     recentJobs(source: String, limit: Int = 50): [Job!]!
     "Tags on people, most used first"
@@ -91,7 +91,8 @@ const TALKED_TO = 'SELECT person_id FROM direct_messages WHERE from_me = 1'
 const PAGE = `FROM people LEFT JOIN
     (SELECT person_id, count(*) AS messageCount, max(sent_at) AS lastMessageAt, max(from_me) AS talkedTo FROM direct_messages GROUP BY person_id)
     ON person_id = people.id LEFT JOIN ${MET}
-  WHERE ${NOT_ME} AND ${PEOPLE_FILTER} AND (?4 IS NULL OR coalesce(talkedTo, 0) = ?4) AND (?5 IS NULL OR ai_private = ?5)`
+  WHERE ${NOT_ME} AND ${PEOPLE_FILTER} AND (?4 IS NULL OR coalesce(talkedTo, 0) = ?4) AND (?5 IS NULL OR ai_private = ?5)
+    AND (?6 IS NULL OR id IN (SELECT person_id FROM person_accounts WHERE account_id = ?6))`
 // The id last, so that nobody shows up on two pages. NULL sorts below any date.
 const SORT = {
   // Whatever kind of contact it was. max() of two values is NULL if one of them is.
@@ -146,14 +147,14 @@ export function dashboardResolvers(db: Db) {
         ),
       }),
       peoplePage: (_: unknown, args: Row) => {
-        const filter = [...peopleArgs(args), toFlag(args.talkedTo), toFlag(args.aiPrivate)]
+        const filter = [...peopleArgs(args), toFlag(args.talkedTo), toFlag(args.aiPrivate), args.account ?? null]
         const order = SORT[(args.sort ?? 'RECENT') as keyof typeof SORT]
         return {
           total: count(PAGE, ...filter),
           people: all(
             `SELECT people.*, coalesce(messageCount, 0) AS messageCount, lastMessageAt, coalesce(talkedTo, 0) AS talkedTo,
                coalesce(meetingCount, 0) AS meetingCount, coalesce(callCount, 0) AS callCount, lastMetAt
-             ${PAGE} ORDER BY ${order} LIMIT ?6 OFFSET ?7`,
+             ${PAGE} ORDER BY ${order} LIMIT ?7 OFFSET ?8`,
             ...filter, clamp(args.limit), toOffset(args.offset),
           ),
         }

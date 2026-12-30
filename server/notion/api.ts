@@ -120,7 +120,7 @@ function reader(users: People, me: Me) {
   return { spans, plain, value }
 }
 
-export type Fetched = { pages: Page[]; own: Set<string>; skipped: Record<string, number>; requests: number; reused: number }
+export type Fetched = { pages: Page[]; own: Set<string>; skipped: Record<string, number>; requests: number; reused: number; workspaces: Map<string, string> }
 
 /**
  * Everything the token can see. `local` is what the app on this Mac has: a page that is complete there and not
@@ -135,6 +135,15 @@ export async function fetchPages(
   const skipped: Record<string, number> = {}
   const skip = (why: string) => void (skipped[why] = (skipped[why] ?? 0) + 1)
 
+  // A token is for one workspace.
+  let workspace: string | undefined
+  const workspaces = new Map<string, string>()
+  try {
+    const { bot } = await api.ask('users/me')
+    if (typeof bot?.workspace_id === 'string') workspaces.set(workspace = bot.workspace_id as string, bot.workspace_name ?? '')
+  } catch (err) {
+    if (!(err instanceof Missing)) throw err
+  }
   let everyone: Row[] = []
   try {
     everyone = await api.all('users')
@@ -246,7 +255,7 @@ export async function fetchPages(
       return text.trim() && !(p.type === 'checkbox' && text === 'No') ? [{ name, type: p.type as string, text }] : []
     })
     const page: Page = {
-      id, title: titleOf(row), path: old?.path.length ? old.path : pathOf(row), createdAt: Date.parse(row.created_time), editedAt,
+      id, ...((old?.workspace ?? workspace) && { workspace: old?.workspace ?? workspace }), title: titleOf(row), path: old?.path.length ? old.path : pathOf(row), createdAt: Date.parse(row.created_time), editedAt,
       mine: (old?.mine ?? false) || ids.has(row.created_by?.id) || ids.has(row.last_edited_by?.id), byBot: bots.has(row.created_by?.id),
       database: row.parent?.type === 'data_source_id' ? row.parent.data_source_id : undefined, properties: properties.map(({ name, text }) => ({ name, text })), blocks: [], partial: false, people: [...people],
     }
@@ -268,5 +277,5 @@ export async function fetchPages(
   }
   const contacts = new Map([...lists.values()].flatMap((l) => [...findContacts(l)]))
   for (const [id, contact] of contacts) if (pages.has(id)) pages.get(id)!.contact = contact
-  return { pages: [...pages.values()], own: me.own, skipped, requests: api.requests(), reused }
+  return { pages: [...pages.values()], own: me.own, skipped, requests: api.requests(), reused, workspaces }
 }

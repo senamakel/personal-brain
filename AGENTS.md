@@ -19,6 +19,11 @@ messages, use the person's source as the channel, or the built-in agents won't s
 { scopes { name people messages } people(scope: "telegram", tag: "investor") { id name } }
 ```
 
+A source can have several accounts of the user (`accounts`), such as two Gmail addresses. `messages`, `groups`, `events`, `notes` and `imports` have an `account_id`, and `person_accounts`
+says which accounts know a person, who is still one person per source. `external_id` is unique per source: where a service counts ids for each account, `server/ingest/accounts.ts`
+adds `#` and the account to the later one, and an importer says whose its rows are with `Batch.accounts`. An account's `handle` is the user's own address or number: no model gets it, only `accountLabel`.
+Never call `nameAccount` or `renameAccount` unless asked.
+
 Messages written in a group have a `group_id`, and their person is whoever wrote them. For anything about contact with somebody,
 query the view `direct_messages`. Every query on messages that can end up at a model reads `ai_messages` or `ai_direct_messages`, which leave out
 groups tagged `#private`, and has to say that a message is from a group. Use `Person.displayName` only in the dashboard: it can be a phone number.
@@ -57,7 +62,7 @@ You are a model too. **Read from `http://127.0.0.1:4000/graphql/ai`**: the same 
 that are switched off, and with `[private]` in place of their names. It can't change anything, so write to `/graphql`. Don't look for who is missing.
 Never use `setAiPrivate` or `setAiSource`, and never remove a `private` tag: only the user decides that, in the dashboard.
 
-In code, whatever is made for a model reads the `ai_` views (`server/migrations/012_ai_privacy.sql`, `015_ai_groups.sql` and `018_ai_notes.sql`) or uses `forAi(db)`, hides names with
+In code, whatever is made for a model reads the `ai_` views (`server/migrations/012_ai_privacy.sql`, `015_ai_groups.sql`, `018_ai_notes.sql` and `020_accounts.sql`) or uses `forAi(db)`, hides names with
 `hideNames(db)`, and sends through `modelFetch`. A new table with texts or people in it needs a view of its own there, and a line in `server/ai/privacy.test.ts`.
 What makes a note private is written twice, in `isPrivate` (`server/props.ts`) and in the view `note_privacy`: change both. Importers never add a `private` tag, they set `private` on the note if the app says so.
 

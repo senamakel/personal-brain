@@ -23,7 +23,7 @@ import { hrefTo, openPerson } from '@/lib/router'
 import { isSignal } from '@/lib/signals'
 import { useBrain } from '@/store'
 
-type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[]; events: BrainEvent[]
+type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: (Message & { openIn: OpenIn | null })[]; accounts: { id: string; label: string }[]; events: BrainEvent[]
   openIn: OpenIn | null; aiPrivate: boolean; aiReads: boolean; modelFacts: number; sameElsewhere: Someone[]
   nameSource: string | null; groups: Group[]; groupMessageCount: number; groupMessages: (Message & { group: Group })[]
   mentionedIn: { id: string; title: string; scope: string }[] }
@@ -35,11 +35,12 @@ const QUERY = `query ($id: ID!, $limit: Int) {
     facts { id kind value saidAt stale }
     insights { ${INSIGHT} }
     events(limit: 30) { ${EVENT} }
-    messages(limit: $limit) { id channel fromMe body sentAt }
+    accounts { id label }
+    messages(limit: $limit) { id channel fromMe body sentAt account { label } openIn { app label url } }
     mentionedIn { id title scope }
     groups { id name source memberCount }
     groupMessageCount
-    groupMessages(limit: 20) { id channel fromMe body sentAt group { id name } }
+    groupMessages(limit: 20) { id channel fromMe body sentAt account { label } group { id name } }
   }
 }`
 /** Only where it says something about how sure the name is */
@@ -119,7 +120,8 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
     <div className="flex flex-col gap-6 text-sm">
       {!person.isMe && (
         <p className="text-muted-foreground">
-          From <SourceLabel source={person.source} />. {NAME_FROM[person.nameSource ?? '']}{' '}
+          From <SourceLabel source={person.source} />
+          {person.accounts.length > 0 && <span className="break-words"> through {person.accounts.map((a) => a.label).join(' and ')}</span>}. {NAME_FROM[person.nameSource ?? '']}{' '}
           {[
             [person.messageCount && plural(person.messageCount, 'message'), person.meetingCount && plural(person.meetingCount, 'meeting'), person.callCount && plural(person.callCount, 'call')].filter(Boolean).join(', ') || (person.groupMessageCount ? "You've only met in groups" : 'No messages yet'),
             person.lastContactAt && `Last contact ${ago(person.lastContactAt)}`,
@@ -200,7 +202,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           <Title>Conversation, newest first</Title>
           <div className="flex flex-col">
             {person.messages.map((m) => (
-              <Bubble key={m.id} message={m} open={person.openIn} />
+              <Bubble key={m.id} message={m} open={m.openIn} />
             ))}
           </div>
           {person.messages.length < person.messageCount &&

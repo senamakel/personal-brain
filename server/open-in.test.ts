@@ -13,6 +13,12 @@ test('each app opens where you can go on talking to them', () => {
   expect(url('slack', 'T01AB:U02CD')).toBe('slack://user?team=T01AB&id=U02CD')
 })
 
+test('Gmail opens in the account the mail came to', () => {
+  expect(url('gmail', 'ada@a.example', { account: 'me+x@orbit.example' })).toBe('https://mail.google.com/mail/?authuser=me%2Bx%40orbit.example#search/from%3Aada%40a.example%20OR%20to%3Aada%40a.example')
+  expect(url('gmail', 'ada@a.example', { account: null })).not.toContain('?')
+  expect(url('gmail', 'ada@a.example', { account: 'me@orbit.example&x=1' })).not.toContain('?')
+})
+
 test('people without a chat open by mail or phone', () => {
   expect(url('calendar', 'ada@a.example')).toBe('mailto:ada@a.example')
   expect(url('google-contacts', '+4915112345678')).toBe('sms:+4915112345678')

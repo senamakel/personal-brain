@@ -60,6 +60,13 @@ test('linkedin: joins connections with messages', () => {
   expect(batch.skipped).toEqual({ 'my message to a group': 1, 'no profile (ads, deleted accounts)': 1, 'in the spam folder': 1 })
 })
 
+test('linkedin and telegram say whose export it is', () => {
+  expect(read(linkedinExport()).accounts).toEqual([{ source: 'linkedin', handle: 'test-user', name: 'Test User' }])
+  const chats = { list: [] }
+  expect(read(file('result.json', JSON.stringify({ personal_information: { user_id: 100, first_name: 'Test', last_name: '', username: '@test' }, chats }))).accounts).toEqual([{ source: 'telegram', handle: '100', name: 'Test' }])
+  expect(read(file('result.json', JSON.stringify({ chats }))).accounts).toBeUndefined()
+})
+
 test('linkedin: asks who I am rather than guessing', () => {
   file('messages.csv', MESSAGES_CSV)
   expect(() => read(dir)).toThrow('--me')

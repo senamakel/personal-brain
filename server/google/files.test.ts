@@ -185,7 +185,7 @@ const SOURCES = ['google-keep', 'google-drive']
 async function run(db: Db, changed = '') {
   const out = join(dir, 'device')
   await main([folder(changed)], dir, out)
-  return SOURCES.map((s) => join(out, `${s}.jsonl`)).map((path) => importFile(db, detectSource(path), path).added.notes)
+  return SOURCES.map((s) => join(out, `${s}.jsonl`)).map((path) => importFile(db, detectSource(path), path, { account: 'me@orbit.example' }).added.notes)
 }
 
 test('a label "private" in Keep keeps a note private, also in a file from before labels were looked at', () => {
@@ -194,12 +194,13 @@ test('a label "private" in Keep keeps a note private, also in a file from before
   const kept = () => db.prepare('SELECT ai_private AS private FROM notes').all().map((n) => n.private)
   expect(read('Ideas', 'Private').notes![0].private).toBe(true)
   expect(read('Private equity').notes![0].private).toBe(false)
-  importBatch(db, read('Ideas'))
+  const mine = { account: 'me@orbit.example' }
+  importBatch(db, read('Ideas'), mine)
   expect(kept()).toEqual([0])
   const old = read('Ideas', 'Private')
-  importBatch(db, { ...old, notes: old.notes!.map(({ private: _, ...n }) => n) })
+  importBatch(db, { ...old, notes: old.notes!.map(({ private: _, ...n }) => n) }, mine)
   expect(kept()).toEqual([1])
-  importBatch(db, read('Ideas'))
+  importBatch(db, read('Ideas'), mine)
   expect(kept()).toEqual([0])
   db.close()
 })

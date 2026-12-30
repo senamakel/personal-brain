@@ -71,12 +71,15 @@ export function placeOf(urls: string[]): Place {
   }
 }
 
+/** Mail names the folder after a number it gave to the account, or "local" for what is only on this Mac. */
+const accountOf = (url: string) => (/^local:/i.test(url) ? 'on my mac' : /^[\w-]+:\/\/([^/]+)/.exec(url)?.[1].toLowerCase() ?? 'mail')
+
 type Row = { id: number; at: number; deleted: number; url: string; labels: string | null }
 
 /** Mails that came in with "pnpm ingest:google" already. */
 function fromGoogle(options: ReadOptions) {
   const path = join(options.dir ?? deviceDir(), 'gmail-ids.txt')
-  return existsSync(path) ? new Set(readFileSync(path, 'utf8').split('\n').filter(Boolean)) : undefined
+  return existsSync(path) ? new Set(readFileSync(path, 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))) : undefined
 }
 
 export const appleMail: DeviceSource = {
@@ -120,7 +123,7 @@ export const appleMail: DeviceSource = {
       if (!mail) file ? broken++ : missing++
       else {
         const place = placeOf([row.url, ...(row.labels?.split('\n') ?? [])])
-        box.add(mail, new Date(row.at * 1000), row.deleted ? { ...place, leftOut: 'trash' } : place)
+        box.add(mail, new Date(row.at * 1000), row.deleted ? { ...place, leftOut: 'trash' } : place, accountOf(row.url))
       }
     }
     if (broken > rows.length / 100) throw new DeviceError(`${broken} of ${rows.length} mails could not be read. Mail probably stores them in a new way that this version doesn't know yet, so nothing was read.`)

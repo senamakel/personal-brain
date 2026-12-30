@@ -34,6 +34,10 @@ export const telegram: Source = {
     const chats: Chat[] = data.chats?.list ?? (Array.isArray(data.messages) ? [data] : undefined)
     if (!chats) throw new Error(`${path}: not a Telegram JSON export`)
 
+    // Only a full export has this. The number stays the same whatever you change about the account.
+    const me = data.personal_information
+    if (me?.user_id) batch.accounts = [{ source, handle: String(me.user_id), ...((me.first_name || me.last_name) && { name: [me.first_name, me.last_name].filter(Boolean).join(' ') }) }]
+
     for (const chat of chats) {
       if (chat.type !== 'personal_chat') {
         skip(batch, `in a ${chat.type.replaceAll('_', ' ')}`, chat.messages.length)

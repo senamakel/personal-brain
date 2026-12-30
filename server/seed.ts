@@ -1,3 +1,4 @@
+import { addAccount } from './accounts.ts'
 import { setSource } from './ai/access.ts'
 import { openDb, transaction } from './db.ts'
 
@@ -114,6 +115,11 @@ transaction(db, () => {
     if (random() > 0.6) continue
     const replies = Math.floor(random() ** 3 * 24)
     for (let n = 0; n <= replies; n++) insertMessage.run(id, channel, n % 2 ? 0 : 1, n % 2 ? 'Sounds good, talk soon!' : 'Great to hear from you, tell me more?', at(1 + n * 9 * random()))
+  }
+  for (const [source, handle] of [['linkedin', 'me-example'], ['telegram', '100000001'], ['whatsapp', '+491510000000'], ['email', 'me@orbit.example']]) {
+    const account = addAccount(db, source, handle)
+    db.prepare('UPDATE messages SET account_id = ? WHERE channel = ?').run(account, source)
+    db.prepare('INSERT INTO person_accounts SELECT id, ? FROM people WHERE source = ?').run(account, source)
   }
   for (const [name, other, title, body, score] of INSIGHTS) {
     const insight = insertInsight.run(idOf(name), title, body, score, 'demo').lastInsertRowid

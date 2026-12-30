@@ -103,6 +103,7 @@ function list(options: ReadOptions) {
 export function toJsonl(original: DeviceBatch) {
   const batch = withoutSecrets(original)
   const lines = [
+    ...(batch.accounts ?? []).map((a) => ({ type: 'account', ...a })),
     ...batch.people.map((p) => ({ type: 'person', ...p })),
     ...(batch.groups ?? []).map((g) => ({ type: 'group', ...g })),
     ...batch.messages.map((m) => ({ type: 'message', ...m })),

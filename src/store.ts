@@ -142,7 +142,7 @@ export const useBrain = create<BrainState>()(
 
         setScope: (scope) => {
           set({ scope })
-          setParams({ page: null }, true)
+          setParams({ account: null, page: null }, true)
         },
 
         addNote: (kind, title, tags) =>

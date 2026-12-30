@@ -1,7 +1,9 @@
 import { Bot, Check, CircleAlert, Download, FileSearch, ScanText, Sparkles, WandSparkles, type LucideIcon } from 'lucide-react'
+import { AccountProgress } from '@/components/accounts'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, LINK, Note, PageHeader } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
+import { ACCOUNT, type Account } from '@/lib/api'
 import { ago, plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo, setParams, useRoute } from '@/lib/router'
@@ -19,11 +21,12 @@ type Pipeline = {
   people: number
   messages: number
   lastImportAt: string | null
+  accounts: Account[]
   stages: Stage[]
 }
 
 const PIPELINES = `{ pipelines {
-  source label status command people messages lastImportAt
+  source label status command people messages lastImportAt accounts { ${ACCOUNT} }
   stages { key label done pending failed skipped output tools { name kind description done pending failed output } }
 } }`
 const REFRESH_MS = 5000
@@ -94,7 +97,7 @@ function Lanes({ pipelines }: { pipelines: Pipeline[] }) {
 }
 
 function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolean; open: string | null }) {
-  const { source, label, status, command, people, messages, lastImportAt, stages } = pipeline
+  const { source, label, status, command, people, messages, lastImportAt, accounts, stages } = pipeline
   const selected = stages.find((s) => s.key === open)
   const active = status === 'active'
   return (
@@ -110,6 +113,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
           <p className="mt-1 text-xs text-muted-foreground">
             {active ? `${plural(people, 'person', 'people')}, ${plural(messages, 'message')}` : 'Can be imported. No data yet.'}
           </p>
+          {accounts.length === 1 && (accounts[0].handle || accounts[0].name) && <p className="truncate text-xs text-muted-foreground" title={accounts[0].label}>{accounts[0].label}</p>}
           {lastImportAt && <p className="text-xs text-muted-foreground">New people {ago(lastImportAt)}</p>}
           {!active && command && (
             <div className="mt-2">
@@ -127,6 +131,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
           ))}
         </ol>
       </div>
+      {accounts.length > 1 && <AccountProgress accounts={accounts} />}
       {selected && <StageDetail key={selected.key} stage={selected} command={STAGES[selected.key].command ?? command} />}
     </section>
   )

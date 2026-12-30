@@ -7,6 +7,8 @@ import { pageUrl, propertyList, toMarkdown, type Block, type Property } from './
 /** One page, from the app or from the API. */
 export type Page = {
   id: string
+  /** The id of the workspace it is in */
+  workspace?: string
   title: string
   /** Titles of what it is in, from the outside in */
   path: string[]
@@ -74,7 +76,7 @@ export const MOST_CHARS = 200_000
 const count = (text: string, part: string) => text.split(part).length - 1
 
 /** Decides which pages become notes, and says what was left out and why. `skipped` is what the reader already left out. */
-export function toBatch(pages: Page[], choice: Choice, own: Set<string>, skipped: Record<string, number> = {}): DeviceBatch {
+export function toBatch(pages: Page[], choice: Choice, own: Set<string>, skipped: Record<string, number> = {}, workspaces = new Map<string, string>()): DeviceBatch {
   const batch: DeviceBatch = { ...emptyDeviceBatch(), skipped: { ...skipped } }
   const machines = madeByMachine(pages)
   let hidden = 0
@@ -103,9 +105,11 @@ export function toBatch(pages: Page[], choice: Choice, own: Set<string>, skipped
     emails.forEach((e) => linked.add(e))
     batch.notes!.push({
       source: 'notion', id: p.id, title: (p.title.replace(/\s+/g, ' ').trim() || 'Untitled').slice(0, 200), body, createdAt: new Date(p.createdAt).toISOString(),
-      editedAt, url: pageUrl(p.id), ...(p.path.length && { path: p.path.join(' / ') }), ...(p.partial && { partial: true }), ...(emails.length && { mentions: emails }),
+      editedAt, url: pageUrl(p.id), ...(p.path.length && { path: p.path.join(' / ') }), ...(p.partial && { partial: true }), ...(emails.length && { mentions: emails }), ...(p.workspace && { account: p.workspace }),
     })
   }
+  for (const c of batch.people) c.account = pages.find((p) => p.id === c.id)?.workspace
+  batch.accounts = [...new Set([...batch.people, ...batch.notes!].flatMap((row) => row.account ?? []))].map((handle) => ({ source: 'notion', handle, ...(workspaces.get(handle) && { name: workspaces.get(handle) }) }))
   const n = (value: number) => value.toLocaleString('en')
   const list = batch.notes!
   if (list.length) {

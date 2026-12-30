@@ -213,8 +213,8 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       name: 'query_database',
       description: `One read-only SQLite SELECT, for counts, rankings and comparisons the other tools can't do. At most 100 rows come back, so count in SQL. No message texts, texts of notes or contact details. Tables:
 people(id, name, role, company, source, topic, messages, messages_from_user, talked_to, first_contact, last_contact)
-messages(id, person_id, source, from_user, sent_at), only chats with one person
-group_messages(id, group_name, person_id, source, from_user, sent_at), what was written in groups. That is not contact with anybody.
+messages(id, person_id, source, from_user, sent_at, account), only chats with one person. account is which of the user's own accounts it came through, NULL if the source has only one
+group_messages(id, group_name, person_id, source, from_user, sent_at, account), what was written in groups. That is not contact with anybody.
 meetings_and_calls(person_id, kind, source, at, title), kind is meeting or call, and at when it last took place. A repeating meeting is one row. Only what has happened. Calls and private meetings have no title.
 notes(id, app, kind, title, created_at, edited_at, due, done), from other apps such as Notion. kind is note or task
 note_people(note_id, person_id), who is mentioned in one

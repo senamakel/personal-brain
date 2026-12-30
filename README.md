@@ -125,6 +125,8 @@ pnpm dev                        # http://localhost:5173
 Or run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that records every
 model call and a Usage page that adds up the cost.
 
+You can add several accounts of the same source, such as two Gmail addresses. [How that works](docs/guide.md#several-accounts-of-the-same-source)
+
 On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts, Mail, Calendar, Reminders, calls and Apple Notes directly. [How that works](docs/device.md)
 For Gmail, Google Contacts, Google Chat, Google Keep and Google Drive, `pnpm ingest:google` reads a Google Takeout export. [How that works](docs/google.md)
 For Notion, `pnpm ingest:notion` reads its Mac app and, with a token of yours, the rest from its API. [How that works](docs/notion.md)

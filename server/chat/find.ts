@@ -1,4 +1,5 @@
 import { isStale } from '../fresh.ts'
+import { accountLabel } from '../accounts.ts'
 import type { Db } from '../db.ts'
 import { isPlanted } from '../agents/planted.ts'
 import { search as searchDocuments, type SearchOptions } from '../documents/search.ts'
@@ -139,7 +140,7 @@ function toFts(query: string) {
   return `(${words.map((w) => `"${stem(w)}"${w.length < 4 ? '' : '*'}`).join(' AND ')})`
 }
 
-type MessageRow = { id: number; personId: number; name: string; source: string; fromMe: number; sentAt: string; text: string; next: string | null; groupName: string | null }
+type MessageRow = { id: number; personId: number; name: string; source: string; fromMe: number; sentAt: string; text: string; next: string | null; groupName: string | null; account: string | null }
 
 /** Word search over messages. It finds and counts all of them, which search by meaning can't. */
 export function findMessages(db: Db, today: Date, { promises, ...filter }: MessageFilter, limit = 15) {
@@ -154,7 +155,7 @@ export function findMessages(db: Db, today: Date, { promises, ...filter }: Messa
   const count = db.prepare(`SELECT count(*) AS total, count(DISTINCT iif(m.group_id IS NULL, m.person_id, NULL)) AS people, count(m.group_id) AS inGroups ${from}`).get(...args) as { total: number; people: number; inGroups: number }
   const rows = db
     .prepare(
-      `SELECT m.id, m.person_id AS personId, p.name, m.channel AS source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text, g.name AS groupName,
+      `SELECT m.id, m.person_id AS personId, p.name, m.channel AS source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text, g.name AS groupName, ${accountLabel('m.account_id')} AS account,
          (SELECT json_object('id', n.id, 'fromMe', n.from_me, 'name', (SELECT name FROM people WHERE id = n.person_id), 'text', coalesce(n.clean_body, '')) FROM messages n
           WHERE n.group_id IS m.group_id AND (m.group_id IS NOT NULL OR n.person_id = m.person_id) AND (n.sent_at, n.id) > (m.sent_at, m.id) ORDER BY n.sent_at, n.id LIMIT 1) AS next
        ${from} ORDER BY ${order}, m.id LIMIT ?7`,
@@ -171,12 +172,13 @@ export function findMessages(db: Db, today: Date, { promises, ...filter }: Messa
 }
 
 export const HIDDEN = '[hidden: this text gives orders to an AI]'
-export const showMessage = (m: Pick<MessageRow, 'id' | 'fromMe' | 'name' | 'sentAt' | 'text'> & { groupName?: string | null }, today: Date, max: number) => ({
+export const showMessage = (m: Pick<MessageRow, 'id' | 'fromMe' | 'name' | 'sentAt' | 'text'> & { groupName?: string | null; /** Only if the source has several */ account?: string | null }, today: Date, max: number) => ({
   message_id: m.id,
   date: day(m.sentAt),
   days_ago: Math.max(0, Math.floor((today.getTime() - Date.parse(m.sentAt)) / DAY_MS)),
   written_by: m.fromMe ? 'the user' : m.name,
   ...(m.groupName != null && { written_to_a_group: m.groupName }),
+  ...(m.account != null && { through_account: m.account }),
   text: isPlanted(m.text) ? HIDDEN : cut(m.text, max),
 })
 

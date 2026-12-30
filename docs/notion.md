@@ -24,7 +24,7 @@ The app only keeps pages it has shown or downloaded, so some are missing and oth
 3. In Notion, open each page at the top of your sidebar, then **•••** > **Connections**, and add the integration. That includes all pages inside of it.
    It can't see anything else.
 
-One integration is for one workspace. For another one, change the token and run it again: importing adds to what is there.
+One integration is for one workspace. For another one, import the file, change the token and run it again: each workspace is an [account](guide.md#several-accounts-of-the-same-source) of its own, with its name.
 
 It makes at most three requests a second, at least one for each page and one for each list, toggle or table inside, so a thousand pages take six minutes at the very least.
 Pages the app already has complete are not downloaded. `--since 2026-01-01` leaves out those not edited since then. Only `api.notion.com` is contacted, and nothing is changed there.

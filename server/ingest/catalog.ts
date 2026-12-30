@@ -46,6 +46,21 @@ export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
   twitter: { label: 'Twitter / X' },
 }
 
+const takeout = 'Download a Takeout with your other Google account.'
+/** How to add another account of yours. Not in here: what this Mac has only one of. */
+export const ACCOUNTS: Record<string, { command: string | null; help: string }> = {
+  linkedin: { command: 'pnpm ingest path/to/other-linkedin-export', help: 'The export says whose it is.' },
+  telegram: { command: 'pnpm ingest path/to/other-result.json --account 123456789', help: 'With your Telegram user id. A full export of your data says it itself, under personal_information, so there you can leave --account out.' },
+  whatsapp: { command: 'pnpm ingest path/to/whatsapp.jsonl --account +491510000000', help: 'With your number, and a file that pnpm ingest:device whatsapp made on the Mac with the other WhatsApp.' },
+  'apple-mail': { command: 'pnpm ingest:device apple-mail', help: 'Add the account in Mail and wait until it has downloaded. Then import the file it writes: it has all accounts and tells them apart.' },
+  notion: { command: 'pnpm ingest:notion', help: 'With the token of an integration in the other workspace. The Notion app on this Mac has all workspaces you are signed in to. Then import the file it writes.' },
+  slack: { command: 'pnpm ingest:slack', help: 'Add a token for the other workspace to .env first, such as SLACK_TOKEN_OTHER. Then import the file it writes.' },
+  gmail: { command: 'pnpm ingest:google path/to/other-takeout', help: `${takeout} Its address is found in the mail. Then import the files it writes.` },
+  ...Object.fromEntries(['google-contacts', 'google-chat', 'google-keep', 'google-drive'].map((source) => [
+    source, { command: 'pnpm ingest:google path/to/other-takeout', help: `${takeout} With mail in it, its address is found. Without, add --account and the address when you import the files it writes.` },
+  ])),
+}
+
 /** What brings in data for a source without its own reader. */
 export const jsonlReader = (source: string) =>
   reader('JSONL reader', 'Reads people and messages converted to one JSON object per line.', `path/to/${source}.jsonl`)

@@ -9,8 +9,8 @@ export const notion: DeviceSource = {
   paths: [FILE],
   survey: surveyApp,
   read(options) {
-    const { pages, own, skipped } = readApp(options)
+    const { pages, own, skipped, workspaces } = readApp(options)
     checkDates('Notion', pages.map((p) => ({ sentAt: new Date(p.editedAt).toISOString() })))
-    return toBatch(pages, { since: options.since, shared: options.shared, contacts: options.contacts }, own, skipped)
+    return toBatch(pages, { since: options.since, shared: options.shared, contacts: options.contacts }, own, skipped, workspaces)
   },
 }

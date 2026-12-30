@@ -37,6 +37,12 @@ them is not opened, see [what else is in an export](#what-else-is-in-an-export).
 
 `--since`, `--choose`, `--answered`, `--groups`, `--wide` and `--country` work for `apple-mail` too.
 
+## Another Google account
+
+Export it the same way, in a folder of its own, and import the files it writes: they say which account they are from, and importing never mixes the two. Import one account before you export the
+next, because the files have the same names. A Takeout without Mail and Google Chat doesn't say whose it is, so add `--account me@example.com` to the import. For what you imported
+with an older version, [say once whose it is](guide.md#several-accounts-of-the-same-source). A link to a person or mail opens Gmail in the account it came to, if you are signed in to it in the browser.
+
 ## Which mail is imported
 
 Mail with people. Left out, and counted by reason:
@@ -101,7 +107,7 @@ These are not opened, because there is no text about people or your work in them
 Your own addresses are kept in `data/device/my-addresses.txt`, and you can add more there. With both Gmail and Apple Mail, run Google, then Apple Mail, then Google once more:
 only then does each know your addresses in the other, and you don't become a contact of yourself.
 
-Every mail has an id made from its Message-ID, so importing again adds only what is new. `pnpm ingest:google` also writes `data/device/gmail-ids.txt`, with nothing but hashes,
+Every mail has an id made from its Message-ID, so importing again adds only what is new. `pnpm ingest:google` also writes `data/device/gmail-ids.txt`, with nothing but hashes and a part for each account,
 and `apple-mail` leaves out what is in it. So do Google first. `--clean` keeps that file.
 
 A note from Keep is known by when it was made, and a file from Drive by its folder and name. So importing a newer export updates their text, and what you changed about them here stays. A file you renamed or

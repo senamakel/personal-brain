@@ -23,6 +23,7 @@ import { importFile } from '../ingest/record.ts'
 import { detectSource } from '../ingest/sources/index.ts'
 import { buildSchema } from '../schema.ts'
 import { fetchPages } from './api.ts'
+import { readApp } from './app.ts'
 import { inline, propertyList, toMarkdown, webAddress, type Block } from './blocks.ts'
 import { main } from './cli.ts'
 import { appPath, at, block, collection, inSpace, inTable, makeApp, ME, others } from './fixtures.ts'
@@ -484,4 +485,18 @@ test('api: says what is wrong in plain words, without the token or what Notion a
   await expect(run([], TOKEN)).rejects.toThrow('Add --me')
   await expect(run(['--me', 'me@home.example'], TOKEN)).rejects.toThrow("can't see any page yet")
   expect(existsSync(join(dir, 'notion.jsonl'))).toBe(false)
+})
+
+test('the workspace is the account, from the app or from the token', async () => {
+  makeApp(home, { block: [block('a', 'page', 'space', 'Plan', { ...inSpace, content: ['b'] }), block('b', 'text', 'a', 'Text')] })
+  expect(readApp({ home, dir }).workspaces.get('space')).toBe('Home')
+  device(['notion'], home, dir)
+  const lines = () => readFileSync(join(dir, 'notion.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  expect(lines()).toMatchObject([{ type: 'account', source: 'notion', handle: 'space', name: 'Home' }, { type: 'note', id: 'a', account: 'space' }])
+  const { options } = await serve({
+    'GET users': USERS, 'GET users/me': { object: 'user', type: 'bot', bot: { workspace_id: 'other-space', workspace_name: 'Studio' } },
+    'POST search': search([apiPage('p', 'Plan')]), 'GET blocks/p/children': [apiBlock('1', 'paragraph', { rich_text: words('Text') })],
+  })
+  await main(['--me', 'me@home.example'], { NOTION_TOKEN: TOKEN }, join(home, 'elsewhere'), dir, options)
+  expect(lines()).toMatchObject([{ type: 'account', handle: 'other-space', name: 'Studio' }, { type: 'note', id: 'p', account: 'other-space' }])
 })

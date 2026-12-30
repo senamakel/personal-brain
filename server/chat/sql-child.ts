@@ -1,6 +1,7 @@
 import { text } from 'node:stream/consumers'
 import { pathToFileURL } from 'node:url'
 import { constants, DatabaseSync } from 'node:sqlite'
+import { accountLabel } from '../accounts.ts'
 import { isPlanted } from '../agents/planted.ts'
 import { label } from '../documents/text.ts'
 import { topics } from '../topics.ts'
@@ -12,6 +13,7 @@ const MAX_ROWS = 100
 const MAX_CHARS = 300
 const MEMORY = 256 * 1024 * 1024
 
+const account = (table: string) => accountLabel(`${table}.account_id`, 'brain.ai_accounts')
 /** Only from the ai_ views, see ../ai/access.ts. No message texts, texts of notes, contact details or free-form properties. Described to the model in tools.ts. */
 const COPY = `
   CREATE TABLE people AS
@@ -20,11 +22,11 @@ const COPY = `
     FROM brain.ai_people LEFT JOIN (SELECT person_id, count(*) AS messages, sum(from_me) AS sent, min(sent_at) AS first_contact, max(sent_at) AS last_contact
       FROM brain.ai_direct_messages GROUP BY person_id) ON person_id = id
     WHERE NOT (source = 'manual' AND external_id IS 'me');
-  CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.ai_direct_messages;
+  CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at, ${account('m')} AS account FROM brain.ai_direct_messages AS m;
   CREATE TABLE meetings_and_calls AS SELECT c.person_id, c.kind, c.source, c.at, shown(e.title) AS title FROM brain.ai_contacts c JOIN brain.ai_events e ON e.id = c.event_id;
   CREATE TABLE notes AS SELECT id, scope AS app, kind, shown(title) AS title, created_at, props ->> '$.edited' AS edited_at, props ->> '$.due' AS due, done FROM brain.ai_notes WHERE scope <> 'world';
   CREATE TABLE note_people AS SELECT note_id, person_id FROM brain.ai_note_people WHERE note_id IN (SELECT id FROM notes);
-  CREATE TABLE group_messages AS SELECT m.id, g.name AS group_name, iif(m.from_me, NULL, m.person_id) AS person_id, m.channel AS source, m.from_me AS from_user, m.sent_at
+  CREATE TABLE group_messages AS SELECT m.id, g.name AS group_name, iif(m.from_me, NULL, m.person_id) AS person_id, m.channel AS source, m.from_me AS from_user, m.sent_at, ${account('m')} AS account
     FROM brain.ai_messages m JOIN brain.ai_groups g ON g.id = m.group_id;
   CREATE TABLE facts AS
     SELECT f.id, f.person_id, f.kind, f.value, f.message_id, m.sent_at FROM brain.ai_facts f LEFT JOIN brain.ai_messages m ON m.id = f.message_id

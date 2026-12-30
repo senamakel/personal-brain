@@ -99,6 +99,38 @@ Every `pnpm ingest path/to/export` is recorded under **Import history**, with th
 what went wrong if it failed. Imports from before this was recorded are shown as unknown. People you add by hand
 and your notes in My world are not a source, so they are listed on a line of their own.
 
+### Several accounts of the same source
+
+You can have two Gmail addresses, three Telegram accounts, and so on. Import each like the first: an account has its own imports, progress and counts under
+**Pipelines** and **Sources**, and somebody you know through two of them is still one person whose messages say which account they came through.
+
+| Source | How the account is known |
+| --- | --- |
+| Telegram | a full export has your user id in it. An export of a single chat doesn't: add `--account 123456789` |
+| Gmail and the rest of a Takeout | your address, found in the mail or in Google Chat. For a Takeout without either, add `--account me@example.com` |
+| Apple Mail | your address in each account of Mail, all in one export |
+| LinkedIn | the end of your profile address |
+| WhatsApp | your number, if the messages have it. Otherwise `--account +491510000000` |
+| Slack, Notion | the workspace |
+| Contacts, Messages, Calendar, Reminders, Calls, Apple Notes | this Mac has one of each |
+
+`--account` always wins over what the file says, and `--account-name Work` gives the account a name, which you can change under **Sources**. If a file doesn't say
+whose it is and it could be another account's, the import stops and asks for `--account`. The same mail in two mailboxes is stored once, and so are messages of a WhatsApp group that both of your numbers are in.
+
+**What was imported before there were accounts** is one account per source, without an address. Say once whose it is, under **Sources** or here:
+
+```sh
+docker compose run --rm ingest --name-account google me@example.com     # everything from Takeout. Or only one: gmail, google-keep ...
+docker compose run --rm ingest --name-account telegram 123456789        # user_id under personal_information in a full export
+```
+
+The next import then finds its old messages again and adds only what is new. Naming reads and sends nothing, and nothing is read by a model twice. Until then an import that says
+whose it is stops, because nobody could tell whether it is the same account. Slack, Notion and Apple Mail find their own by themselves. A wrong one is corrected with
+`--name-account gmail right@example.com --account wrong@example.com`.
+
+Your addresses, numbers and ids never go to a model. It only gets the name you gave an account, or "account 2", and a name with an address or a long number in it doesn't go either. The switch
+"AI may read this" is for the whole source.
+
 ### Passwords and keys
 
 Before anything is stored, `server/ingest/secrets.ts` replaces passwords, API keys and tokens, private keys, wallet recovery phrases, PINs, card

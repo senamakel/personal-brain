@@ -34,6 +34,7 @@ import { flushTraces, startTrace, startTracing } from '../tracing.ts'
 import { forAi, hideNames, restrictions, sameElsewhere, setPrivate, setSource, skippedLines, withheld } from './access.ts'
 import { estimateSource } from './estimate.ts'
 import { switchOn } from './fixtures.ts'
+import { runSql } from '../chat/sql.ts'
 import { KeptPrivate } from './model-fetch.ts'
 
 const TODAY = new Date('2026-03-01T12:00:00Z')
@@ -282,6 +283,34 @@ for (const [path, run] of Object.entries(PATHS)) {
     }
   })
 }
+
+test('models learn which of your accounts a message came through by what you call it, never by its address or number', async () => {
+  db.exec(`INSERT INTO accounts (id, source, handle, name) VALUES (1, 't', 'okapi@me.example', 'Work'), (2, 't', '491510000000', NULL), (3, 't', 'quoll@me.example', 'My quoll@me.example mail'), (4, 'walrus-app', 'w', 'Walrus account'), (5, 'walrus-app', 'v', NULL),
+      (6, 'gmail', 'okapi@me.example', NULL), (7, 'gmail', 'quoll@me.example', NULL);
+    INSERT INTO people (id, name, source, external_id) VALUES (9, 'Gwen Gmail', 'gmail', 'gwen@x.example');
+    INSERT INTO messages (person_id, channel, body, clean_body, sent_at, account_id) VALUES (9, 'gmail', 'x', 'My design', '2026-02-01', 6);
+    INSERT INTO person_accounts VALUES (2, 1), (2, 2), (4, 1), (9, 6);
+    UPDATE messages SET account_id = 1 WHERE channel = 't'; UPDATE messages SET account_id = 2 WHERE id = 8; UPDATE messages SET account_id = 3 WHERE id = 3; UPDATE messages SET account_id = 4 WHERE channel = 'walrus-app'`)
+  setSource(db, 'gmail', true)
+  hide()
+  const api = await askApi(`{ accounts { source label handle name people messages } people { openIn { url } accounts { label handle } messages { body account { label name handle } openIn { url } } }
+    pipelines { accounts { label handle } } sources { accounts { label handle } imports { accountId } } }`)
+  expect(JSON.parse(api).data.accounts.slice(0, 3)).toEqual([
+    { source: 't', label: 'Work', handle: null, name: 'Work', people: 1, messages: 3 }, { source: 't', label: 'Account 2', handle: null, name: null, people: 1, messages: 1 }, { source: 't', label: 'Account 3', handle: null, name: null, people: 0, messages: 1 },
+  ])
+  expect(api).toContain('mail.google.com')
+  sent = []
+  await PATHS.chat()
+  const chat = models()
+  sent = []
+  await PATHS.matchmaker()
+  await PATHS['follow-up']()
+  const agents = models()
+  for (const seen of [chat, agents]) expect(seen).toMatch(/through_account[^]{1,8}Work/)
+  expect(chat).toMatch(/known_through_accounts[^]{1,12}Work[^]{1,8}account 2/)
+  for (const seen of [api, chat, agents]) expect(seen).not.toMatch(/me\.example|491510000000|Walrus account|authuser/)
+  expect(await runSql(db, 'SELECT account, count(*) FROM messages GROUP BY 1 ORDER BY 1')).toMatchObject({ rows: [['Work', 2], ['account 1', 1], ['account 2', 1], ['account 3', 1]] })
+})
 
 test('marking takes effect at once: documents, vectors, jobs and what a model wrote are gone, what the rules found stays', async () => {
   buildDocuments(db)
@@ -905,6 +934,11 @@ test('the migrations end in the same place, from nothing and from a database tha
 /** What 018 adds or replaces, which the tests of older migrations leave out. */
 const IN_018 = ['ai_notes', 'ai_note_people', 'ai_documents', 'ai_events', 'note_privacy', 'documents_ai_notes_bi', 'notes_private_ai', 'notes_private_au', 'notes_ai_private_on']
 
+/** What 020 adds or replaces. Its own tests are in ingest/accounts.test.ts. */
+const IN_020 = ['ai_accounts', 'ai_person_accounts', 'notes_au']
+const olderThan18 = (s: Record<string, unknown>) => ![...IN_018, ...IN_020].includes(String(s.name))
+const withoutAccount = ({ account_id: _, ...row }: Record<string, unknown>) => row
+
 test('the migration for Notion runs on a database that has all the others, and leaves every view, trigger and choice as it was', () => {
   const path = join(dir, 'live.db')
   oldDb(path, (f) => f < '009' || ['011', '012', '013', '015'].includes(f.slice(0, 3)), `
@@ -916,7 +950,7 @@ test('the migration for Notion runs on a database that has all the others, and l
     const d = new DatabaseSync(path)
     const all = (sql: string) => d.prepare(sql).all()
     const state = {
-      schema: all("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger') OR name GLOB 'ai_*' ORDER BY 1, 2").filter((s) => !IN_018.includes(String(s.name))),
+      schema: all("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger') OR name GLOB 'ai_*' ORDER BY 1, 2").filter(olderThan18),
       rows: ['ai_sources', 'ai_restrictions', 'ai_people', 'people'].map((t) => all(`SELECT * FROM ${t}`)),
     }
     const migrations = all('SELECT name FROM migrations ORDER BY 1').map((r) => r.name)
@@ -927,7 +961,7 @@ test('the migration for Notion runs on a database that has all the others, and l
   expect(before.schema.length).toBeGreaterThan(20)
   openDb(path).close()
   const after = read()
-  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql'])
+  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', '020_accounts.sql'])
   expect(after.schema).toEqual(before.schema)
   expect(after.rows).toEqual(before.rows)
   // And once more changes nothing.
@@ -943,7 +977,7 @@ test('the migration for Slack runs after all the others too, and the views show 
     INSERT INTO groups (id, source, external_id, name, props) VALUES (1, 'slack', 'g', 'Open', '{}'), (2, 'slack', 'h', 'Closed', '{"tags":["private"]}');
     INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at, group_id) VALUES (1, 2, 'slack', 'x', 'x', '2026-01-01', NULL), (2, 2, 'slack', 'x', 'x', '2026-01-01', 1),
       (3, 2, 'slack', 'x', 'x', '2026-01-01', 2), (4, 3, 'slack', 'x', 'x', '2026-01-01', 1), (5, 4, 'whatsapp', 'x', 'x', '2026-01-01', NULL)`)
-  const schema = (d: Db) => d.prepare("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger') OR name GLOB 'ai_*' ORDER BY 1, 2").all().filter((s) => !IN_018.includes(String(s.name)))
+  const schema = (d: Db) => d.prepare("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger') OR name GLOB 'ai_*' ORDER BY 1, 2").all().filter(olderThan18)
   const old = new DatabaseSync(path)
   const before = schema(old)
   old.close()
@@ -989,8 +1023,8 @@ test('the migration for notes runs on the live state, opens only what the import
     const d = new DatabaseSync(path)
     const all = (sql: string) => d.prepare(sql).all()
     const state = {
-      schema: all("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger') OR name GLOB 'ai_*' ORDER BY 1, 2").filter((s) => !IN_018.includes(String(s.name))),
-      rows: ['ai_sources', 'ai_restrictions', 'ai_people', 'people', 'note_people', 'events'].map((t) => all(`SELECT * FROM ${t}`)), notes: all('SELECT id, title, body, done, created_at FROM notes'),
+      schema: all("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger') OR name GLOB 'ai_*' ORDER BY 1, 2").filter(olderThan18),
+      rows: ['ai_sources', 'ai_restrictions', 'ai_people', 'people', 'note_people', 'events'].map((t) => all(`SELECT * FROM ${t}`).map(withoutAccount)), notes: all('SELECT id, title, body, done, created_at FROM notes'),
     }
     d.close()
     return state

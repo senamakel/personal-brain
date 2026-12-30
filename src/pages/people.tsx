@@ -6,7 +6,7 @@ import { OpenInLink } from '@/components/open-in'
 import { Initials, PersonLink } from '@/components/person'
 import { moveTick, PrivacyResult, SelectionBar, useSelection } from '@/components/privacy-review'
 import { SourceIcon, SourceLabel, sourceName } from '@/components/source-icon'
-import type { Contact, NameCount, OpenIn, Person } from '@/lib/api'
+import type { Account, Contact, NameCount, OpenIn, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
 import { ago, jobOf, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -15,14 +15,15 @@ import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
 type Row = Person & Contact & { openIn: OpenIn | null; tags: string[]; aiPrivate: boolean; aiReads: boolean }
-type Data = { peoplePage: { total: number; people: Row[] }; kept: { total: number }; tags: NameCount[] }
-const QUERY = `query ($search: String, $tag: String, $scope: String, $talkedTo: Boolean, $aiPrivate: Boolean, $sort: PeopleSort, $offset: Int, $limit: Int) {
-  peoplePage(search: $search, tag: $tag, scope: $scope, talkedTo: $talkedTo, aiPrivate: $aiPrivate, sort: $sort, offset: $offset, limit: $limit) {
+type Data = { peoplePage: { total: number; people: Row[] }; kept: { total: number }; tags: NameCount[]; accounts: Pick<Account, 'id' | 'label'>[] }
+const QUERY = `query ($search: String, $tag: String, $scope: String, $account: ID, $talkedTo: Boolean, $aiPrivate: Boolean, $sort: PeopleSort, $offset: Int, $limit: Int) {
+  peoplePage(search: $search, tag: $tag, scope: $scope, account: $account, talkedTo: $talkedTo, aiPrivate: $aiPrivate, sort: $sort, offset: $offset, limit: $limit) {
     total
     people { id name: displayName company role source openIn { app label url } isMe tags messageCount talkedTo meetingCount callCount lastContactAt aiPrivate aiReads }
   }
   kept: peoplePage(scope: $scope, aiPrivate: true, limit: 1) { total }
   tags(scope: $scope) { name count }
+  accounts(source: $scope) { id label }
 }`
 const SORTS = ['RECENT', 'MESSAGES', 'NAME']
 
@@ -36,12 +37,15 @@ export function People() {
   const tag = params.get('tag') ?? ''
   const talkedTo = params.has('talked')
   const onlyPrivate = params.get('ai') === 'private'
+  // An account is one of a source, so without a source there is none.
+  const account = scope ? params.get('account') : null
   const asked = params.get('sort') ?? ''
   const sort = SORTS.includes(asked) ? asked : 'RECENT'
   const query = useQuery<Data>(QUERY, {
     ...(tag && { tag }),
     ...toFilter(params.get('q') ?? ''),
     scope,
+    account,
     talkedTo: talkedTo || null,
     aiPrivate: onlyPrivate || null,
     sort,
@@ -51,7 +55,7 @@ export function People() {
   const tags = query.data?.tags ?? []
   const kept = query.data?.kept.total ?? 0
   // What is ticked should be something you can find again.
-  const filters = JSON.stringify([scope, tag, params.get('q'), talkedTo, onlyPrivate])
+  const filters = JSON.stringify([scope, account, tag, params.get('q'), talkedTo, onlyPrivate])
   const { clear, forgetLast } = selection
   useEffect(clear, [filters])
   useEffect(forgetLast, [filters, page, sort])
@@ -80,6 +84,14 @@ export function People() {
             <option key={s.name} value={s.name}>{sourceName(s.name)}</option>
           ))}
         </select>
+        {scope && ((query.data?.accounts.length ?? 0) > 1 || account) && (
+          <select aria-label="Account" className={SELECT} value={account ?? ''} onChange={(e) => setParams({ account: e.target.value, page: null })}>
+            <option value="">Any account</option>
+            {query.data?.accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+        )}
         <select aria-label="Tag" className={SELECT} value={tag} onChange={(e) => setParams({ tag: e.target.value, page: null })}>
           <option value="">Any tag</option>
           {tag && !tags.some((t) => t.name === tag) && <option value={tag}>#{tag}</option>}

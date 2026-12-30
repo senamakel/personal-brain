@@ -1,6 +1,6 @@
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { readPerson, readWorld, searchMessages } from '../agents/read.ts'
@@ -187,6 +187,15 @@ test('whatsapp: direct chats with captions, and why the rest is left out', () =>
   ])
   expect(batch.messages[0].sentAt).toBe('2026-03-01T10:01:00.000Z')
   expect(batch.skipped).toEqual({ 'no text (media, calls, reactions, deleted)': 1, 'one-time code or bank message': 1, 'in a group, by somebody you have no chat with': 2, 'in a channel, status, hidden chat or bot': 2 })
+})
+
+test('whatsapp: says whose phone it is, if the messages have the number', () => {
+  const { ZWAMESSAGE, ...rest } = fixture.whatsappTables()
+  fixture.makeWhatsapp(home, { ...rest, ZWAMESSAGE })
+  expect(whatsapp.read(options).accounts).toBeUndefined()
+  rmSync(dirname(fixture.whatsappPath(home)), { recursive: true })
+  fixture.makeWhatsapp(home, { ...rest, ZWAMESSAGE: ZWAMESSAGE.map((m) => (m.ZISFROMME ? m : { ...m, ZTOJID: '491510000000@s.whatsapp.net' })) })
+  expect(whatsapp.read(options).accounts).toEqual([{ source: 'whatsapp', handle: '+491510000000' }])
 })
 
 const inGroup = (more: Partial<ReadOptions> = {}) => whatsapp.read({ ...withBook(), ...more }).messages.filter((m) => m.groupId).map((m) => [m.personId, m.fromMe, m.body])
@@ -511,6 +520,19 @@ test('reads what people wrote from Mail, and changes nothing there', () => {
   expect(appleMail.survey(options)).toMatchObject({ messages: 6 })
   expect(print(index)).toEqual(before)
   expect(copiesLeft()).toEqual([])
+})
+test('tells the accounts in Mail apart, and names each by its address', () => {
+  const work = 'imap://WORK/INBOX'
+  fixture.makeMail(home, [...mails(),
+    { id: 7, urls: [work], bytes: mail({ To: 'me@studio.example', 'Delivered-To': 'me@studio.example', 'Message-ID': '<seven@x>' }, 'At work') },
+    { id: 8, urls: ['imap://WORK/Sent'], bytes: mail({ From: 'Me <me@studio.example>', To: 'ada@orbit.example', 'Message-ID': '<eight@x>' }, 'From work') },
+    { id: 9, urls: ['local://LOCAL/Old'], bytes: mail({ 'Message-ID': '<nine@x>' }, 'Kept here') },
+  ])
+  const batch = appleMail.read(options)
+  expect(batch.accounts).toEqual([{ source: 'apple-mail', handle: ME }, { source: 'apple-mail', handle: 'me@studio.example' }, { source: 'apple-mail', handle: 'on my mac' }])
+  expect(batch.messages.map((m) => [m.body.split('\n').at(-1), m.account])).toEqual([['Lunch?', ME], ['Yes', ME], ['At work', 'me@studio.example'], ['From work', 'me@studio.example'], ['Kept here', 'on my mac']])
+  importBatch(db, batch)
+  expect(db.prepare('SELECT count(DISTINCT account_id) AS n FROM messages').get()).toEqual({ n: 3 })
 })
 test('leaves out mail that is in the Google export already', () => {
   fixture.makeMail(home, mails())

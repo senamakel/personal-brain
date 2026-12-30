@@ -3,7 +3,18 @@ export type NameSource = 'contacts' | 'whatsapp-contacts' | 'business' | 'profil
 const NAME_SOURCES: NameSource[] = ['contacts', 'whatsapp-contacts', 'business', 'profile', 'card', 'none']
 export const isNameSource = (value: unknown): value is NameSource => NAME_SOURCES.includes(value as NameSource)
 
-export type PersonIn = {
+/** One of your accounts with a source. */
+export type AccountIn = {
+  source: string
+  /** What the service calls it, and what it keeps being called: your email address, your phone number or your user id. */
+  handle: string
+  /** Only used as long as you gave it no name yourself */
+  name?: string
+}
+/** The `handle` of the account something came in through. Not needed if a file has only one account for the source. */
+type FromAccount = { account?: string }
+
+export type PersonIn = FromAccount & {
   /** Which service this person is from; also used as the channel of their messages. */
   source: string
   /** Stable id within that service. */
@@ -23,7 +34,7 @@ export type PersonIn = {
   unlessKnown?: boolean
 }
 
-export type GroupIn = {
+export type GroupIn = FromAccount & {
   source: string
   id: string
   name: string
@@ -34,7 +45,7 @@ export type GroupIn = {
 }
 
 /** Something you wrote yourself in another app. A model reads it only if its source is switched on and it isn't private. */
-export type NoteIn = {
+export type NoteIn = FromAccount & {
   /** "note", or "task" for a reminder */
   kind?: 'note' | 'task'
   done?: boolean
@@ -61,7 +72,7 @@ export type NoteIn = {
   private?: boolean
 }
 
-export type MessageIn = {
+export type MessageIn = FromAccount & {
   source: string
   id: string
   /** `id` of the other person in the conversation, whoever sent the message. In a group, whoever wrote it, and '' for you. */
@@ -79,7 +90,7 @@ export type MessageIn = {
 }
 
 /** A meeting or a call. There is no text in it, so it is no message. The columns are explained in migrations/011_events.sql. */
-export type EventIn = {
+export type EventIn = FromAccount & {
   source: string
   id: string
   kind: 'meeting' | 'call'
@@ -109,10 +120,12 @@ export type Batch = {
   groups?: GroupIn[]
   notes?: NoteIn[]
   events?: EventIn[]
+  /** Whose data this is. Left out if the file doesn't say. */
+  accounts?: AccountIn[]
   /** Ids of tasks that are finished or deleted. Those that are stored become done, the others stay out. */
-  finished?: { source: string; id: string }[]
+  finished?: (FromAccount & { source: string; id: string })[]
   /** This has every event of the source from that moment on, so what is stored after it and not in here was called off. */
-  complete?: { source: string; from: string }[]
+  complete?: (FromAccount & { source: string; from: string })[]
   /** Messages left out on purpose, by reason. */
   skipped: Record<string, number>
 }

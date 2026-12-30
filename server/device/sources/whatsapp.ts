@@ -88,6 +88,16 @@ function readNames(db: Copy['db'], options: ReadOptions, contacts: Row[], { toHa
   return names
 }
 
+/** The number of this account: received messages are addressed to it. Undefined if they only have the id WhatsApp uses instead. */
+function ownNumber(db: Copy['db'], { toHandle }: Ids) {
+  const counts = new Map<string, number>()
+  for (const r of db.prepare('SELECT ZTOJID AS jid, count(*) AS n FROM ZWAMESSAGE WHERE ZISFROMME = 0 AND ZTOJID IS NOT NULL GROUP BY 1').all() as { jid: string; n: number }[]) {
+    const handle = toHandle(r.jid)
+    if (handle?.startsWith('+')) counts.set(handle, (counts.get(handle) ?? 0) + r.n)
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
+}
+
 function* messages(db: Copy['db'], { toHandle, handlesOf }: Ids, nameOf: (handle: string) => string | undefined, skipped: Record<string, number>): Generator<RawMessage> {
   const count = (reason: string) => (skipped[reason] = (skipped[reason] ?? 0) + 1)
   // Received messages are addressed to you, which is where your own id is.
@@ -175,6 +185,8 @@ export const whatsapp: DeviceSource = {
       // Read everything first, so that the counts in "skipped" are complete.
       const found = [...messages(db, ids, nameOf, skipped)]
       const batch = toBatch({ app: 'WhatsApp', source: 'whatsapp', groups: 'known', names, skipped }, found, options)
+      const mine = ownNumber(db, ids)
+      if (mine) batch.accounts = [{ source: 'whatsapp', handle: mine }]
       for (const p of batch.people) {
         // They may have been stored under one of these before their number was known.
         const lids = ids.lidsOf.get(p.id)

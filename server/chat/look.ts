@@ -1,9 +1,11 @@
 import { deep, hideNames, withheld } from '../ai/access.ts'
 import { contactWith } from '../events.ts'
+import { accountLabel } from '../accounts.ts'
 import type { Db } from '../db.ts'
 import { AI_NOTES, headOf, notesAbout, textOf, type NoteRow } from '../documents/notes.ts'
 import { hideContacts } from '../documents/text.ts'
 import { SOURCES } from '../ingest/catalog.ts'
+import { accountDetails } from '../account-schema.ts'
 import { dashboardResolvers } from '../dashboard.ts'
 import { pipelines } from '../pipelines.ts'
 import { openGroup } from '../groups.ts'
@@ -23,8 +25,8 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
   const { tags: _, ...props } = parseProps(p.props)
   const totals = db.prepare('SELECT count(*) AS total, coalesce(sum(from_me), 0) AS sent, min(sent_at) AS first, max(sent_at) AS last FROM direct_messages WHERE person_id = ?').get(id) as Row
   const latest = db
-    .prepare(`SELECT id, from_me AS fromMe, sent_at AS sentAt, clean_body AS text FROM direct_messages WHERE person_id = ?1 AND clean_body <> '' AND (?2 IS NULL OR sent_at < ?2) ORDER BY sent_at DESC, id DESC LIMIT ?3`)
-    .all(id, options.before ?? null, options.messages ?? 25) as { id: number; fromMe: number; sentAt: string; text: string }[]
+    .prepare(`SELECT id, from_me AS fromMe, sent_at AS sentAt, clean_body AS text, ${accountLabel('direct_messages.account_id')} AS account FROM direct_messages WHERE person_id = ?1 AND clean_body <> '' AND (?2 IS NULL OR sent_at < ?2) ORDER BY sent_at DESC, id DESC LIMIT ?3`)
+    .all(id, options.before ?? null, options.messages ?? 25) as { id: number; fromMe: number; sentAt: string; text: string; account: string | null }[]
   const messages: object[] = []
   let size = 0
   for (const m of latest) {
@@ -43,8 +45,9 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
   const { facts, total: factTotal } = findFacts(db, today, { person_id: id }, 40)
   const met = contactWith(db, id, today)
   const mentions = notesAbout(db, id, 5, 300)
+  const accounts = (db.prepare(`SELECT ${accountLabel('person_accounts.account_id')} AS name FROM person_accounts WHERE person_id = ? ORDER BY account_id`).all(id) as { name: string | null }[]).flatMap((a) => a.name ?? [])
   return {
-    person_id: p.id, name: p.name, role: p.role, company: p.company, source: p.source, tags: tagsOf(parseProps(p.props)),
+    person_id: p.id, name: p.name, role: p.role, company: p.company, source: p.source, ...(accounts.length && { known_through_accounts: accounts }), tags: tagsOf(parseProps(p.props)),
     topic: topics(db).find((t) => t.people.includes(String(id)))?.name ?? null,
     ...(Object.keys(props).length && { properties: deep(props, hideContacts) }),
     ...(notes && { notes_by_the_user: notes }),
@@ -79,7 +82,7 @@ export function findInsights(db: Db, today: Date, filter: InsightFilter, limit =
   const status = filter.status ?? 'open'
   const found = matching.filter((i) => status === 'any' || i.status === status)
   const evidence = db.prepare(
-    `SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, coalesce(m.clean_body, '') AS text, p.name, g.name AS groupName FROM insight_messages c JOIN messages m ON m.id = c.message_id
+    `SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, coalesce(m.clean_body, '') AS text, p.name, g.name AS groupName, ${accountLabel('m.account_id')} AS account FROM insight_messages c JOIN messages m ON m.id = c.message_id
      JOIN people p ON p.id = m.person_id LEFT JOIN groups g ON g.id = m.group_id WHERE c.insight_id = ? AND ${openGroup('m.group_id')} ORDER BY m.sent_at LIMIT 4`,
   )
   const insights = found.slice(0, limit).map((i) => ({
@@ -188,12 +191,18 @@ export function keptAway(db: Db) {
 }
 
 export function pipelineStatus(db: Db) {
+  const all = accountDetails(db)
+  const accountsIn = (source: string) => {
+    const mine = all.filter((a) => a.source === source)
+    return mine.length > 1 ? { accounts: mine.map((a, i) => ({ account: a.name ?? `account ${i + 1}`, people: a.people, messages: a.messages, read: a.read, last_import: day(a.lastImportAt) })) } : {}
+  }
   const off = new Set(withheld(db).filter((w) => w.off).map((w) => w.source))
   const failed = db.prepare("SELECT kind, error, count(*) AS jobs FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 5").all() as Row[]
   return {
     not_visible_to_you: keptAway(db),
     sources: pipelines(db).filter((p) => !off.has(p.source)).map((p) => ({
       source: p.source, status: p.status, people: p.people, messages: p.messages, last_import: day(p.lastImportAt),
+      ...accountsIn(p.source),
       ...(p.status === 'active' && { stages: p.stages.map(({ key, done, pending, failed, output }) => ({ stage: key, done, pending, failed, output })) }),
       ...(p.status === 'ready' && { how_to_import: p.command }),
     })),

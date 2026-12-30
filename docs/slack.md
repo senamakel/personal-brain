@@ -50,7 +50,7 @@ older messages need `--fresh`.
 ## What is imported
 
 - **People** have their real name, title and email from their profile. If one of your contacts has exactly the same email, they get the name from there. The same name alone links nobody.
-- **Workspaces** stay apart: somebody in two of them is two people. Channels are called `#general (Orbit)`.
+- **Workspaces** stay apart: each is an [account](guide.md#several-accounts-of-the-same-source), and somebody in two of them is two people. Channels are called `#general (Orbit)`.
 - **Text** becomes Markdown. Mentions become names, or `@me`, and common emoji codes become emoji.
 - **Threads** stay together: whatever a model reads has the replies right after the message they answer.
 

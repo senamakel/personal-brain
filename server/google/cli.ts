@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,7 +8,7 @@ import { bookOf, chatList, choicesPath, groupsOf, howToImport, leftOut, maybeSam
 import { addressBook, type AddressBook } from '../device/people.ts'
 import { DeviceError, deviceDir, writePrivate } from '../device/snapshot.ts'
 import type { Contact, DeviceBatch } from '../device/types.ts'
-import { readGoogleChat } from './chat.ts'
+import { chatAddress, readGoogleChat } from './chat.ts'
 import { readCards, readGoogleContacts } from './contacts.ts'
 import { readDrive } from './drive.ts'
 import { readGmail } from './gmail.ts'
@@ -41,6 +43,13 @@ Delete the exported files with "pnpm ingest:device --clean".`
 
 const n = (value: number) => value.toLocaleString('en')
 export const idsPath = (dir: string) => join(dir, 'gmail-ids.txt')
+
+/** The hashes of this account's mails in place of those from its last export. Those of your other accounts stay. */
+function withIds(path: string, address: string, ids: Iterable<string>) {
+  const title = (text: string) => `# ${createHash('sha256').update(canonical(text)).digest('base64url').slice(0, 12)}`
+  const parts = (existsSync(path) ? readFileSync(path, 'utf8') : '').split(/^(?=#)/m).filter((part) => part.trim() && !part.startsWith(title(address)))
+  return [...parts.map((p) => p.trimEnd()), [title(address), ...ids].join('\n')].join('\n') + '\n'
+}
 
 /** Google's own address book first, then the one on this Mac. Also finds a Gmail address that is written with other dots. */
 function bothBooks(contacts: Contact[], mac?: AddressBook): AddressBook {
@@ -82,13 +91,19 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
   const cards = readCards(takeout.contacts, country).contacts
   const book = chosen.some((name) => name === 'gmail' || name === 'google-chat') ? bothBooks(cards.filter((c) => c.name), bookOf({ home, dir, country })?.book) : undefined
   const written: string[] = []
+  /** Whose export this is. Everything in it is from one Google account. */
+  let handle = chatAddress(takeout.chat)
   const finish = (source: string, batch: DeviceBatch) => {
     if (values.choose) {
       if (!batch.chats.length) return
+      // Those you left out of another account, or the next export of that one would bring them back.
+      for (const id of leftOut(dir, source)) if (!batch.chats.some((c) => c.id === id)) batch.chats.push({ id, name: 'Not in this export', group: false, messages: 0 })
       writePrivate(choicesPath(dir, source), chatList(batch.chats, leftOut(dir, source)))
       return console.log(`Open ${relative(process.cwd(), choicesPath(dir, source))} and put a "-" in front of everybody you want to leave out.`)
     }
+    if (handle && !batch.accounts?.length) batch.accounts = [{ source, handle }]
     report({ label: LABELS[source] }, batch)
+    if (!batch.accounts?.length) console.log('  The export doesn\'t say which Google account it is from: import it with --account and your address')
     if (values['dry-run']) return
     writePrivate(join(dir, `${source}.jsonl`), toJsonl(batch))
     if (batch.maybeSame.length) writePrivate(join(dir, `${source}-maybe-same.json`), maybeSameJson(batch))
@@ -96,22 +111,25 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
     written.push(`data/device/${source}.jsonl`)
   }
 
-  if (chosen.includes('google-contacts')) finish('google-contacts', readGoogleContacts(takeout.contacts, { country, wide }).batch)
   const own = new Set(me.map((a) => canonical(a.toLowerCase())))
-  if (chosen.includes('gmail')) {
-    const start = performance.now()
-    const box = await readGmail(takeout.mboxes, (share) => {
-      if (process.stderr.isTTY) process.stderr.write(`\rReading mail: ${Math.round(share * 100)}%`)
-    })
-    if (process.stderr.isTTY) process.stderr.write('\r\x1b[K')
-    for (const address of box.own(me)) own.add(address)
+  const start = performance.now()
+  // First, because the mail says whose addresses and whose account all of this is.
+  const box = !chosen.includes('gmail') ? undefined : await readGmail(takeout.mboxes, (share) => {
+    if (process.stderr.isTTY) process.stderr.write(`\rReading mail: ${Math.round(share * 100)}%`)
+  })
+  const seconds = Math.round((performance.now() - start) / 1000)
+  if (box && process.stderr.isTTY) process.stderr.write('\r\x1b[K')
+  for (const address of box?.own(me) ?? []) own.add(address)
+  handle ??= box?.handleOf('', me)
+  if (chosen.includes('google-contacts')) finish('google-contacts', readGoogleContacts(takeout.contacts, { country, wide }).batch)
+  if (box) {
     finish('gmail', box.toBatch('Gmail', 'gmail', { book, since, groups, wide, answered, me, without: leftOut(dir, 'gmail') }))
     if (!values.choose) {
       const files = Object.entries(box.attachments).sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${n(count)} ${kind}`)
-      console.log(`  read ${n(box.total)} mails in ${Math.round((performance.now() - start) / 1000)} seconds; your own addresses: ${n(box.own(me).size)}`)
+      console.log(`  read ${n(box.total)} mails in ${seconds} seconds; your own addresses: ${n(box.own(me).size)}`)
       if (files.length) console.log(`  attached files, not opened: ${files.join(', ')}`)
       // So that "pnpm ingest:device apple-mail" can leave out what is in here. Only hashes.
-      if (!values['dry-run']) writePrivate(idsPath(dir), `${[...box.ids].join('\n')}\n`)
+      if (!values['dry-run']) writePrivate(idsPath(dir), withIds(idsPath(dir), box.handleOf('', me) ?? '', box.ids))
     }
   }
   if (chosen.includes('google-chat')) finish('google-chat', readGoogleChat(takeout.chat, own, { home, dir, since, country, groups, book, without: leftOut(dir, 'google-chat') }))

@@ -22,7 +22,15 @@ export type PersonRef = Pick<Person, 'id' | 'name'>
 /** Opens their profile or your chat, in the app they are from */
 export type OpenIn = { app: string; label: string; url: string }
 export type Connection = { id: string; source: string; target: string; strength: number }
-export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string }
+export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string
+  /** The account of yours it came through, if the source has several */
+  account?: { label: string } | null }
+/** One of your own accounts with a source */
+export type Account = {
+  id: string; source: string; /** Your address, number or id there */ handle: string | null; name: string | null; label: string
+  people: number; messages: number; cleaned: number; read: number; unread: number; notes: number; events: number
+  lastImportAt: string | null; needsHandle: boolean
+}
 /** Whoever wrote it, and where if it was in a group */
 export type MessageHit = Message & { person: PersonRef & Pick<Person, 'isMe'>; group: Pick<Group, 'id' | 'name'> | null }
 export type Group = { id: string; name: string; source: string; memberCount: number | null }
@@ -96,6 +104,7 @@ export type Stats = {
   factKinds: NameCount[]
 }
 
+export const ACCOUNT = 'id source handle name label people messages cleaned read unread notes events lastImportAt needsHandle'
 export const INSIGHT = 'id title body score createdBy createdAt evidenceAt messageIds props people { id name: displayName source openIn { app label url } }'
 export const FACT = 'id kind value origin saidAt stale weight person { id name: displayName company role source openIn { app label url } }'
 
