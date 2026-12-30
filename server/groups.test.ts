@@ -69,7 +69,7 @@ test('a group can be found and opened', async () => {
   const { groups } = await ask('{ groups(search: "book") { total groups { id name memberCount messageCount members { name } messages { body fromMe person { name isMe } } } } }')
   expect(groups).toMatchObject({ total: 1, groups: [{ name: 'Book club', memberCount: 12, messageCount: 3, members: [{ name: 'Ada' }, { name: 'Bo' }] }] })
   expect(groups.groups[0].messages[0]).toEqual({ body: 'I will send the carpenter list tomorrow', fromMe: true, person: { name: 'Me', isMe: true } })
-  await ask('mutation { setProps(on: GROUP, id: 1, props: { tags: ["books"], city: "Lisbon" }) }')
+  await ask('mutation ($props: Props!) { setProps(on: GROUP, id: 1, props: $props) }', { props: { tags: ['books'], city: 'Lisbon' } })
   expect((await ask('{ group(id: 1) { tags props } }')).group).toEqual({ tags: ['books'], props: { tags: ['books'], city: 'Lisbon' } })
   const { searchMessages } = await ask('{ searchMessages(query: "carpenter") { body group { name } } }')
   expect(searchMessages.every((m: any) => m.group.name === 'Book club')).toBe(true)
