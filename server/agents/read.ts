@@ -25,7 +25,14 @@ const DAY_MS = 86_400_000
 const daysAgo = (sentAt: string, today: Date) => Math.max(0, Math.floor((today.getTime() - Date.parse(sentAt)) / DAY_MS))
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
-const showMessage = (m: MessageRow, today: Date, maxChars = 800) => ({
+type Shown = {
+  message_id: number; date: string; days_ago: number
+  chat_with?: { person_id: number; name: string }
+  /** Instead of chat_with, for what was not said to the user alone */
+  person_id?: number; written_to_a_group?: string
+  written_by: string; text: string
+}
+const showMessage = (m: MessageRow, today: Date, maxChars = 800): Shown => ({
   message_id: m.id,
   date: m.sentAt.slice(0, 10),
   days_ago: daysAgo(m.sentAt, today),
@@ -100,8 +107,7 @@ export async function searchByMeaning(
     const messages = readMessages(db, today, c.messageIds.filter((id) => !shown.has(id)), 400)
     messages.forEach((m) => shown.add(m.message_id))
     const [first] = messages
-    if (!first || !('chat_with' in first)) return []
-    return [{ chat_with: first.chat_with, messages: messages.map(({ chat_with: _, ...m }) => m) }]
+    return first?.chat_with ? [{ chat_with: first.chat_with, messages: messages.map(({ chat_with: _, ...m }) => m) }] : []
   })
 }
 

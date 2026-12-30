@@ -10,6 +10,7 @@ import { documentResolvers, documentTypes } from './documents/schema.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
 import { sourceTypes, sources, strayImports } from './sources.ts'
 import { usageResolvers, usageTypes } from './usage.ts'
+import { groupResolvers, groupTypes } from './groups.ts'
 import { isPrivate, parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
 
 const typeDefs = /* GraphQL */ `
@@ -29,6 +30,7 @@ const typeDefs = /* GraphQL */ `
     tags: [String!]!
     "Anything you want to record, tags included"
     props: Props!
+    "Only the chat with them, newest first. What they wrote in groups is in groupMessages."
     messages(limit: Int = 50): [Message!]!
     insights: [Insight!]!
     facts: [Fact!]!
@@ -102,6 +104,7 @@ const typeDefs = /* GraphQL */ `
     PERSON
     INSIGHT
     NOTE
+    GROUP
   }
   type JobCount {
     "queued, running, done or failed"
@@ -199,7 +202,7 @@ type Row = Record<string, any>
 
 const PEOPLE = 'SELECT * FROM people'
 const CONNECTIONS = 'SELECT id, source_id AS source, target_id AS target, kind, strength FROM connections'
-const MESSAGES = 'SELECT m.id, m.person_id AS personId, m.channel, m.from_me AS fromMe, m.body, m.sent_at AS sentAt FROM messages m'
+const MESSAGES = 'SELECT m.id, m.person_id AS personId, m.channel, m.from_me AS fromMe, m.body, m.sent_at AS sentAt, m.group_id AS groupId FROM messages m'
 const INSIGHTS = `SELECT id, person_id AS personId, message_id AS messageId, title, body, score,
   created_by AS createdBy, created_at AS createdAt, props FROM insights`
 const NOTES = 'SELECT id, scope, kind, title, body, done, created_at AS createdAt, props FROM notes'
@@ -210,7 +213,7 @@ const FACTS = `SELECT f.id, f.person_id AS personId, f.message_id AS messageId, 
 const FACT_FILTER = `(?1 IS NULL OR f.kind IN (SELECT value FROM json_each(?1)))
   AND (?2 IS NULL OR instr(lower(f.value), lower(?2)) > 0)
   AND (?3 IS NULL OR f.person_id IN (SELECT id FROM people WHERE source = ?3))
-  AND (?4 IS NULL OR (f.person_id IN (SELECT person_id FROM messages WHERE from_me = 1)) = ?4)`
+  AND (?4 IS NULL OR (f.person_id IN (SELECT person_id FROM direct_messages WHERE from_me = 1)) = ?4)`
 const factArgs = ({ kinds, search, scope, talkedTo }: Row) => [
   kinds ? JSON.stringify(kinds) : null, search || null, scope ?? null, toFlag(talkedTo),
 ]
@@ -242,9 +245,11 @@ export function buildSchema(db: Db) {
   const run = (sql: string, ...args: any[]) => db.prepare(sql).run(...args)
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
+  const { rename, ...groups } = groupResolvers(db, MESSAGES)
+
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, documentTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db), usageResolvers(db), chatResolvers(db), {
+    typeDefs: [typeDefs, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes],
+    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), groups, {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -294,7 +299,7 @@ export function buildSchema(db: Db) {
         ...withProps,
         isMe: (p: Row) => p.source === 'manual' && p.external_id === 'me',
         messages: (p: Row, { limit }: Row) =>
-          all(`${MESSAGES} WHERE m.person_id = ? ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
+          all(`${MESSAGES} WHERE m.person_id = ? AND m.group_id IS NULL ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
         insights: (p: Row) =>
           all(`${INSIGHTS} WHERE id IN (SELECT insight_id FROM insight_people WHERE person_id = ?) ORDER BY score DESC`, p.id),
         facts: (p: Row) => all(`${FACTS} WHERE f.person_id = ? ORDER BY f.kind, m.sent_at DESC`, p.id),
@@ -348,6 +353,12 @@ export function buildSchema(db: Db) {
             return all
           })
         },
+        renamePerson: (_: unknown, { id, name }: Row) =>
+          transaction(db, () => {
+            const person = rename(id, name)
+            rebuild(db, 'PERSON', id)
+            return person
+          }),
         addPerson: (_: unknown, { input: i }: Row) => {
           const { lastInsertRowid } = run(
             'INSERT INTO people (name, company, role, email, source, notes) VALUES (?, ?, ?, ?, ?, ?)',

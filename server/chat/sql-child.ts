@@ -2,6 +2,7 @@ import { text } from 'node:stream/consumers'
 import { pathToFileURL } from 'node:url'
 import { constants, DatabaseSync } from 'node:sqlite'
 import { isPlanted } from '../agents/planted.ts'
+import { openGroup } from '../groups.ts'
 import { topics } from '../topics.ts'
 
 // Started by sql.ts for a single query. It copies the columns a model may see into memory and closes the
@@ -11,18 +12,21 @@ const MAX_ROWS = 100
 const MAX_CHARS = 300
 const MEMORY = 256 * 1024 * 1024
 
+const OPEN = openGroup('m.group_id').replace('FROM groups', 'FROM brain.groups')
 /** No message texts, notes, contact details or free-form properties. Described to the model in tools.ts. */
 const COPY = `
   CREATE TABLE people AS
     SELECT id, name, role, company, source, coalesce(messages, 0) AS messages, coalesce(sent, 0) AS messages_from_user, coalesce(sent, 0) > 0 AS talked_to,
       first_contact, last_contact, CAST(NULL AS TEXT) AS topic
     FROM brain.people LEFT JOIN (SELECT person_id, count(*) AS messages, sum(from_me) AS sent, min(sent_at) AS first_contact, max(sent_at) AS last_contact
-      FROM brain.messages GROUP BY person_id) ON person_id = id
+      FROM brain.direct_messages GROUP BY person_id) ON person_id = id
     WHERE NOT (source = 'manual' AND external_id IS 'me');
-  CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.messages;
+  CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.direct_messages;
+  CREATE TABLE group_messages AS SELECT m.id, g.name AS group_name, iif(m.from_me, NULL, m.person_id) AS person_id, m.channel AS source, m.from_me AS from_user, m.sent_at
+    FROM brain.messages m JOIN brain.groups g ON g.id = m.group_id WHERE ${OPEN};
   CREATE TABLE facts AS
     SELECT f.id, f.person_id, f.kind, f.value, f.message_id, m.sent_at FROM brain.facts f LEFT JOIN brain.messages m ON m.id = f.message_id
-    WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT planted(coalesce(m.clean_body, ''));
+    WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT planted(coalesce(m.clean_body, '')) AND ${OPEN};
   CREATE TABLE tags AS SELECT people.id AS person_id, t.value AS tag FROM brain.people AS people, json_each(people.props, '$.tags') AS t;
   CREATE TABLE insights AS
     SELECT id, title, body, score, created_by, created_at, coalesce(props ->> '$.status', 'open') AS status FROM brain.insights;
