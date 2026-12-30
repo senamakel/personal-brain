@@ -58,6 +58,12 @@ What they need, what they offer, what the agents found, and every word you excha
 
 Pulled out of your chats and linked to who said it. People you never wrote to stay hidden until you ask.
 
+### Ask it anything
+
+"Who did I promise something?" "Which investors have I not talked to for six months?" The chat looks it up in your
+own data, links the people and messages behind every answer, and lights them up in the galaxy. It can suggest changes,
+but nothing is saved until you confirm. [How the chat works](docs/chat.md)
+
 ## Try it in a minute
 
 You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This starts a made-up network of 1,850
