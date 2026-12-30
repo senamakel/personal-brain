@@ -1,14 +1,15 @@
 import { enqueueFor } from '../agents/queue.ts'
+import { AS_IF_ON, hideNames, inheritPrivate, unchanged } from '../ai/access.ts'
+import { checkedBy, KeptPrivate } from '../ai/model-fetch.ts'
 import { transaction, type Db } from '../db.ts'
 import { startTrace } from '../tracing.ts'
 import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
 import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
 import { hideSecrets } from './secrets.ts'
-import { isSensitive } from './sensitive.ts'
+import { isSensitiveIn } from './sensitive.ts'
 import { byHandle, importEvents } from './events.ts'
 import { finishTasks, importNotes } from './notes.ts'
-import { openGroup } from '../groups.ts'
 import { peopleWriter } from './people.ts'
 import type { Batch } from './sources/types.ts'
 
@@ -25,7 +26,8 @@ export const withoutSecrets = <B extends Batch>(batch: B): B => ({
   people: batch.people.map((p) => ({ ...p, name: hideSecrets(p.name), ...(p.role && { role: hideSecrets(p.role) }), ...(p.company && { company: hideSecrets(p.company) }) })),
   messages: batch.messages.map((m) => ({ ...m, body: hideSecrets(m.body) })),
   ...(batch.groups && { groups: batch.groups.map((g) => ({ ...g, name: hideSecrets(g.name) })) }),
-  ...(batch.notes && { notes: batch.notes.map((n) => ({ ...n, title: hideSecrets(n.title), body: hideSecrets(n.body), ...(n.path && { path: hideSecrets(n.path) }) })) }),
+  ...(batch.notes && { notes: batch.notes.map((n) => ({ ...n, title: hideSecrets(n.title), body: hideSecrets(n.body), ...(n.path && { path: hideSecrets(n.path) }), ...(n.url && { url: hideSecrets(n.url) }) })) }),
+  ...(batch.events && { events: batch.events.map((e) => ({ ...e, ...(e.title && { title: hideSecrets(e.title) }), people: e.people.map((p) => ({ ...p, ...(p.name && { name: hideSecrets(p.name) }) })) })) }),
 })
 
 /** Stage 1: stores people and messages. Importing the same data again changes nothing. */
@@ -43,6 +45,7 @@ export function importBatch(db: Db, original: Batch) {
       return new Map((rows as { source: string; people: number; messages: number; notes: number; events: number }[]).map((r) => [r.source, r]))
     }
     const old = bySource()
+    const { last } = db.prepare('SELECT coalesce(max(id), 0) AS last FROM people').get() as { last: number }
 
     const storePerson = peopleWriter(db)
     const findPerson = db.prepare('SELECT id FROM people WHERE source = ? AND external_id = ?')
@@ -97,6 +100,8 @@ export function importBatch(db: Db, original: Batch) {
     finishTasks(db, batch.finished ?? [])
     const { touched: met, ...events } = importEvents(db, batch)
     for (const id of met) touched.add(id)
+    // After the meetings, which add people too.
+    inheritPrivate(db, last)
 
     // Link everyone to me; more messages, meetings and calls make a stronger tie (1 to about 5).
     const connect = db.prepare(`
@@ -118,7 +123,7 @@ export function importBatch(db: Db, original: Batch) {
  * by older rules. That leaves extracted_at alone, so none of them is paid for twice.
  */
 export function runRules(db: Db) {
-  const pending = db.prepare('SELECT id, person_id, from_me, body FROM messages WHERE id > ? AND (clean_body IS NULL OR clean_version < ?) ORDER BY id LIMIT ?')
+  const pending = db.prepare('SELECT id, person_id, channel, from_me, body FROM messages WHERE id > ? AND (clean_body IS NULL OR clean_version < ?) ORDER BY id LIMIT ?')
   const setClean = db.prepare('UPDATE messages SET clean_body = ?, clean_version = ? WHERE id = ?')
   const insertFact = addFact(db)
   // Found before the filter for one-time codes and bank messages existed.
@@ -127,12 +132,12 @@ export function runRules(db: Db) {
   let facts = 0
   let last = 0
   for (;;) {
-    const rows = pending.all(last, CLEAN_VERSION, RULES_BATCH) as { id: number; person_id: number; from_me: number; body: string }[]
+    const rows = pending.all(last, CLEAN_VERSION, RULES_BATCH) as { id: number; person_id: number; channel: string; from_me: number; body: string }[]
     if (rows.length === 0) return { messages, facts }
     transaction(db, () => {
       for (const row of rows) {
         // An empty clean_body is one that no agent, chat, fact extractor or search document reads.
-        const sensitive = isSensitive(row.body)
+        const sensitive = isSensitiveIn(row.channel, row.body)
         if (sensitive) forget.run(row.id)
         const prose = sensitive ? '' : hideSecrets(toMarkdown(row.body))
         // My own email or links say nothing about the other person.
@@ -150,14 +155,14 @@ export function runRules(db: Db) {
 type Pending = { id: number; personId: number; groupId: number | null; source: string; fromMe: number; sentAt: string; text: string }
 
 /** Cuts unprocessed messages into chunks small enough for one request, each from one chat or one group, latest conversations first. */
-function pendingChunks(db: Db): Pending[][] {
+function pendingChunks(db: Db, source: string | null = null, asIfOn = false): Pending[][] {
   const rows = db
     .prepare(
       `SELECT id, person_id AS personId, group_id AS groupId, channel AS source, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
-       FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL AND ${openGroup('group_id')}
+       FROM ${asIfOn ? AS_IF_ON : 'ai_messages'} WHERE extracted_at IS NULL AND clean_body IS NOT NULL AND (?1 IS NULL OR channel = ?1)
        ORDER BY max(sent_at) OVER (PARTITION BY group_id, iif(group_id IS NULL, person_id, NULL)) DESC, group_id, iif(group_id IS NULL, person_id, NULL), sent_at, id`,
     )
-    .iterate() as Iterable<Pending>
+    .iterate(source) as Iterable<Pending>
   const chunks: Pending[][] = []
   let size = 0
   for (const row of rows) {
@@ -178,9 +183,9 @@ function pendingChunks(db: Db): Pending[][] {
 const worthReading = (chunk: Pending[]) =>
   chunk.filter((m) => !m.fromMe).map((m) => m.text.replace(/\[(?:code|blob|secret)\]|https?:\/\/\S+|[^\p{L}]/gu, '')).join('').length >= 15
 
-/** What stage 3 would send if it ran now. A token is about four characters. */
-export function estimateLlm(db: Db) {
-  const chunks = pendingChunks(db).filter(worthReading)
+/** What stage 3 would send if it ran now, or if this source were switched on. A token is about four characters. */
+export function estimateLlm(db: Db, source: string | null = null, asIfOn = false) {
+  const chunks = pendingChunks(db, source, asIfOn).filter(worthReading)
   const messages = chunks.flat()
   const PROMPT_CHARS = 2_000
   const LINE_CHARS = 25 // number, date and sender
@@ -189,6 +194,8 @@ export function estimateLlm(db: Db) {
 }
 
 export type ExtractOptions = {
+  /** Only messages from this one */
+  source?: string
   /** Most LLM requests to make. */
   limit?: number
   concurrency?: number
@@ -197,35 +204,54 @@ export type ExtractOptions = {
 
 /** Stage 3: asks the LLM for facts. Failed chunks stay pending, so running again resumes. */
 export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptions = {}) {
-  const { limit = Infinity, concurrency = 6, onProgress } = options
+  const { source = null, limit = Infinity, concurrency = 6, onProgress } = options
   const insertFact = addFact(db)
   const markDone = db.prepare('UPDATE messages SET extracted_at = CURRENT_TIMESTAMP WHERE id = ?')
 
-  const all = pendingChunks(db)
+  const all = pendingChunks(db, source)
   const useful = all.filter(worthReading)
   transaction(db, () => {
     for (const chunk of all) if (!worthReading(chunk)) for (const m of chunk) markDone.run(m.id)
   })
 
   const queue = useful.slice(0, limit)
-  const result = { requests: queue.length, facts: 0, failed: 0, remaining: 0, tokens: 0, cost: 0, error: '' }
+  /** The queue was read when the run started, and a big one takes hours. */
+  const allowed = db.prepare('SELECT id FROM ai_messages WHERE id IN (SELECT value FROM json_each(?))')
+  const readable = (chunk: Pending[]) => {
+    const ids = new Set((allowed.all(JSON.stringify(chunk.map((m) => m.id))) as { id: number }[]).map((m) => m.id))
+    return chunk.filter((m) => ids.has(m.id))
+  }
+  const result = { requests: queue.length, facts: 0, failed: 0, /** Kept away from AI while this ran */ dropped: 0, remaining: 0, tokens: 0, cost: 0, error: '' }
   let next = 0
   let done = 0
   let stop = false
   const worker = async () => {
     while (!stop && next < queue.length) {
-      const chunk = queue[next++]
+      let chunk = queue[next++]
+      const check = unchanged(db)
+      // Of a group, what the others wrote is still wanted.
+      chunk = readable(chunk)
+      if (!chunk.length) {
+        result.dropped++
+        onProgress?.(++done, queue.length)
+        continue
+      }
+      const hide = hideNames(db)
       const writers = [...new Set(chunk.filter((m) => !m.fromMe).map((m) => m.personId))]
       const lines: ChatLine[] = chunk.map((m) => ({
-        fromMe: Boolean(m.fromMe), sentAt: m.sentAt, text: m.text, ...(m.groupId !== null && !m.fromMe && { writer: writers.indexOf(m.personId) + 1 }),
+        fromMe: Boolean(m.fromMe), sentAt: m.sentAt, text: hide(m.text), ...(m.groupId !== null && !m.fromMe && { writer: writers.indexOf(m.personId) + 1 }),
       }))
       const { source, groupId } = chunk[0]
       const personId = groupId === null ? chunk[0].personId : undefined
       const trace = startTrace('fact-extractor', { stage: 'extract', source, personId })
       try {
-        const { facts, tokens, cost } = await extractor.extract(lines, trace)
+        const { facts, tokens, cost } = await checkedBy(check, () => extractor.extract(lines, trace))
         trace.end()
-        transaction(db, () => {
+        result.tokens += tokens
+        result.cost += cost
+        const stored = transaction(db, () => {
+          // It was on its way when you kept somebody in it private. Nothing of it is stored.
+          if (readable(chunk).length < chunk.length) return false
           for (const f of facts) {
             const { personId, id, fromMe, groupId } = chunk[f.line]
             // In a group, my messages are not in anybody's chat.
@@ -235,11 +261,19 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
             if (changes) enqueueFor(db, personId, f.kind, Date.now(), groupId !== null)
           }
           for (const m of chunk) markDone.run(m.id)
+          return true
         })
-        result.tokens += tokens
-        result.cost += cost
+        if (!stored) {
+          queue.push(chunk)
+          continue
+        }
       } catch (err) {
         trace.end(err)
+        if (err instanceof KeptPrivate) {
+          // Stopped before a retry. Looks again whether it was about this chat.
+          queue.push(chunk)
+          continue
+        }
         result.failed++
         result.error ||= err instanceof Error ? err.message : String(err)
         // A bad key or model name will fail every time, so don't work through the queue.
@@ -249,6 +283,6 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker))
-  result.remaining = pendingChunks(db).length
+  result.remaining = pendingChunks(db, source).length
   return result
 }

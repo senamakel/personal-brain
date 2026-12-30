@@ -1,3 +1,4 @@
+import { setPrivate } from '../ai/access.ts'
 import type { Db } from '../db.ts'
 import { parseProps, tagsOf } from '../props.ts'
 import type { NameSource, PersonIn } from './sources/types.ts'
@@ -48,6 +49,9 @@ export function mergePeople(db: Db, from: number, into: number) {
   const person = (id: number) => db.prepare('SELECT * FROM people WHERE id = ?').get(id) as Row
   const [a, b] = [person(from), person(into)]
   if (!a || !b || from === into || a.source !== b.source) throw new Error('Only two people from the same source can be merged')
+
+  // Before anything moves: one of them private makes both private, and what a model wrote about the other is gone too.
+  if (a.ai_private || b.ai_private) setPrivate(db, [from, into], true)
 
   // Their ties to each other would become ties to themselves.
   db.prepare('DELETE FROM connections WHERE (source_id = ?1 AND target_id = ?2) OR (source_id = ?2 AND target_id = ?1)').run(from, into)

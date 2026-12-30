@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { ChevronRight, CircleAlert } from 'lucide-react'
+import { SourceAccess, type AiSource } from '@/components/ai-access'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, LINK, Meter, Note, PageHeader } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
+import type { Destination } from '@/lib/ai'
 import { ago, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
@@ -34,7 +36,7 @@ type Source = {
   imports: Import[]
   unrecorded: Unrecorded | null
 }
-type Data = { sources: Source[]; strayImports: Import[]; scopes: { name: string; people: number; messages: number }[] }
+type Data = { sources: Source[]; strayImports: Import[]; scopes: { name: string; people: number; messages: number }[]; aiSources: AiSource[]; aiDestinations: Destination[] }
 
 const IMPORT = 'id source file startedAt endedAt people messages notes events error'
 const QUERY = `{
@@ -44,6 +46,8 @@ const QUERY = `{
   }
   strayImports { ${IMPORT} }
   scopes { name people messages }
+  aiSources { source on people messages privatePeople privateMessages events notes waiting }
+  aiDestinations { use model host kind }
 }`
 const REFRESH_MS = 15_000
 
@@ -65,7 +69,8 @@ export function Sources() {
   )
 }
 
-function Lists({ sources, strayImports, scopes }: Data) {
+function Lists({ sources, strayImports, scopes, aiSources, aiDestinations }: Data) {
+  const aiOf = (source: string) => aiSources.find((s) => s.source === source)
   const scope = useBrain((s) => s.scope)
   const active = sources.filter((s) => s.status === 'active')
   const others = sources.filter((s) => s.status !== 'active')
@@ -78,9 +83,9 @@ function Lists({ sources, strayImports, scopes }: Data) {
         </div>
       )}
       {active.map((s) => (
-        <SourceCard key={s.source} source={s} inScope={s.source === scope} />
+        <SourceCard key={s.source} source={s} inScope={s.source === scope} ai={aiOf(s.source)} destinations={aiDestinations} />
       ))}
-      <ByHand scope={scopes.find((s) => s.name === 'manual')} />
+      <ByHand scope={scopes.find((s) => s.name === 'manual')} ai={aiOf('manual')} destinations={aiDestinations} />
       {strayImports.length > 0 && (
         <section className={cn(CARD, 'p-4')}>
           <h2 className="text-sm font-semibold">Imports that left nothing here</h2>
@@ -103,7 +108,7 @@ function ScopeLink({ to, params, scope, label, children }: { to: string; params?
   )
 }
 
-function SourceCard({ source: s, inScope }: { source: Source; inScope: boolean }) {
+function SourceCard({ source: s, inScope, ai, destinations }: { source: Source; inScope: boolean; ai?: AiSource; destinations: Destination[] }) {
   const messages = s.received + s.sent
   const link = { scope: s.source }
   const failed = Boolean(s.imports[0]?.error)
@@ -151,7 +156,7 @@ function SourceCard({ source: s, inScope }: { source: Source; inScope: boolean }
         {messages > 0 && (
           <Figure name="Read by a model" value={percent(s.read, messages)}>
             <Meter value={s.read / messages} label={`Share of ${s.label} messages read by a model`} className="my-1 max-w-32" />
-            {s.read < messages ? `${full(messages - s.read)} to go` : 'Up to date'}
+            {!ai ? s.read < messages && `${full(messages - s.read)} to go` : !ai.on ? 'Switched off' : ai.waiting > 0 ? `${full(ai.waiting)} to go` : 'Up to date'}
           </Figure>
         )}
         {/* Those pages don't list everything, so each link says what it opens. */}
@@ -162,6 +167,7 @@ function SourceCard({ source: s, inScope }: { source: Source; inScope: boolean }
           {s.insights > 0 && <ScopeLink {...link} to="insights">{full(s.openInsights)} open</ScopeLink>}
         </Figure>
       </dl>
+      {ai && <SourceAccess ai={ai} name={s.label} destinations={destinations} />}
       <details className="group border-t border-white/[0.07]">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <ChevronRight aria-hidden className="size-3 group-open:rotate-90" />
@@ -244,11 +250,12 @@ function History({ imports, named }: { imports: Import[]; named?: boolean }) {
 }
 
 /** Your own entries are no import, but leaving them out would make the numbers look wrong. */
-function ByHand({ scope }: { scope?: Data['scopes'][number] }) {
+function ByHand({ scope, ai, destinations }: { scope?: Data['scopes'][number]; ai?: AiSource; destinations: Destination[] }) {
   const notes = useBrain((s) => s.notes.length)
   if (!scope?.people && !scope?.messages && !notes) return null
   return (
-    <p className="flex flex-wrap gap-x-4 gap-y-1 px-1 py-2 text-sm text-muted-foreground">
+    <section aria-label="Not from an import" className={cn(CARD, 'min-w-0')}>
+    <p className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-3 text-sm text-muted-foreground">
       Not from an import:
       {scope && scope.people + scope.messages > 0 && (
         <ScopeLink scope="manual" to="people">
@@ -261,6 +268,8 @@ function ByHand({ scope }: { scope?: Data['scopes'][number] }) {
         </a>
       )}
     </p>
+    {ai && <SourceAccess ai={ai} name="people you added by hand" destinations={destinations} />}
+    </section>
   )
 }
 

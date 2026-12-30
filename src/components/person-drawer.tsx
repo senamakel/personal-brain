@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Pencil } from 'lucide-react'
+import { PersonAccess } from '@/components/ai-access'
 import { When } from '@/components/when'
 import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
@@ -13,6 +14,7 @@ import { PropsEditor } from '@/components/props-editor'
 import { SourceIcon, SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import type { Someone } from '@/lib/ai'
 import { INSIGHT, type BrainEvent, type Contact, type Fact, type Group, type Insight, type Message, type Person, type Props } from '@/lib/api'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -21,12 +23,14 @@ import { isSignal } from '@/lib/signals'
 import { useBrain } from '@/store'
 
 type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[]; events: BrainEvent[]
+  aiPrivate: boolean; aiReads: boolean; modelFacts: number; sameElsewhere: Someone[]
   nameSource: string | null; groups: Group[]; groupMessageCount: number; groupMessages: (Message & { group: Group })[]
   mentionedIn: { id: string; title: string; scope: string }[] }
 
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
     id name: displayName nameSource company role email source isMe notes props messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt
+    aiPrivate aiReads modelFacts sameElsewhere { id name source }
     facts { id kind value saidAt stale }
     insights { ${INSIGHT} }
     events(limit: 30) { ${EVENT} }
@@ -122,6 +126,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           ].filter(Boolean).join('. ')}.
         </p>
       )}
+      {!person.isMe && <PersonAccess person={person} />}
       <PropsEditor on="PERSON" id={person.id} props={person.props} name={person.name} />
       {person.notes && <p className="break-words whitespace-pre-line">{person.notes}</p>}
 

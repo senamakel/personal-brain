@@ -5,6 +5,7 @@ import { countJobs, enqueueExisting, enqueueFor } from './agents/queue.ts'
 import { readMessages, readPerson, readWorld, searchFacts, searchMessages } from './agents/read.ts'
 import { findFacts, findMessages, findPeople } from './chat/find.ts'
 import { readPerson as readForChat, statistics } from './chat/look.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { openDb, type Db } from './db.ts'
 import { buildDocuments } from './documents/build.ts'
 import { personMarkdown } from './documents/person.ts'
@@ -22,7 +23,7 @@ let db: Db
 let ada: number
 let bo: number
 beforeEach(() => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'), 'w')
   importBatch(db, {
     people: [{ source: 'w', id: 'ada', name: 'Ada', nameSource: 'contacts' }, { source: 'w', id: 'bo', name: 'Bo', nameSource: 'profile' }],
     groups: [{ source: 'w', id: 'g', name: 'Book club', members: 12, people: ['ada', 'bo'] }],

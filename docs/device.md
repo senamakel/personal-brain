@@ -12,8 +12,8 @@ pnpm ingest:device --clean                        # delete the exported files
 ```
 
 Everything it prints is a count, a date range or a size, never a name or a text. `--no-llm` imports without sending
-anything to a model. A later `pnpm ingest` or `pnpm embed` without it does send cleaned messages, so look at the dry run first:
-it says how many and how many tokens.
+anything to a model. A source that is new stays off for AI until you [switch it on](guide.md#keep-people-and-sources-away-from-ai) under **Sources**,
+where you see how many messages and tokens that is. After that, `pnpm ingest` and `pnpm embed` send its cleaned messages.
 
 ## Permission
 
@@ -28,6 +28,7 @@ You can switch it off again after the export.
 | `contacts` | `Application Support/AddressBook` and its `Sources` | name, company, role, phone numbers, emails | your own card, postal addresses, birthdays, notes, photos, relatives, links, groups |
 | `whatsapp` | `Group Containers/group.net.whatsapp.WhatsApp.shared`: `ChatStorage`, `ContactsV2`, `LID`, `Biz/Biz` | text and captions in direct chats, and in groups what you and people you know wrote | media, calls, reactions, deleted messages, channels, status, bots, hidden chats |
 | `imessage` | `Messages/chat.db` | text in direct chats | companies and short numbers, spam, unknown numbers you never answered, reactions, deleted messages |
+| `apple-mail` | `Mail`: the index and the mails | text of mails with people, see [Mail](google.md) | newsletters, notifications, spam, trash, attached files, what is in your Gmail export |
 | `apple-notes` | `Group Containers/group.com.apple.notes/NoteStore.sqlite` | text of your own notes | locked and deleted notes, notes shared with others, attachments, drawings, tables |
 | `calendar` | `Group Containers/group.com.apple.calendar/Calendar.sqlitedb` | title, time and guests of meetings | places, links, passcodes, descriptions; events without guests, that you declined or that were cancelled; subscribed, holiday and birthday calendars; other people's meetings in calendars they share with you |
 | `reminders` | `Group Containers/group.com.apple.reminders/Container_v1/Stores` | title, text and due day of open reminders | finished ones (`--completed` adds them), deleted ones, shared lists, attachments |
@@ -41,7 +42,7 @@ None of these databases is encrypted, so no key is needed.
 Keychain, and macOS gives that one only to Telegram's own programs, without a question you could say yes to. Export from
 Telegram Desktop as JSON instead (see the [guide](guide.md)). The ids are the ones Telegram uses, so exports don't add duplicates.
 
-`--list` also shows if Mail, iCloud Drive, LINE and Signal are there. They are not imported.
+`--list` also shows if iCloud Drive, LINE and Signal are there. They are not imported.
 
 ## Options
 
@@ -120,8 +121,9 @@ sign out and in again on this Mac.
 
 - **Notes** are tagged `#private` as they are stored, in the scope `apple-notes`. The agents, the search documents and embeddings only use the
   `world` scope, so these notes stay out even if you remove the tag. Reminders are the same, in the scope `reminders`, and Notion's pages in `notion`.
-- **Titles of meetings.** The agents, the chat and the person documents only get dates and counts, such as "3 meetings, last on 2026-05-04". The names of people from
-  the calendar are like all other names: models can see them. The GraphQL query `events` does return titles, and so do `importedNotes` and `note` the notes, so a coding agent that asks for them gets them.
+- **Titles of meetings.** The agents, the chat and the person documents only get dates and counts, such as "3 meetings, last on 2026-05-04", and only after you
+  switched on Calendar or Calls on the Sources page. The names of people from
+  the calendar are like all other names: models can see them. The GraphQL query `events` at `/graphql` does return titles, and so do `importedNotes` and `note` the notes, so a coding agent that asks there gets them. At `/graphql/ai` there are no titles and no imported notes.
 - **One-time codes and automatic bank messages** are not exported. If they come in through another source, cleaning leaves them empty for everything that
   feeds a model. This knows common wordings in several languages and will miss some.
 - **Phone numbers and emails** are facts of kinds that the agents and documents skip. A message in which somebody writes a number is still a message.

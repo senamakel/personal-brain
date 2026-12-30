@@ -5,6 +5,9 @@ const toTag = (text: string) => text.trim().replace(/^#+/, '').toLowerCase().rep
 
 export const tagsOf = (props: Props): string[] => (Array.isArray(props.tags) ? props.tags.map(String) : [])
 
+/** The tag that keeps a note, or a person, away from AI models. The same as in server/props.ts. */
+export const isPrivateTag = (tag: string) => /^private(\/|$)/.test(tag)
+
 // Not after a letter, digit, / or &, so "C#" and links with a #fragment are left alone.
 const TAG = /(?<![\p{L}\p{N}/&#])#([\p{L}\p{N}_/-]+)/gu
 // "#12" is an issue number, not a tag.

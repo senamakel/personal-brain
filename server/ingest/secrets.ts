@@ -87,13 +87,13 @@ function hidePhrases(text: string) {
 }
 
 /** Whether the digits of a card number add up, so that an order number isn't taken for one. */
-function isCard(text: string) {
+export function isCard(text: string) {
   const digits = text.replace(/\D/g, '')
-  if (!/^(?:4|5[1-5]|2[2-7]|3[47]|6(?:011|5))/.test(digits)) return false
+  if (!/^(?:4|5[1-5]|2[2-7]|3[47]|6[025])/.test(digits)) return false
   const sum = [...digits].reverse().reduce((s, c, i) => s + (i % 2 ? (Number(c) * 2 > 9 ? Number(c) * 2 - 9 : Number(c) * 2) : Number(c)), 0)
   return sum % 10 === 0 && new Set(digits).size > 1
 }
-const CARD = /(?<![\w.,/+-])\d{4}(?:[ -]?\d){9,15}(?![\w/-])/g
+export const CARD = /(?<![\w.,/+-])\d{4}(?:[ -]?\d){9,15}(?![\w/-])/g
 
 /**
  * Replaces passwords, access keys, private keys, recovery phrases and card numbers, and keeps the rest of the text.

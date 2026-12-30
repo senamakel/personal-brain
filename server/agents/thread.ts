@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parentPort, workerData } from 'node:worker_threads'
+import { KeptPrivate } from '../ai/model-fetch.ts'
 import { openDb } from '../db.ts'
 import { flushTraces, startTrace, startTracing } from '../tracing.ts'
 import { runJob } from './agents.ts'
@@ -13,6 +14,8 @@ export type ThreadOptions = {
   once: boolean
   /** Jobs the whole pool may still start. */
   budget: Int32Array
+  /** Only jobs about people from this one */
+  source?: string
 }
 export type Report = {
   kind: JobKind
@@ -28,7 +31,7 @@ export type Report = {
 }
 
 const POLL_MS = 1_000
-const { once, budget } = workerData as ThreadOptions
+const { once, budget, source } = workerData as ThreadOptions
 const port = parentPort!
 const stop = new AbortController()
 port.once('message', () => stop.abort())
@@ -53,8 +56,9 @@ async function work(job: Job) {
     })
     report.rejected = rejected.map(({ proposal, reason }) => `${proposal.title}: ${reason}`)
   } catch (err) {
-    trace.end(stop.signal.aborted ? undefined : err)
-    if (stop.signal.aborted) {
+    trace.end(stop.signal.aborted || err instanceof KeptPrivate ? undefined : err)
+    // Without its lease, a job about someone who was just made private does not come back.
+    if (stop.signal.aborted || err instanceof KeptPrivate) {
       report.stopped = true
       release(db, job, usage)
     } else {
@@ -75,13 +79,13 @@ while (!stop.signal.aborted) {
     Atomics.add(budget, 0, 1)
     break
   }
-  const job = claim(db)
+  const job = claim(db, undefined, source)
   if (job) {
     await work(job)
     continue
   }
   Atomics.add(budget, 0, 1)
-  const { queued, running } = countJobs(db)
+  const { queued, running } = countJobs(db, source)
   if (once && queued + running === 0) break
   await pause(POLL_MS)
 }

@@ -10,6 +10,11 @@ const device = (name: string, description: string, source: string): Reader => ({
   name, kind: 'reader', description, command: `pnpm ingest:device ${source}`,
 })
 
+/** From the files you download from Google Takeout. */
+const google = (name: string, description: string, source: string): Reader => ({
+  name, kind: 'reader', description, command: `pnpm ingest:google path/to/takeout ${source}`,
+})
+
 /** The sources worth showing before there is any data. After adding a reader to sources/, add it here too. */
 export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
   linkedin: {
@@ -23,12 +28,15 @@ export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
   whatsapp: { label: 'WhatsApp', reader: device('WhatsApp reader', 'Reads chats and groups from WhatsApp on this Mac.', 'whatsapp') },
   imessage: { label: 'Messages', reader: device('Messages reader', 'Reads iMessage and SMS chats with people from this Mac.', 'imessage') },
   contacts: { label: 'Contacts', reader: device('Contacts reader', 'Reads names, companies, phone numbers and emails from the address book on this Mac.', 'contacts') },
+  'apple-mail': { label: 'Apple Mail', reader: device('Apple Mail reader', 'Reads mail with people from Mail on this Mac. Leaves out newsletters, notifications, quoted replies and what is in your Gmail export.', 'apple-mail') },
   'apple-notes': { label: 'Apple Notes', reader: device('Apple Notes reader', 'Reads your notes from this Mac. They are stored as private and no model sees them.', 'apple-notes') },
   calendar: { label: 'Calendar', reader: device('Calendar reader', 'Reads who you met and when from the calendars on this Mac. Places, links and descriptions stay out.', 'calendar') },
   reminders: { label: 'Reminders', reader: device('Reminders reader', 'Reads your open reminders from this Mac. They are stored as private and no model sees them.', 'reminders') },
   calls: { label: 'Calls', reader: device('Calls reader', 'Reads when you called people you already know, from this Mac.', 'calls') },
   notion: { label: 'Notion', reader: device('Notion reader', 'Reads the pages you wrote from the Notion app on this Mac, and with pnpm ingest:notion the rest from its API. They are stored as private and no model sees them.', 'notion') },
-  google: { label: 'Google' },
+  gmail: { label: 'Gmail', reader: google('Gmail reader', 'Reads mail with people from a Google Takeout export. Leaves out newsletters, notifications, quoted replies and signatures.', 'gmail') },
+  'google-contacts': { label: 'Google Contacts', reader: google('Google Contacts reader', 'Reads names, companies, phone numbers and emails from a Google Takeout export.', 'google-contacts') },
+  'google-chat': { label: 'Google Chat', reader: google('Google Chat reader', 'Reads direct chats from a Google Takeout export.', 'google-chat') },
   twitter: { label: 'Twitter / X' },
 }
 

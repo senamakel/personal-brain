@@ -1,18 +1,20 @@
-import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { openDb } from '../db.ts'
-import { withoutSecrets } from '../ingest/pipeline.ts'
+import { hideSecrets } from '../ingest/secrets.ts'
 import { buildDocuments } from '../documents/build.ts'
-import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
+import { estimateLlm, importBatch, runRules, withoutSecrets } from '../ingest/pipeline.ts'
+import { addMyAddresses } from '../mail/own.ts'
 import type { NameSource, PersonIn } from '../ingest/sources/types.ts'
 import { addressBook, type AddressBook } from './people.ts'
-import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
+import { DeviceError, deviceDir, NoAccess, removeOldCopies, writePrivate } from './snapshot.ts'
 import { calendar } from './sources/calendar.ts'
 import { calls } from './sources/calls.ts'
 import { readContacts } from './sources/contacts.ts'
+import { appleMail } from './sources/apple-mail.ts'
 import { deviceSources as SOURCES } from './sources/index.ts'
 import { imessage } from './sources/messages.ts'
 import { notion } from './sources/notion.ts'
@@ -35,7 +37,10 @@ changes the apps' own data, opens your database, or uses the network.
   --since <date>  Leave out anything before this day, such as 2025-01-01
   --groups <who>  Whose group messages: "known" is people you have a chat with or in your contacts, with your own
                   in between. "all" makes everybody in them a person, a number such as 15 only in groups with
-                  up to that many members, "none" leaves groups out. ${whatsapp.label}: known. ${imessage.label}: none
+                  up to that many members, "none" leaves groups out. ${whatsapp.label}: known. ${imessage.label}: none.
+                  ${appleMail.label}: none. Anything else adds what people you wrote to sent to groups or more than ten people
+  --answered      Mail: only with people you wrote to yourself
+  --wide          Mail: also shared addresses such as support@, and what looks automatic
   --country <XX>  Where phone numbers without a country code are from, such as DE
   --completed     Also finished reminders
   --shared        ${notion.label}: also pages that only others wrote in
@@ -95,16 +100,6 @@ function list(options: ReadOptions) {
   if (denied) console.log(`\n${permissionHelp()}`)
 }
 
-/** Written next to the real name first, so that a half-written file is never imported. */
-export function writePrivate(path: string, content: string) {
-  privateDir(resolve(path, '..'))
-  const temporary = `${path}.writing`
-  rmSync(temporary, { force: true })
-  writeFileSync(temporary, content, { mode: 0o600, flag: 'wx' })
-  chmodSync(temporary, 0o600)
-  renameSync(temporary, path)
-}
-
 export function toJsonl(original: DeviceBatch) {
   const batch = withoutSecrets(original)
   const lines = [
@@ -119,7 +114,9 @@ export function toJsonl(original: DeviceBatch) {
   return lines.map((line) => JSON.stringify(line)).join('\n') + '\n'
 }
 
-const choicesPath = (dir: string, source: string) => join(dir, `${source}-chats.txt`)
+export const maybeSameJson = (batch: DeviceBatch) => JSON.stringify(batch.maybeSame.map((m) => ({ ...m, name: hideSecrets(m.name) })), null, 2)
+
+export const choicesPath = (dir: string, source: string) => join(dir, `${source}-chats.txt`)
 /** Chats marked with "-". They stay left out until you change the file. */
 export function leftOut(dir: string, source: string) {
   const path = choicesPath(dir, source)
@@ -127,7 +124,7 @@ export function leftOut(dir: string, source: string) {
   return new Set(readFileSync(path, 'utf8').split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1).trim().split('\t')[0]))
 }
 export function chatList(chats: Chat[], out: Set<string>) {
-  const line = (c: Chat) => `${out.has(c.id) ? '-' : ' '}${c.id}\t${c.messages}\t${c.group ? 'group' : 'chat'}\t${c.name.replace(/\s+/g, ' ')}`
+  const line = (c: Chat) => `${out.has(c.id) ? '-' : ' '}${c.id}\t${c.messages}\t${c.group ? 'group' : 'chat'}\t${hideSecrets(c.name).replace(/\s+/g, ' ')}`
   return `# Put a "-" in front of a chat to leave it out. Columns: id, messages with text, kind, name.\n${[...chats].sort((a, b) => b.messages - a.messages).map(line).join('\n')}\n`
 }
 
@@ -139,6 +136,8 @@ export function rehearse(batch: DeviceBatch, known: PersonIn[] = []) {
   const db = openDb(':memory:')
   try {
     const count = () => {
+      // As if you had switched them on, to say what a model would get then.
+      db.exec('INSERT OR REPLACE INTO ai_sources SELECT DISTINCT source, 1 FROM people')
       runRules(db)
       buildDocuments(db)
       return db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
@@ -185,10 +184,10 @@ export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch, 
   if (batch.maybeSame.length) console.log(`  ${n(batch.maybeSame.length)} may be one of your contacts: same full name, but no phone number or email in common. Not linked`)
   console.log(
     llm.requests
-      ? `  Later, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
-      : '  Later, "pnpm ingest" would send nothing of this to a model',
+      ? `  Once you let AI read it, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
+      : '  Even if you let AI read it, "pnpm ingest" would send nothing of this to a model',
   )
-  console.log(`  Later, "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
+  console.log(`  And "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
 }
 
 function clean(dir: string) {
@@ -199,7 +198,7 @@ function clean(dir: string) {
 }
 
 /** Your address book makes names better, but the other sources also work without it. */
-function bookOf(options: ReadOptions): { book: AddressBook; people: PersonIn[] } | undefined {
+export function bookOf(options: ReadOptions): { book: AddressBook; people: PersonIn[] } | undefined {
   try {
     const { contacts } = readContacts(options)
     return { book: addressBook(contacts), people: contacts.map((c) => ({ source: 'contacts', ...c })) }
@@ -209,7 +208,7 @@ function bookOf(options: ReadOptions): { book: AddressBook; people: PersonIn[] }
   }
 }
 
-function groupsOf(value?: string): Groups | undefined {
+export function groupsOf(value?: string): Groups | undefined {
   if (value === undefined || value === 'none' || value === 'known' || value === 'all') return value
   if (/^[1-9]\d{0,4}$/.test(value)) return Number(value)
   throw new DeviceError('Write --groups as none, known, all, or a number of members')
@@ -230,7 +229,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     args,
     allowPositionals: true,
     options: {
-      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'string' }, choose: { type: 'boolean' }, clean: { type: 'boolean' }, completed: { type: 'boolean' }, shared: { type: 'boolean' }, people: { type: 'boolean' },
+      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'string' }, answered: { type: 'boolean' }, wide: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' }, completed: { type: 'boolean' }, shared: { type: 'boolean' }, people: { type: 'boolean' },
       since: { type: 'string' }, country: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   })
@@ -238,7 +237,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
   if (values.help || (!values.list && positionals.length === 0)) return console.log(USAGE)
   if (values.since && !(/^\d{4}-\d\d-\d\d$/.test(values.since) && !Number.isNaN(Date.parse(values.since)))) throw new DeviceError('Write --since as a date, such as 2025-01-01')
   if (values.country && !/^[A-Z]{2}$/.test(values.country)) throw new DeviceError('Write --country as two capital letters, such as DE')
-  const options: ReadOptions = { home, dir, since: values.since, groups: groupsOf(values.groups), country: values.country, completed: values.completed, shared: values.shared, contacts: values.people }
+  const options: ReadOptions = { home, dir, since: values.since, groups: groupsOf(values.groups), answered: values.answered, wide: values.wide, country: values.country, completed: values.completed, shared: values.shared, contacts: values.people }
   removeOldCopies(dir)
   if (values.list) return list(options)
 
@@ -252,7 +251,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     if (state === 'missing') throw new DeviceError(`${s.label} is not on this Mac.`)
     if (state === 'denied') throw new NoAccess(`${s.label} can't be read.`)
   }
-  const known = chosen.some((s) => [whatsapp, imessage, calendar, calls].includes(s)) ? bookOf(options) : undefined
+  const known = chosen.some((s) => [whatsapp, imessage, appleMail, calendar, calls].includes(s)) ? bookOf(options) : undefined
   options.book = known?.book
   options.names = chosen.includes(imessage) ? namesOf(options) : undefined
   const written: string[] = []
@@ -269,10 +268,12 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     if (values['dry-run']) continue
     const path = join(dir, `${source.name}.jsonl`)
     writePrivate(path, toJsonl(batch))
-    if (batch.maybeSame.length) writePrivate(join(dir, `${source.name}-maybe-same.json`), JSON.stringify(batch.maybeSame, null, 2))
+    if (batch.maybeSame.length) writePrivate(join(dir, `${source.name}-maybe-same.json`), maybeSameJson(batch))
+    if (batch.own && addMyAddresses(dir, batch.own)) console.log('  Found addresses of yours. If you also export Gmail, run "pnpm ingest:google" again, so that they are not taken for other people.')
     written.push(`data/device/${source.name}.jsonl`)
   }
-  if (written.length) howToImport(written)
+  if (!written.length) return
+  howToImport(written)
 }
 
 export function howToImport(written: string[]) {

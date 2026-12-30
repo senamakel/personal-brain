@@ -4,6 +4,8 @@ import { AIMessage, type BaseMessage } from '@langchain/core/messages'
 import type { ClientTool } from '@langchain/core/tools'
 import { createAgent, createMiddleware, modelCallLimitMiddleware, tool } from 'langchain'
 import { z } from 'zod'
+import { deep, hideNames, unchanged } from '../ai/access.ts'
+import { checkedBy, KeptPrivate } from '../ai/model-fetch.ts'
 import type { Db } from '../db.ts'
 import type { Embedder } from '../documents/client.ts'
 import { meaningSearch } from '../documents/search.ts'
@@ -25,6 +27,8 @@ export type Context = {
   trace?: Trace
   today?: Date
   signal?: AbortSignal
+  /** Throws if something was kept away from AI since the job started: what the agent has read may include it. Set by runJob. */
+  check?: () => void
 }
 type Verdict = { approve: boolean; score: number; reason: string }
 export type Outcome = { approved: Approved[]; rejected: { proposal: Proposal; reason: string }[] }
@@ -194,22 +198,24 @@ function makeTool<T extends z.ZodRawShape>(
   description: string,
   shape: T,
   fn: (args: z.output<z.ZodObject<T>>) => unknown,
+  hide: (text: string) => string,
   /** Ends the run once this tool succeeds. */
   returnDirect = false,
 ) {
-  return tool(async (args: any) => JSON.stringify(await fn(args)), { name, description, schema: z.object(shape), returnDirect }) as ClientTool
+  return tool(async (args: any) => JSON.stringify(deep(await fn(args), hide)), { name, description, schema: z.object(shape), returnDirect }) as ClientTool
 }
 
 const asText = (m: BaseMessage) => ({ role: m.type, content: m.content, ...(AIMessage.isInstance(m) && m.tool_calls?.length && { tool_calls: m.tool_calls }) })
 
 /** Counts tokens as they are spent, so failed jobs are accounted for too, and traces every call. The next call shows what the tools returned. */
-const meter = ({ usage, signal, model }: Context, trace: Trace) => {
+const meter = ({ usage, signal, model, check }: Context, trace: Trace) => {
   const name = (model as { model?: string }).model ?? 'unknown'
   // However the abort surfaces, it isn't the model's fault.
   const reason = (err: unknown) => (signal?.aborted ? new DOMException('Stopped', 'AbortError') : err)
   return createMiddleware({
     name: 'Meter',
     wrapModelCall: async (request, next) => {
+      check?.()
       const call = trace.call({ model: name, input: [request.systemMessage, ...request.messages].map(asText) })
       try {
         const message = await next(request)
@@ -237,8 +243,10 @@ function dateLine(now: Date) {
   return `Today is ${now.toLocaleDateString('en-GB', { dateStyle: 'full' })}. Next month is ${next.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}, which is still ahead.`
 }
 
-async function run(ctx: Context, name: AgentName | 'critic', systemPrompt: string, maxCalls: number, input: object, tools: ClientTool[]) {
+async function run(ctx: Context, name: AgentName | 'critic', systemPrompt: string, maxCalls: number, input: object, toolsWith: (hide: (text: string) => string) => ClientTool[]) {
   disableTracing()
+  const hide = hideNames(ctx.db)
+  const tools = toolsWith(hide)
   const world = readWorld(ctx.db)
   const trace = (ctx.trace ?? NO_TRACE).agent(name)
   const agent = createAgent({
@@ -248,7 +256,7 @@ async function run(ctx: Context, name: AgentName | 'critic', systemPrompt: strin
     middleware: [modelCallLimitMiddleware({ runLimit: maxCalls }), meter(ctx, trace)],
   })
   // JSON, so that a message can't pretend to be something other than a message.
-  const messages = [{ role: 'user' as const, content: JSON.stringify(world.length ? { ...input, user_is_working_on: world } : input) }]
+  const messages = [{ role: 'user' as const, content: JSON.stringify(deep(world.length ? { ...input, user_is_working_on: world } : input, hide)) }]
   try {
     await agent.invoke({ messages }, { signal: ctx.signal, recursionLimit: 100 })
   } finally {
@@ -273,10 +281,10 @@ function proposals(ctx: Context, max: number) {
 }
 
 /** The tool if it can be used, to spread into a list. If the service fails it still finds words. */
-const meaningTool = (ctx: Context, description: string, limits: { scope: string; person?: number; not?: number }) =>
+const meaningTool = (ctx: Context, hide: (text: string) => string, description: string, limits: { scope: string; person?: number; not?: number }) =>
   ctx.embedder
     ? [makeTool('search_by_meaning', `${description} Returns parts of chats, closest first.`, { query: meaning }, ({ query }) =>
-        searchByMeaning(ctx.db, today(ctx), ctx.embedder!, { query, ...limits, signal: ctx.signal, trace: ctx.trace, usage: ctx.usage }))]
+        searchByMeaning(ctx.db, today(ctx), ctx.embedder!, { query, ...limits, signal: ctx.signal, trace: ctx.trace, usage: ctx.usage }), hide)]
     : []
 
 async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
@@ -292,22 +300,24 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
     possible_matches: searchFacts(db, now, { words: wanted.map((f) => f.value).join(' '), scope, kinds: ['need', 'offer'], not: id }),
     existing_insights: readInsights(db, [id], 'matchmaker'),
   }
-  await run(ctx, 'matchmaker', MATCHMAKER, LIMITS.agentCalls, input, [
+  await run(ctx, 'matchmaker', MATCHMAKER, LIMITS.agentCalls, input, (hide) => [
     makeTool(
       'search_facts',
       'Search short facts about everyone else, best matches first.',
       { words, kinds: z.array(z.enum(FACT_KINDS)).optional().describe('Only these kinds. Leave out for all.') },
       ({ words, kinds }) => searchFacts(db, now, { words, scope, kinds, not: id }),
+      hide,
     ),
     makeTool(
       'search_messages',
       "Search everyone else's messages. Returns messages matching any of the words, best first.",
       { words },
       ({ words }) => searchMessages(db, now, { words, scope, not: id }),
+      hide,
     ),
-    ...meaningTool(ctx, "Search everyone else's chats by meaning.", { scope, not: id }),
+    ...meaningTool(ctx, hide, "Search everyone else's chats by meaning.", { scope, not: id }),
     makeTool('read_person', "Read someone's facts and latest messages.", { person_id: personId }, ({ person_id }) =>
-      scopeOf(db, person_id) === scope ? readPerson(db, now, person_id, { groups: true }) : null,
+      scopeOf(db, person_id) === scope ? readPerson(db, now, person_id, { groups: true }) : null, hide,
     ),
     makeTool(
       'propose_insight',
@@ -315,6 +325,7 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
       { other_person_id: personId, ...insight },
       ({ other_person_id, title, body, message_ids }) =>
         propose({ agent: 'matchmaker', personIds: [id, other_person_id], messageIds: message_ids, title, body }),
+      hide,
     ),
   ])
   return accepted
@@ -328,20 +339,22 @@ async function followUp(ctx: Context, id: number): Promise<Proposal[]> {
   const { accepted, propose } = proposals(ctx, 1)
   const agent = haveIWrittenTo(db, id) ? 'follow-up' : 'second-look'
   // It only gets this one chat, so nobody's message can pull in someone else's.
-  await run(ctx, agent, agent === 'follow-up' ? FOLLOW_UP : SECOND_LOOK, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id], agent) }, [
+  await run(ctx, agent, agent === 'follow-up' ? FOLLOW_UP : SECOND_LOOK, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id], agent) }, (hide) => [
     makeTool(
       'search_messages',
       'Search the whole chat with this person, including messages older than the ones you were given.',
       { words },
       ({ words }) => searchMessages(db, now, { words, person: id }),
+      hide,
     ),
-    ...meaningTool(ctx, 'Search the whole chat with this person by meaning.', { scope: scopeOf(db, id)!, person: id }),
+    ...meaningTool(ctx, hide, 'Search the whole chat with this person by meaning.', { scope: scopeOf(db, id)!, person: id }),
     makeTool(
       'propose_insight',
       'Propose the next step for the user.',
       insight,
       ({ title, body, message_ids }) =>
         propose({ agent, personIds: [id], messageIds: message_ids, title, body }),
+      hide,
       true,
     ),
   ])
@@ -360,7 +373,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
   }
   const good = Object.keys(FINDINGS[agent].good)
   let verdict: Verdict | undefined
-  await run(ctx, 'critic', criticPrompt(agent), LIMITS.criticCalls, input, [
+  await run(ctx, 'critic', criticPrompt(agent), LIMITS.criticCalls, input, (hide) => [
     makeTool(
       'search_messages',
       'Search the chat with one of the people in the insight, for example to see if something was settled.',
@@ -369,6 +382,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
         if (!personIds.includes(person_id)) throw new Error('That person is not part of this insight')
         return searchMessages(db, now, { words, person: person_id })
       },
+      hide,
     ),
     makeTool(
       'decide',
@@ -382,6 +396,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
         verdict ??= { approve: good.includes(finding) && score >= MIN_SCORE[agent], reason: `${finding} (${score}): ${reason}`, score }
         return 'Done.'
       },
+      hide,
       true,
     ),
   ])
@@ -389,9 +404,21 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
   return verdict
 }
 
-/** Runs one job: an agent proposes, the critic decides. Nothing is stored here. */
+/** Runs one job: an agent proposes, the critic decides. Nothing is stored here. Throws KeptPrivate if the rule became stricter meanwhile. */
 export async function runJob(ctx: Context, job: Pick<Job, 'kind' | 'personId'>): Promise<Outcome> {
-  ctx = { embedder: meaningSearch(ctx.db), ...ctx }
+  const check = unchanged(ctx.db)
+  try {
+    const outcome = await checkedBy(check, () => work({ embedder: meaningSearch(ctx.db), ...ctx, check }, job))
+    check()
+    return outcome
+  } catch (err) {
+    // LangChain wraps errors in its own, so ask again instead of looking at this one.
+    check()
+    throw err
+  }
+}
+
+async function work(ctx: Context, job: Pick<Job, 'kind' | 'personId'>): Promise<Outcome> {
   const proposed = await (job.kind === 'matchmaker' ? matchmaker : followUp)(ctx, job.personId)
   const outcome: Outcome = { approved: [], rejected: [] }
   for (const proposal of proposed) {

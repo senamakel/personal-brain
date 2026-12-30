@@ -3,6 +3,8 @@ import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.
 import { GraphQLError, GraphQLScalarType } from 'graphql'
 import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
+import { inheritPrivate } from './ai/access.ts'
+import { aiResolvers, aiTypes } from './ai/schema.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { chatResolvers, chatTypes } from './chat/schema.ts'
 import { topics } from './topics.ts'
@@ -268,8 +270,8 @@ export function buildSchema(db: Db) {
   const { rename, ...groups } = groupResolvers(db, MESSAGES)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, eventTypes, noteTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), eventResolvers(db), noteResolvers(db), groups, {
+    typeDefs: [typeDefs, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes],
+    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), groups, {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -386,6 +388,7 @@ export function buildSchema(db: Db) {
             'INSERT INTO people (name, company, role, email, source, notes) VALUES (?, ?, ?, ?, ?, ?)',
             i.name, i.company ?? null, i.role ?? null, i.email ?? null, i.source, i.notes ?? null,
           )
+          inheritPrivate(db, Number(lastInsertRowid) - 1)
           rebuild(db, 'PERSON', lastInsertRowid)
           return personById(lastInsertRowid)
         },

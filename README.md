@@ -42,12 +42,17 @@ download, straight into one SQLite file on your computer. No cloud account, and 
 
 | Works today | Landing next |
 | --- | --- |
-| **WhatsApp**, groups included | **Gmail**, Google Contacts and Google Chat |
-| **iMessage** and SMS | **Google and Apple Calendar**, Reminders, calls |
-| **Contacts** on your Mac and iCloud | **Notion** |
-| **Apple Notes**, always private | **Slack** |
-| **LinkedIn** and **Telegram** exports | **Granola** meeting notes |
-| Anything you can turn into JSONL | **Apple Mail** |
+| **WhatsApp**, groups included | **Slack** |
+| **iMessage** and SMS | **Granola** meeting notes |
+| **Contacts** on your Mac and iCloud | |
+| **Gmail**, Google Contacts and Google Chat | |
+| **Apple Mail** | |
+| **Calendar** on your Mac, with the Google calendars synced to it | |
+| **Reminders** and **calls** on your Mac | |
+| **Apple Notes**, always private | |
+| **Notion**, always private | |
+| **LinkedIn** and **Telegram** exports | |
+| Anything you can turn into JSONL | |
 
 Passwords, API keys, private keys and wallet recovery phrases are cut out on the way in, before anything is stored.
 
@@ -117,7 +122,9 @@ pnpm dev                        # http://localhost:5173
 Or run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that records every
 model call and a Usage page that adds up the cost.
 
-On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts and Apple Notes directly. [How that works](docs/device.md)
+On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts, Mail, Calendar, Reminders, calls and Apple Notes directly. [How that works](docs/device.md)
+For Gmail, Google Contacts and Google Chat, `pnpm ingest:google` reads a Google Takeout export. [How that works](docs/google.md)
+For Notion, `pnpm ingest:notion` reads its Mac app and, with a token of yours, the rest from its API. [How that works](docs/notion.md)
 
 ## How it works
 
@@ -147,6 +154,7 @@ under **My world**, and they use it to judge what is worth your time.
 - Your messages live in one SQLite file on your computer. The app only listens on localhost.
 - Cleaned messages do go to a model when you run the AI steps. On OpenRouter, only to hosts that don't keep them or
   train on them. Use a local model and they never leave your computer.
+- You decide what AI may read, per source and per person. A new source is off until you switch it on. [How it works](docs/guide.md#keep-people-and-sources-away-from-ai)
 - Notes tagged `#private` are never sent to a model.
 - Nothing that costs money starts by itself.
 

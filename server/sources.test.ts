@@ -2,10 +2,11 @@
 import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from './db.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { buildSchema } from './schema.ts'
 
 let db: Db
-beforeEach(() => void (db = openDb(':memory:')))
+beforeEach(() => void (db = switchOn(openDb(':memory:'))))
 
 async function ask() {
   const query = `{
@@ -38,7 +39,7 @@ test('each source has its own numbers, and what you added yourself is not a sour
 
   const { sources } = await ask()
   expect(sources.map((s: any) => [s.source, s.status])).toEqual([
-    ['telegram', 'active'], ['linkedin', 'active'], ['email', 'active'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-notes', 'ready'], ['calendar', 'ready'], ['reminders', 'ready'], ['calls', 'ready'], ['notion', 'ready'], ['google', 'planned'], ['twitter', 'planned'],
+    ['telegram', 'active'], ['linkedin', 'active'], ['email', 'active'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-mail', 'ready'], ['apple-notes', 'ready'], ['calendar', 'ready'], ['reminders', 'ready'], ['calls', 'ready'], ['notion', 'ready'], ['gmail', 'ready'], ['google-contacts', 'ready'], ['google-chat', 'ready'], ['twitter', 'planned'],
   ])
   const [telegram, linkedin, email] = sources
   // The match has two people from here, and counts once. Broken dates count as messages, not as a period.
@@ -89,7 +90,7 @@ test('a source can have nothing but notes, or only people', async () => {
   const { sources, strayImports } = await ask()
   expect(sources.map((s: any) => [s.label, s.status, s.people, s.notes])).toEqual([
     ['Contacts', 'active', 1, 0], ['Google', 'active', 0, 1], ['Journal', 'active', 0, 2],
-    ['LinkedIn', 'ready', 0, 0], ['Telegram', 'ready', 0, 0], ['WhatsApp', 'ready', 0, 0], ['Messages', 'ready', 0, 0], ['Apple Notes', 'ready', 0, 0], ['Calendar', 'ready', 0, 0], ['Reminders', 'ready', 0, 0], ['Calls', 'ready', 0, 0], ['Notion', 'ready', 0, 0], ['Twitter / X', 'planned', 0, 0],
+    ['LinkedIn', 'ready', 0, 0], ['Telegram', 'ready', 0, 0], ['WhatsApp', 'ready', 0, 0], ['Messages', 'ready', 0, 0], ['Apple Mail', 'ready', 0, 0], ['Apple Notes', 'ready', 0, 0], ['Calendar', 'ready', 0, 0], ['Reminders', 'ready', 0, 0], ['Calls', 'ready', 0, 0], ['Notion', 'ready', 0, 0], ['Gmail', 'ready', 0, 0], ['Google Contacts', 'ready', 0, 0], ['Google Chat', 'ready', 0, 0], ['Twitter / X', 'planned', 0, 0],
   ])
   expect(sources[2]).toMatchObject({ lastImportAt: '2026-01-02 00:00:00', imports: [{ notes: 2 }] })
   expect(strayImports).toEqual([])

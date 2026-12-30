@@ -53,11 +53,38 @@ test('an import never stores a secret, in no table and not in the search index',
   importBatch(db, {
     people: [{ source: 'x', id: 'a', name: 'Ada' }], skipped: {},
     messages: [{ source: 'x', id: '1', personId: 'a', fromMe: false, body: 'The password: hunter2, bye', sentAt: '2026-01-01T00:00:00Z' }],
+    // A title and the name in an invitation are all the text of a meeting that is kept.
+    events: [{ source: 'z', id: 'e', kind: 'meeting', title: 'Demo, password: hunter2', startsAt: '2026-01-01T00:00:00Z', others: 1, people: [{ handle: 'bo@x.test', name: 'Bo, pw: hunter2', counts: true }] }],
     notes: [{ source: 'y', id: '1', title: 'Wifi pw: hunter2', body: 'password: hunter2', createdAt: '2026-01-01T00:00:00Z' }],
   })
   runRules(db)
-  expect(JSON.stringify([db.prepare('SELECT * FROM messages').all(), db.prepare('SELECT * FROM notes').all()])).not.toContain('hunter2')
+  expect(JSON.stringify([db.prepare('SELECT * FROM messages').all(), db.prepare('SELECT * FROM notes').all(), db.prepare('SELECT * FROM events').all(), db.prepare('SELECT * FROM people').all()])).not.toContain('hunter2')
   expect(db.prepare("SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH 'hunter2'").get()).toEqual({ n: 0 })
+  expect(db.prepare('SELECT title FROM events').get()).toEqual({ title: 'Demo, password: [secret]' })
+  expect(db.prepare("SELECT email FROM people WHERE source = 'z'").get()).toEqual({ email: 'bo@x.test' })
+})
+
+test('a page from Notion: no secret is stored, scrubbing cuts out one that was, and its link, id and people stay', () => {
+  const db = openDb(':memory:')
+  const id = '0f1e2d3c-4b5a-4968-8776-655443322110'
+  const url = `https://www.notion.so/${id.replaceAll('-', '')}`
+  const importIt = () => importBatch(db, {
+    people: [{ source: 'notion', id: 'ada@x.example', name: 'Ada, pw: hunter2', email: 'ada@x.example', role: 'Role, password: hunter2', company: 'Orbit, password: hunter2' }], messages: [], skipped: {},
+    notes: [{ source: 'notion', id, title: 'Wifi, pw: hunter2', body: 'password: hunter2', path: 'Home / Wifi, password: hunter2', url, createdAt: '2026-01-01T00:00:00Z', editedAt: '2026-01-02T00:00:00.000Z', mentions: ['ada@x.example'] }],
+  })
+  const all = () => ['people', 'notes', 'facts', 'note_people'].map((t) => db.prepare(`SELECT * FROM ${t}`).all())
+  expect(importIt().notes).toBe(1)
+  const clean = all()
+  expect(JSON.stringify(clean)).not.toContain('hunter2')
+  expect(JSON.parse((clean[1][0] as any).props)).toEqual({ tags: ['private'], imported_id: id, edited: '2026-01-02T00:00:00.000Z', url, path: 'Home / Wifi, password: [secret]' })
+  expect(clean[3]).toHaveLength(1)
+  // As if it had been stored before a rule for it existed.
+  db.exec("UPDATE notes SET title = replace(title, '[secret]', 'hunter2'), body = replace(body, '[secret]', 'hunter2'), props = replace(props, '[secret]', 'hunter2')")
+  db.exec("UPDATE people SET name = replace(name, '[secret]', 'hunter2'), role = replace(role, '[secret]', 'hunter2'), company = replace(company, '[secret]', 'hunter2')")
+  expect(scrub(db, true)).toMatchObject({ notes: 1, people: 1 })
+  expect(all()).toEqual(clean)
+  expect(importIt().notes).toBe(0)
+  expect(all()).toEqual(clean)
 })
 
 test('scrubbing cleans what was stored before, everywhere, and finds nothing the second time', () => {
@@ -66,14 +93,15 @@ test('scrubbing cleans what was stored before, everywhere, and finds nothing the
     INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at) VALUES (1, 1, 'x', 'password: hunter2', 'password: hunter2', '2026-01-01'), (2, 1, 'x', 'all good', 'all good', '2026-01-01');
     INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (1, 1, 'need', 'pw: hunter2', 'm'), (1, 1, 'need', 'pw: hunter22', 'm');
     INSERT INTO insights (title, body, score) VALUES ('t', 'password: hunter2', 1);
+    INSERT INTO events (source, external_id, kind, title, starts_at) VALUES ('z', 'e', 'meeting', 'Demo, password: hunter2', '2026-01-01'), ('z', 'c', 'call', NULL, '2026-01-01');
     INSERT INTO chats VALUES (1, 'password: hunter2', 1);
     INSERT INTO chat_messages (chat_id, role, parts, created_at) VALUES (1, 'user', '[{"type":"text","text":"password: hunter2"}]', 1);`)
-  expect(scrub(db, false)).toMatchObject({ messages: 1, facts: 2 })
+  expect(scrub(db, false)).toMatchObject({ messages: 1, facts: 2, events: 1 })
   expect(db.prepare('SELECT body FROM messages WHERE id = 1').get()).toEqual({ body: 'password: hunter2' })
   scrub(db, true)
-  const all = ['people', 'messages', 'facts', 'insights', 'chats', 'chat_messages'].map((t) => db.prepare(`SELECT * FROM ${t}`).all())
+  const all = ['people', 'messages', 'facts', 'insights', 'chats', 'chat_messages', 'events'].map((t) => db.prepare(`SELECT * FROM ${t}`).all())
   expect(JSON.stringify(all)).not.toContain('hunter2')
-  expect(all.map((rows) => rows.length)).toEqual([1, 2, 1, 1, 1, 1])
+  expect(all.map((rows) => rows.length)).toEqual([1, 2, 1, 1, 1, 1, 2])
   expect(JSON.parse((all[0][0] as any).props)).toEqual({ wifi: 'password: [secret]', tags: ['a'] })
   expect(Object.values(scrub(db, false)).every((n) => n === 0)).toBe(true)
 })

@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest'
 import { isPlanted } from '../agents/planted.ts'
 import { openDb } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { compact, toMarkdown } from './clean.ts'
 import { runLlm, runRules } from './pipeline.ts'
 
@@ -45,7 +46,7 @@ test('formatting does not hide an order to an AI', () => {
 })
 
 test('better cleaning redoes old messages without paying for them again', async () => {
-  const db = openDb(':memory:')
+  const db = switchOn(openDb(':memory:'))
   db.exec(`INSERT INTO people (id, name, source) VALUES (1, 'Ada', 't');
     INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at, extracted_at) VALUES
       (1, 1, 't', '<p>We need a <b>designer</b> soon</p>', 'old', '2026-01-01', '2026-01-02')`)

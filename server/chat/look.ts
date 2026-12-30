@@ -1,5 +1,8 @@
+import { deep, withheld } from '../ai/access.ts'
 import { contactWith } from '../events.ts'
 import type { Db } from '../db.ts'
+import { hideContacts } from '../documents/text.ts'
+import { SOURCES } from '../ingest/catalog.ts'
 import { dashboardResolvers } from '../dashboard.ts'
 import { pipelines } from '../pipelines.ts'
 import { openGroup } from '../groups.ts'
@@ -41,7 +44,7 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
   return {
     person_id: p.id, name: p.name, role: p.role, company: p.company, source: p.source, tags: tagsOf(parseProps(p.props)),
     topic: topics(db).find((t) => t.people.includes(String(id)))?.name ?? null,
-    ...(Object.keys(props).length && { properties: props }),
+    ...(Object.keys(props).length && { properties: deep(props, hideContacts) }),
     ...(notes && { notes_by_the_user: notes }),
     facts_in_total: factTotal,
     facts: facts.map(({ kind, value, message_id, date, said_in_a_group }) => ({ kind, value, message_id, date, ...(said_in_a_group && { said_in_a_group }) })),
@@ -87,9 +90,11 @@ export function findInsights(db: Db, today: Date, filter: InsightFilter, limit =
 export function readNotes(db: Db, includeDone: boolean) {
   const rows = db.prepare("SELECT kind, title, body, done, props FROM notes WHERE scope = 'world' ORDER BY done, id").all() as Row[]
   const shared = rows.filter((n) => !isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }))
+  // "main", because on the chat's connection the plain table has no private ones.
+  const { n: all } = db.prepare("SELECT count(*) AS n FROM main.notes WHERE scope = 'world'").get() as { n: number }
   const wanted = shared.filter((n) => includeDone || !n.done)
   const notes = wanted.slice(0, 40).map((n) => ({ kind: n.kind, title: n.title, body: cut(n.body, 800), done: Boolean(n.done), tags: tagsOf(parseProps(n.props)) }))
-  return { total: wanted.length, shown: notes.length, private_notes_you_cannot_see: rows.length - shared.length, notes }
+  return { total: wanted.length, shown: notes.length, private_notes_you_cannot_see: all - shared.length, notes }
 }
 
 export function statistics(db: Db, source: string | null) {
@@ -121,10 +126,23 @@ export function statistics(db: Db, source: string | null) {
   }
 }
 
+/** What the model can say about the gaps: how many, never who. A source is named only if it is one of the well-known ones. */
+export function keptAway(db: Db) {
+  const all = withheld(db)
+  const off = all.filter((w) => w.off)
+  return {
+    people_kept_private: all.reduce((n, w) => n + w.privatePeople, 0),
+    sources_switched_off: off.length,
+    ...(off.length && { switched_off: off.map((w) => w.source).filter((s) => Object.hasOwn(SOURCES, s)) }),
+  }
+}
+
 export function pipelineStatus(db: Db) {
+  const off = new Set(withheld(db).filter((w) => w.off).map((w) => w.source))
   const failed = db.prepare("SELECT kind, error, count(*) AS jobs FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 5").all() as Row[]
   return {
-    sources: pipelines(db).map((p) => ({
+    not_visible_to_you: keptAway(db),
+    sources: pipelines(db).filter((p) => !off.has(p.source)).map((p) => ({
       source: p.source, status: p.status, people: p.people, messages: p.messages, last_import: day(p.lastImportAt),
       ...(p.status === 'active' && { stages: p.stages.map(({ key, done, pending, failed, output }) => ({ stage: key, done, pending, failed, output })) }),
       ...(p.status === 'ready' && { how_to_import: p.command }),

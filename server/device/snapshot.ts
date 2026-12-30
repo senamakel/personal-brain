@@ -1,5 +1,5 @@
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, closeSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, closeSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
@@ -10,6 +10,16 @@ export function privateDir(path = deviceDir()) {
   mkdirSync(path, { recursive: true, mode: 0o700 })
   chmodSync(path, 0o700)
   return path
+}
+
+/** Written next to the real name first, so that a half-written file is never imported. */
+export function writePrivate(path: string, content: string) {
+  privateDir(resolve(path, '..'))
+  const temporary = `${path}.writing`
+  rmSync(temporary, { force: true })
+  writeFileSync(temporary, content, { mode: 0o600, flag: 'wx' })
+  chmodSync(temporary, 0o600)
+  renameSync(temporary, path)
 }
 
 /** A problem to tell the user about in plain words, without a stack trace. */

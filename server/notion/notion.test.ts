@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { readWorld } from '../agents/read.ts'
 import { readNotes } from '../chat/look.ts'
 import { runSql } from '../chat/sql.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { openDb, type Db } from '../db.ts'
 import { main as device } from '../device/cli.ts'
 import { notion } from '../device/sources/notion.ts'
@@ -301,7 +302,8 @@ test('a file can not bring in a link that runs something', () => {
 
 test('no model path sees a page: documents, agents, chat, SQL and the text about a person', async () => {
   importBatch(db, { people: [{ source: 'linkedin', id: 'ada', name: 'Ada', emails: ['ada@orbit.example'] }], messages: [], skipped: {}, notes: [note({ title: 'ZEBRATITLE', body: 'ZEBRATEXT', path: 'ZEBRAPATH', mentions: ['ada@orbit.example'] })] })
-  // Not even without the tag.
+  // Not even without the tag, and with everything switched on.
+  switchOn(db, 'linkedin', 'notion')
   db.exec("UPDATE notes SET props = json_remove(props, '$.tags')")
   runRules(db)
   buildDocuments(db)

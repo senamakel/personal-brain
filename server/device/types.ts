@@ -26,6 +26,10 @@ export type ReadOptions = {
    * in groups with up to that many members. Each app has its own default.
    */
   groups?: Groups
+  /** Mail: only with people you wrote to yourself. */
+  answered?: boolean
+  /** Mail: also shared addresses such as support@, and what looks automatic. */
+  wide?: boolean
   /** Ids of chats you left out. */
   without?: Set<string>
   book?: AddressBook
@@ -48,6 +52,8 @@ export type DeviceBatch = Batch & {
   maybeSame: { id: string; contact: string; name: string }[]
   /** What else to say about it. Counts and dates only. */
   remarks?: string[]
+  /** Mail: the addresses that are yours. */
+  own?: string[]
 }
 export const emptyDeviceBatch = (): DeviceBatch => ({ people: [], messages: [], notes: [], events: [], skipped: {}, chats: [], maybeSame: [] })
 

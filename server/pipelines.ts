@@ -1,4 +1,5 @@
 import type { Db } from './db.ts'
+import { withheld } from './ai/access.ts'
 import { embedConfig } from './documents/config.ts'
 import { countDocuments } from './documents/embed.ts'
 import { AGENTS, CLEANERS, CRITIC, DOCUMENT_BUILDER, embeddingModel, EXTRACTORS, factModel, jsonlReader, SOURCES, type ToolInfo } from './ingest/catalog.ts'
@@ -28,6 +29,8 @@ export const pipelineTypes = /* GraphQL */ `
     pending: Int!
     "Only tracked for agents. A failed extraction stays pending."
     failed: Int!
+    "Messages kept away from AI, by person or because the source is off. Only for extract and embed."
+    skipped: Int!
     "Only stored for agents"
     tokens: Int!
     cost: Float!
@@ -52,7 +55,7 @@ export const pipelineTypes = /* GraphQL */ `
   }
 `
 
-type Counts = { done?: number; pending?: number; failed?: number; tokens?: number; cost?: number; output?: number }
+type Counts = { done?: number; pending?: number; failed?: number; skipped?: number; tokens?: number; cost?: number; output?: number }
 type PeopleRow = { source: string; n: number; last: string }
 type MessageRow = { source: string; n: number; cleaned: number; extracted: number }
 type FactRow = { source: string; origin: string; kind: string; n: number }
@@ -63,7 +66,7 @@ export const labelOf = (source: string) => (Object.hasOwn(SOURCES, source) ? SOU
 const STATUSES = ['active', 'ready', 'planned']
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 const stage = (key: string, label: string, counts: Counts, tools: (ToolInfo & Counts)[]) => ({
-  key, label, done: 0, pending: 0, failed: 0, tokens: 0, cost: 0, output: 0, ...counts, tools,
+  key, label, done: 0, pending: 0, failed: 0, skipped: 0, tokens: 0, cost: 0, output: 0, ...counts, tools,
 })
 
 export function pipelines(db: Db) {
@@ -87,6 +90,8 @@ export function pipelines(db: Db) {
 
   const embedder = embedConfig()
   const documents = countDocuments(db, embedder)
+  const unread = new Map(all<{ source: string; n: number }>('SELECT channel AS source, count(*) AS n FROM ai_messages WHERE extracted_at IS NULL GROUP BY 1').map((r) => [r.source, r.n]))
+  const kept = new Map(withheld(db).map((w) => [w.source, w.off ? w.messages : w.privateMessages]))
 
   const sources = new Set([...Object.keys(SOURCES), ...people.map((p) => p.source), ...messages.map((m) => m.source)])
   return [...sources]
@@ -125,14 +130,14 @@ export function pipelines(db: Db) {
             ...CLEANERS.map((tool) => ({ ...tool, ...cleaning })),
             ...Object.entries(EXTRACTORS).map(([kind, tool]) => ({ ...tool, output: sum(byRule.filter((f) => f.kind === kind).map((f) => f.n)) })),
           ]),
-          stage('extract', 'Extract facts', { done: extracted, pending: texts - extracted, output: sum(byModel.map((f) => f.n)) },
+          stage('extract', 'Extract facts', { done: extracted, pending: unread.get(source) ?? 0, skipped: kept.get(source) ?? 0, output: sum(byModel.map((f) => f.n)) },
             byModel.length
               ? [...new Set(byModel.map((f) => f.origin))].map((model) => ({
                   ...factModel(model), output: sum(byModel.filter((f) => f.origin === model).map((f) => f.n)),
                 }))
               : [{ ...factModel(), output: 0 }],
           ),
-          stage('embed', 'Embed', { done: vectors, pending: texted - vectors, output: texted }, [
+          stage('embed', 'Embed', { done: vectors, pending: texted - vectors, skipped: kept.get(source) ?? 0, output: texted }, [
             { ...DOCUMENT_BUILDER, done: texted },
             { ...embeddingModel(embedder?.model), done: vectors, pending: texted - vectors },
           ]),
