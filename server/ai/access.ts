@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Db } from '../db.ts'
 import { SOURCES } from '../ingest/catalog.ts'
-import { isPrivateTag, parseProps, setProps, tagsOf } from '../props.ts'
+import { isPrivate, isPrivateTag, parseProps, setProps, tagsOf } from '../props.ts'
 import { KeptPrivate } from './model-fetch.ts'
 
 // "May a model see this?" is answered by the ai_ views in migrations/012_ai_privacy.sql. Whatever reads for a model
@@ -133,6 +133,9 @@ export function forAi(db: Db): Db {
   const ai = new DatabaseSync(path, { readOnly: true })
   ai.exec('PRAGMA busy_timeout = 30000')
   for (const table of SHADOWED) ai.exec(`CREATE TEMP VIEW ${table} AS SELECT * FROM main.ai_${table}`)
+  // What you imported from a notes app stays out, as everywhere.
+  ai.function('is_private_note', (title, body, props) => Number(isPrivate({ title: String(title), body: String(body), props: parseProps(String(props)) })))
+  ai.exec("CREATE TEMP VIEW notes AS SELECT * FROM main.notes WHERE scope = 'world' AND NOT is_private_note(title, body, props)")
   // Earlier conversations can be about anyone.
   for (const table of ['chats', 'chat_messages', 'chat_changes']) ai.exec(`CREATE TEMP VIEW ${table} AS SELECT * FROM main.${table} WHERE false`)
   connections.set(db, ai)

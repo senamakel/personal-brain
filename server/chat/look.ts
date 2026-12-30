@@ -85,9 +85,11 @@ export function findInsights(db: Db, today: Date, filter: InsightFilter, limit =
 export function readNotes(db: Db, includeDone: boolean) {
   const rows = db.prepare("SELECT kind, title, body, done, props FROM notes WHERE scope = 'world' ORDER BY done, id").all() as Row[]
   const shared = rows.filter((n) => !isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }))
+  // "main", because on the chat's connection the plain table has no private ones.
+  const { n: all } = db.prepare("SELECT count(*) AS n FROM main.notes WHERE scope = 'world'").get() as { n: number }
   const wanted = shared.filter((n) => includeDone || !n.done)
   const notes = wanted.slice(0, 40).map((n) => ({ kind: n.kind, title: n.title, body: cut(n.body, 800), done: Boolean(n.done), tags: tagsOf(parseProps(n.props)) }))
-  return { total: wanted.length, shown: notes.length, private_notes_you_cannot_see: rows.length - shared.length, notes }
+  return { total: wanted.length, shown: notes.length, private_notes_you_cannot_see: all - shared.length, notes }
 }
 
 export function statistics(db: Db, source: string | null) {
