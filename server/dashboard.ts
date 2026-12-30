@@ -60,8 +60,8 @@ export const dashboardTypes = /* GraphQL */ `
     stats(scope: String): Stats!
     "Everyone but you"
     peoplePage(search: String, scope: String, tag: String, talkedTo: Boolean, sort: PeopleSort = RECENT, offset: Int = 0, limit: Int = 50): PeoplePage!
-    "Newest first"
-    recentJobs(limit: Int = 50): [Job!]!
+    "Newest first. The source is the person's."
+    recentJobs(source: String, limit: Int = 50): [Job!]!
     "Tags on people, most used first"
     tags(scope: String): [NameCount!]!
   }
@@ -154,10 +154,12 @@ export function dashboardResolvers(db: Db) {
           ),
         }
       },
-      recentJobs: (_: unknown, { limit }: Row) =>
+      recentJobs: (_: unknown, { source, limit }: Row) =>
         all(
           `SELECT id, kind, person_id AS personId, status, attempts, error, tokens, cost, updated_at AS updatedAt
-           FROM jobs ORDER BY updated_at DESC, id DESC LIMIT ?`,
+           FROM jobs WHERE ?1 IS NULL OR person_id IN (SELECT id FROM people WHERE source = ?1)
+           ORDER BY updated_at DESC, id DESC LIMIT ?2`,
+          source ?? null,
           clamp(limit),
         ),
       tags: (_: unknown, { scope }: Row) =>

@@ -3,6 +3,7 @@ import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { transaction, type Db } from './db.ts'
+import { pipelines, pipelineTypes } from './pipelines.ts'
 import { parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
 
 const typeDefs = /* GraphQL */ `
@@ -228,7 +229,7 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes],
+    typeDefs: [typeDefs, dashboardTypes, pipelineTypes],
     resolvers: [dashboardResolvers(db), {
       Props: PropsScalar,
       Query: {
@@ -266,6 +267,7 @@ export function buildSchema(db: Db) {
             ...factArgs(args), clamp(args.limit), toOffset(args.offset),
           ),
         factCount: (_: unknown, args: Row) => get(`SELECT count(*) AS n FROM facts f WHERE ${FACT_FILTER}`, ...factArgs(args))!.n,
+        pipelines: () => pipelines(db),
         jobs: () => Object.entries(countJobs(db)).map(([status, count]) => ({ status, count })),
       },
       Note: { ...withProps, done: (n: Row) => Boolean(n.done) },

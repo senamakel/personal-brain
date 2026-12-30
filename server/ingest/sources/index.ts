@@ -3,8 +3,8 @@ import { jsonl } from './jsonl.ts'
 import { linkedin } from './linkedin.ts'
 import { telegram } from './telegram.ts'
 
-/** To support a new source, add a reader here. */
-const sources = [linkedin, telegram, jsonl]
+/** To support a new source, add a reader here and to ../catalog.ts. */
+export const sources = [linkedin, telegram, jsonl]
 
 export function detectSource(path: string) {
   statSync(path) // throws a clear error if it doesn't exist

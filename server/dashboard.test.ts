@@ -130,6 +130,7 @@ test('recent jobs come newest first', async () => {
     { kind: 'follow-up', person: { name: 'Ada' }, status: 'done', attempts: 0, error: null, tokens: 5, cost: 0, updatedAt: '2026-01-03 00:00:00' },
     { kind: 'matchmaker', person: { name: 'Ada' }, status: 'failed', attempts: 3, error: 'boom', tokens: 10, cost: 0.5, updatedAt: '2026-01-02 00:00:00' },
   ])
+  expect((await gql('{ recentJobs(source: "telegram") { id } none: recentJobs(source: "linkedin") { id } }'))).toMatchObject({ recentJobs: [{}, {}], none: [] })
   expect((await gql('{ recentJobs(limit: 1) { kind } }')).recentJobs).toEqual([{ kind: 'follow-up' }])
 })
 
