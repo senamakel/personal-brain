@@ -131,7 +131,7 @@ function stripSignature(text: string) {
     const rest = lines.slice(i + 1).filter((l) => l.trim())
     if (lines[i].trimEnd() === '--') return lines.slice(0, i).join('\n')
     // A "PS" comes right after the name. What comes later is a slogan or a warning.
-    if (rest.slice(0, 4).some(isSentence)) continue
+    if (rest.slice(0, 3).some(isSentence) || rest.some((l) => /^\W*p\.? ?s\b/i.test(l))) continue
     const above = lines.slice(0, i).join('\n')
     if (SENT_FROM.test(lines[i]) || (MARKER.test(lines[i]) && rest.length <= 15)) return above
     if (SIGN_OFF.test(lines[i])) return above.trim() || ONLY_POLITE.test(lines[i]) ? above : lines[i]
@@ -157,7 +157,7 @@ export type Letter = { text: string; /** Whether something was passed on, which 
 export function letterText(body: Body): Letter {
   const plain = body.flowed ? unflow(body.plain ?? '') : body.plain ?? ''
   // Some senders put only "This mail needs HTML" in the plain version.
-  const usePlain = plain.trim().length >= 20 || !body.html
+  const usePlain = !body.html || (plain.trim() !== '' && !(plain.length < 300 && /\bhtml\b|\bbrowser\b/i.test(plain)))
   const source = usePlain ? plain : fromHtml(body.html!)
   const { text, forwarded } = stripQuotes(source.slice(0, 200_000).replace(/\u00a0/g, ' '))
   const own = shortLinks(stripSignature(text)).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()

@@ -112,6 +112,7 @@ test('prefers text over HTML and never decodes an attachment', () => {
   expect(body).toMatchObject({ plain: 'Plain one\n', html: '<b>HTML</b>', attachments: ['application/pdf', 'text/plain'] })
   expect(JSON.stringify([...body.types, body])).not.toMatch(/secret plan|Do not read/)
   expect(letterText(body).text).toBe('Plain one')
+  expect(letterText({ ...body, plain: 'Please view this mail in a browser' }).text).toBe('**HTML**')
 })
 test('gives up on broken or hostile mails without failing', () => {
   const nested = parts('multipart/mixed', 'x', `${'Content-Type: multipart/mixed; boundary="x"\n\n--x\n'.repeat(5_000)}Content-Type: text/plain\n\ndeep`)
@@ -268,8 +269,8 @@ test('can be narrowed and widened', () => {
   expect(ids({ since: '2026-03-04' })).toEqual([])
 })
 test('a wrong clock does not move a mail by years', () => {
-  expect(batchOf([[mail({ Date: 'Thu, 01 Jan 1970 00:00:00 +0000' })]]).messages[0].sentAt).toBe(at.toISOString())
-  expect(batchOf([[mail({ Date: undefined })]]).messages[0].sentAt).toBe(at.toISOString())
+  expect(batchOf([[mail({ Date: 'Thu, 01 Jan 1970 00:00:00 +0000' })], sent()]).messages[0].sentAt).toBe(at.toISOString())
+  expect(batchOf([[mail({ Date: undefined })], sent()]).messages[0].sentAt).toBe(at.toISOString())
 })
 test('knows the same mail again by its Message-ID, or by its headers if it has none', () => {
   const a = new Mail(mail({ 'Message-ID': '<a@x>' }))
@@ -278,7 +279,7 @@ test('knows the same mail again by its Message-ID, or by its headers if it has n
   const none = mail({ 'Message-ID': '' })
   expect(mailId(new Mail(none))).toMatch(/^x-/)
   expect(mailId(new Mail(none))).not.toBe(mailId(new Mail(mail({ 'Message-ID': '', Subject: 'Other' }))))
-  expect(batchOf([[mail({})], [mail({})]]).skipped).toEqual({ 'the same mail again': 1 })
+  expect(batchOf([[mail({})], [mail({})], sent()]).skipped).toEqual({ 'the same mail again': 1 })
 })
 test('sensitive mail that comes in another way is kept from models too', () => {
   const db = openDb(':memory:')
