@@ -38,7 +38,7 @@ export const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m
 export const sourceLabel = (source: string) => (Object.hasOwn(SOURCES, source) ? SOURCES[source].label : label(source.charAt(0).toUpperCase() + source.slice(1)))
 export const day = (at: string) => at.slice(0, 10)
 const period = (first: string, last: string) => (day(first) === day(last) ? day(first) : `${day(first)} to ${day(last)}`)
-const hasWords = (text: string) => text.replace(/\[(?:code|blob|secret|hidden|email|phone)\]|https?:\/\/\S+|[^\p{L}]/gu, '').length >= 15
+const hasWords = (text: string) => text.replace(/\[(?:code|blob|secret|hidden|email|phone)\]|https?:\/\/\S+|[^\p{L}]/gu, '').length >= 10
 
 type MessageRow = { id: number; personId: number; name: string; source: string; fromMe: number; sentAt: string; text: string }
 type Piece = { id: number; key: string; at: string; words: string; block: string }

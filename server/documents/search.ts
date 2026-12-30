@@ -44,7 +44,7 @@ const QUERY_TIMEOUT_MS = 6_000
 
 /** Two letters are enough here, for "AI" and "VC". Longer words also match with another ending. */
 const wordsOf = (query: string) => [...new Set(query.toLowerCase().match(/[\p{L}\p{M}\p{N}]{2,}/gu))].slice(0, 20)
-const stem = (word: string) => (word.length < 5 ? word : word.slice(0, Math.max(4, Math.ceil(word.length * 0.7))))
+const stem = (word: string) => (word.length < 5 ? word : word.slice(0, Math.max(4, Math.floor(word.length * 0.7))))
 
 /** The words that aren't everywhere. */
 function telling(db: Db, terms: string[]) {
