@@ -19,6 +19,12 @@ export function importBatch(db: Db, batch: Batch) {
     const count = (table: 'people' | 'messages') =>
       (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n
     const before = { people: count('people'), messages: count('messages') }
+    const bySource = () => {
+      const rows = db.prepare(`SELECT source, sum(kind = 'p') AS people, sum(kind = 'm') AS messages, sum(kind = 'n') AS notes FROM
+        (SELECT source, 'p' AS kind FROM people UNION ALL SELECT channel, 'm' FROM messages UNION ALL SELECT scope, 'n' FROM notes) GROUP BY 1`).all()
+      return new Map((rows as { source: string; people: number; messages: number; notes: number }[]).map((r) => [r.source, r]))
+    }
+    const old = bySource()
 
     const upsertPerson = db.prepare(`
       INSERT INTO people (source, external_id, name, company, role, email) VALUES (?, ?, ?, ?, ?, ?)
@@ -53,7 +59,11 @@ export function importBatch(db: Db, batch: Batch) {
       ON CONFLICT (source_id, target_id, kind) DO UPDATE SET strength = excluded.strength`)
     for (const id of touched) if (id !== me) connect.run(me, id)
 
-    return { people: count('people') - before.people, messages: count('messages') - before.messages }
+    const added = [...bySource()].map(([source, now]) => {
+      const { people, messages, notes } = old.get(source) ?? { people: 0, messages: 0, notes: 0 }
+      return [source, { people: now.people - people, messages: now.messages - messages, notes: now.notes - notes }] as const
+    })
+    return { people: count('people') - before.people, messages: count('messages') - before.messages, bySource: new Map(added) }
   })
 }
 

@@ -81,6 +81,16 @@ Stage 3 sends cleaned chat text to OpenRouter, restricted to hosts that don't re
 on it. Use `--no-llm` to skip it, or point it at a local model (see `.env.example`). Use
 `--limit 5` to try a few requests first. If it stops partway, `pnpm ingest` continues.
 
+### See what is in there
+
+The **Sources** page lists everything that has been imported: how many people, messages, notes, facts and insights each source
+gave you, the period its messages cover, when it was last imported, and how much of it a model has read. Messages too short to be
+worth sending to one count as read. The numbers open the matching page with that source selected.
+
+Every `pnpm ingest path/to/export` is recorded under **Import history**, with the file's name (never its folder), what it added, and
+what went wrong if it failed. Imports from before this was recorded are shown as unknown. People you add by hand
+and your notes in My world are not a source, so they are listed on a line of their own.
+
 ## Find insights
 
 ```sh

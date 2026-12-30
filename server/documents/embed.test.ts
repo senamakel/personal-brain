@@ -197,7 +197,7 @@ test('without vectors, a key or an answer, words alone are used', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   answer = () => new Response('down', { status: 503 })
   requests = []
-  expect(await search(db, { query: 'invested' }, embedder())).toMatchObject([{ id, byWords: true, byMeaning: false }])
+  expect(await search(db, { query: 'investors' }, embedder())).toMatchObject([{ id, byWords: true, byMeaning: false }])
   expect(requests).toHaveLength(1)
 })
 

@@ -5,8 +5,6 @@ import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { openDb } from './db.ts'
 
-const LATEST = readdirSync(new URL('./migrations/', import.meta.url)).length
-
 test('upgrades a database from before migrations existed, keeping its data', () => {
   const dir = mkdtempSync(join(tmpdir(), 'brain-'))
   try {
@@ -44,7 +42,7 @@ test('upgrading from version 3 keeps everything and adds empty props', () => {
 
     openDb(path).close()
     const db = openDb(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: LATEST })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: readdirSync(new URL('./migrations/', import.meta.url)).length })
     expect(db.prepare('SELECT name, props FROM people').all()).toEqual([{ name: 'Ada', props: '{}' }, { name: 'Ben', props: '{}' }])
     expect(db.prepare('SELECT title, props FROM insights').all()).toEqual([{ title: 'a', props: '{}' }])
     expect(db.prepare('SELECT count(*) AS n FROM insight_people').get()).toEqual({ n: 2 })
@@ -72,10 +70,54 @@ test('upgrading from version 2 links existing insights to their person and messa
     old.close()
 
     const db = openDb(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: LATEST })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: readdirSync(new URL('./migrations/', import.meta.url)).length })
     expect(db.prepare('SELECT * FROM insight_people').all()).toEqual([{ insight_id: 1, person_id: 1 }])
     expect(db.prepare('SELECT * FROM insight_messages').all()).toEqual([{ insight_id: 1, message_id: 1 }])
     expect(db.prepare('SELECT count(*) AS n FROM jobs').get()).toEqual({ n: 0 })
+    db.close()
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a migration that arrives after a later one has run is still applied, once', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-'))
+  try {
+    const path = join(dir, 'brain.db')
+    const early = openDb(path)
+    // As if 005 had been merged only now.
+    early.exec("DELETE FROM migrations WHERE name LIKE '005%'; ALTER TABLE jobs DROP COLUMN traced_tokens; ALTER TABLE jobs DROP COLUMN traced_cost;")
+    early.close()
+    openDb(path).close()
+    const db = openDb(path)
+    expect(db.prepare('SELECT count(traced_cost) AS n FROM jobs').get()).toEqual({ n: 0 })
+    db.close()
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('search by meaning can be added to a database that already has later migrations', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-'))
+  try {
+    const path = join(dir, 'brain.db')
+    const files = readdirSync(new URL('./migrations/', import.meta.url)).filter((f) => f !== '006_vectors.sql').sort()
+    expect(files).toContain('008_imports.sql')
+    const old = new DatabaseSync(path)
+    for (const file of files) old.exec(readFileSync(new URL(`./migrations/${file}`, import.meta.url), 'utf8'))
+    old.exec(`CREATE TABLE migrations (name TEXT PRIMARY KEY) WITHOUT ROWID; PRAGMA user_version = ${files.length};
+      INSERT INTO people (id, name, source) VALUES (1, 'Ada', 't');
+      INSERT INTO messages (person_id, channel, body, clean_body, sent_at, extracted_at) VALUES (1, 't', 'hello', 'hello', '2026-01-01', '2026-01-02');
+      INSERT INTO imports (file) VALUES ('export.zip')`)
+    for (const file of files) old.prepare('INSERT INTO migrations VALUES (?)').run(file)
+    old.close()
+
+    openDb(path).close()
+    const db = openDb(path)
+    expect(db.prepare('SELECT body, extracted_at, clean_version FROM messages').all()).toEqual([{ body: 'hello', extracted_at: '2026-01-02', clean_version: 0 }])
+    expect(db.prepare('SELECT count(*) AS n FROM documents').get()).toEqual({ n: 0 })
+    expect(db.prepare('SELECT file FROM imports').all()).toEqual([{ file: 'export.zip' }])
+    expect(db.prepare("SELECT count(*) AS n FROM migrations WHERE name = '006_vectors.sql'").get()).toEqual({ n: 1 })
     db.close()
   } finally {
     rmSync(dir, { recursive: true })

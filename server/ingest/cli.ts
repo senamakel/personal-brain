@@ -4,7 +4,8 @@ import { openDb } from '../db.ts'
 import { updateDocuments } from '../documents/update.ts'
 import { flushOnSignal, flushTraces, startTracing, tracingProblem } from '../tracing.ts'
 import { createExtractor } from './llm.ts'
-import { importBatch, runLlm, runRules } from './pipeline.ts'
+import { runLlm, runRules } from './pipeline.ts'
+import { importFile } from './record.ts'
 import { detectSource } from './sources/index.ts'
 
 const USAGE = `Usage: pnpm ingest [path] [options]
@@ -34,10 +35,9 @@ async function main() {
   const [path] = positionals
   if (path) {
     const source = detectSource(path)
-    const batch = source.read(path, { me: values.me })
-    const added = importBatch(db, batch)
+    const { added, skipped } = importFile(db, source, path, { me: values.me })
     console.log(`Import (${source.name}): ${added.people} new people, ${added.messages} new messages`)
-    for (const [reason, n] of Object.entries(batch.skipped)) console.log(`  skipped ${n}: ${reason}`)
+    for (const [reason, n] of Object.entries(skipped)) console.log(`  skipped ${n}: ${reason}`)
   }
 
   const rules = runRules(db)
