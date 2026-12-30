@@ -131,6 +131,7 @@ test('gives up on broken or hostile mails without failing', () => {
 
 test.each([
   ['Sounds good\n\nOn Tue, Mar 3, 2026 at 9:00 AM Me <me@gmail.com> wrote:\n> Lunch?\n>> Earlier', 'Sounds good'],
+  ['At 5?\n\nOn Tue, Mar 3, 2026 at 9:00 AM Me <me@gmail.com> wrote:\n> Lunch?', 'At 5?'],
   ['Sounds good\n\nOn Tue, Mar 3, 2026 at 9:00 AM Somebody With A Long Name\n<me@gmail.com> wrote:\n\n> Lunch?', 'Sounds good'],
   ['Am 03.03.2026 um 09:00 schrieb Me <me@gmail.com>:\n> Mittag?\n\nJa, gerne', 'Ja, gerne'],
   ['Oui\n\nLe mar. 3 mars 2026 à 09:00, Me <me@gmail.com> a écrit :\n\nDéjeuner ?', 'Oui'],
@@ -346,7 +347,7 @@ test('a hostile zip writes nothing, and can not grow beyond what it says', async
   await main([path, 'google-contacts', '--dry-run'], dir, join(dir, 'device'))
   expect(readdirSync(dir, { recursive: true })).toEqual(before)
   const bomb = (file: ZipFile) => () => readZip(zipped([file]))[0].read()
-  expect(bomb({ name: 'a', data: 'x'.repeat(1_000_000), size: 10 })).toThrow('damaged')
+  expect(bomb({ name: 'a', data: 'x'.repeat(1_000_000), size: 10 })).toThrow('larger than it says')
   expect(bomb({ name: 'a', data: 'x', crc: 5 })).toThrow('damaged')
   expect(() => readZip(zipped([{ name: 'a', data: 'x'.repeat(5_000) }]), 1_000)[0].read()).toThrow('too large')
   const half = join(dir, 'half.zip')

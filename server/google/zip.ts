@@ -97,7 +97,8 @@ export function readZip(path: string, limit = MAX_FILE): Entry[] {
             try {
               // It can't become larger than it says it is.
               bytes = method === 8 ? inflateRawSync(raw, { maxOutputLength: Math.max(1, unpacked) }) : raw
-            } catch {
+            } catch (err) {
+              if ((err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw new DeviceError('A file in the zip is larger than it says it is.')
               throw damaged()
             }
             if (bytes.length !== unpacked || crc32(bytes) !== crc) throw damaged()
