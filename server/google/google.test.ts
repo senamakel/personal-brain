@@ -423,7 +423,7 @@ test('two exports of two accounts: each knows whose it is, and neither loses wha
     const folder = join(dir, name)
     mkdirSync(folder)
     writeFileSync(join(folder, 'All mail.mbox'), mbox([
-      mail({ 'X-Gmail-Labels': 'Inbox', 'Message-ID': '<both@orbit.example>', To: `${ME}, work.me@gmail.com`, 'Delivered-To': address }, 'To both of you'),
+      mail({ 'X-Gmail-Labels': 'Inbox', 'Message-ID': '<both@orbit.example>', To: `${ME}, work@orbit.example`, 'Delivered-To': address }, 'To both of you'),
       mail({ 'X-Gmail-Labels': 'Inbox', 'Message-ID': `<${name}@orbit.example>`, To: address, 'Delivered-To': address, ...more }, `Only in ${name}`),
       // Sent from another address, which is not what the account is called.
       ...[1, 2].map((n) => mail({ From: 'Me <me@studio.example>', To: 'ada@orbit.example', 'X-Gmail-Labels': 'Sent', 'Message-ID': `<${name}${n}@x>` }, `Sent ${n} from ${name}`)),
@@ -434,8 +434,8 @@ test('two exports of two accounts: each knows whose it is, and neither loses wha
     return ['gmail', 'google-contacts'].map((s) => join(out, `${s}.jsonl`)).map((path) => importFile(db, detectSource(path), path).added.messages)[0]
   }
   expect(await exported('first', ME)).toBe(5)
-  expect(await exported('second', 'work.me@gmail.com')).toBe(4)
-  expect(db.prepare("SELECT source, handle FROM accounts ORDER BY id").all().map((r) => Object.values(r))).toEqual([['gmail', ME], ['google-contacts', ME], ['gmail', 'work.me@gmail.com'], ['google-contacts', 'work.me@gmail.com']])
+  expect(await exported('second', 'work@orbit.example')).toBe(4)
+  expect(db.prepare("SELECT source, handle FROM accounts ORDER BY id").all().map((r) => Object.values(r))).toEqual([['gmail', ME], ['google-contacts', ME], ['gmail', 'work@orbit.example'], ['google-contacts', 'work@orbit.example']])
   // One Ada, whom both know.
   expect(db.prepare("SELECT count(*) AS n FROM people WHERE source = 'gmail'").get()).toEqual({ n: 1 })
   expect(db.prepare("SELECT count(*) AS n FROM person_accounts JOIN people ON id = person_id WHERE source = 'gmail'").get()).toEqual({ n: 2 })
