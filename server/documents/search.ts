@@ -3,6 +3,8 @@ import type { Kind } from './build.ts'
 import { createEmbedder, type Embedder } from './client.ts'
 import { embedConfig } from './config.ts'
 import { hasVectors, nearest } from './index-cache.ts'
+import { hideNames, isSourceOn, maySeePerson } from '../ai/access.ts'
+import { KeptPrivate } from '../ai/model-fetch.ts'
 import { startTrace, type Trace } from '../tracing.ts'
 import { cleaned } from './text.ts'
 
@@ -80,11 +82,11 @@ export function searchDocuments(db: Db, options: SearchOptions, embedder?: Pick<
   const ids = (sql: string, ...more: (string | number)[]) => (db.prepare(sql).all(...args, ...more) as { id: number }[]).map((r) => r.id)
 
   const byWords = fts
-    ? ids(`SELECT d.id FROM documents_fts f JOIN documents d ON d.id = f.rowid WHERE documents_fts MATCH ?4 AND ${filter} ORDER BY f.rank LIMIT ${CANDIDATES}`, fts)
+    ? ids(`SELECT d.id FROM documents_fts f JOIN ai_documents d ON d.id = f.rowid WHERE documents_fts MATCH ?4 AND ${filter} ORDER BY f.rank LIMIT ${CANDIDATES}`, fts)
     : []
   const everything = scope === null && person === null && !kinds && where === 'true'
   const byMeaning = embedder && vector
-    ? nearest(db, embedder, vector, CANDIDATES, everything ? null : new Set(ids(`SELECT d.id FROM documents d WHERE ${filter}`)))
+    ? nearest(db, embedder, vector, CANDIDATES, everything ? null : new Set(ids(`SELECT d.id FROM ai_documents d WHERE ${filter}`)))
     : []
 
   const scores = new Map<number, number>()
@@ -92,7 +94,7 @@ export function searchDocuments(db: Db, options: SearchOptions, embedder?: Pick<
   const best = [...scores].sort((a, b) => b[1] - a[1]).slice(0, limit)
   const read = db.prepare(
     `SELECT id, kind, scope, person_id AS personId, title, body, first_at AS firstAt, last_at AS lastAt,
-       (SELECT json_group_array(message_id) FROM document_messages WHERE document_id = d.id) AS messageIds FROM documents d WHERE id = ?`,
+       (SELECT json_group_array(message_id) FROM document_messages WHERE document_id = d.id) AS messageIds FROM ai_documents d WHERE id = ?`,
   )
   const [inWords, inMeaning] = [new Set(byWords), new Set(byMeaning)]
   return best.map(([id, score]) => {
@@ -133,7 +135,7 @@ export async function embedQuery(embedder: Embedder, query: string, trace: Trace
     return vector
   } catch (err) {
     call.fail(err)
-    if (signal?.aborted) throw err
+    if (signal?.aborted || err instanceof KeptPrivate) throw err
     console.warn('Searching by words only:', err instanceof Error ? err.message : err)
     return null
   }
@@ -141,8 +143,11 @@ export async function embedQuery(embedder: Embedder, query: string, trace: Trace
 
 /** Words and meaning if possible, otherwise words alone. */
 export async function search(db: Db, options: SearchOptions, embedder = meaningSearch(db)) {
-  if (!embedder) return searchDocuments(db, options)
-  const trace = startTrace('search', { stage: 'search', source: options.scope ?? 'all' })
-  const vector = await embedQuery(embedder, options.query, trace).finally(() => trace.end())
+  const { query, scope, person } = options
+  // There is nothing to find by meaning in what no model has read, so the question stays here as well.
+  const closed = (scope != null && scope !== 'world' && !isSourceOn(db, scope)) || (person != null && !maySeePerson(db, person))
+  if (!embedder || closed) return searchDocuments(db, options)
+  const trace = startTrace('search', { stage: 'search', source: scope ?? 'all' })
+  const vector = await embedQuery(embedder, hideNames(db)(query), trace).finally(() => trace.end())
   return searchDocuments(db, options, embedder, vector)
 }

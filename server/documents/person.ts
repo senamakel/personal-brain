@@ -8,20 +8,20 @@ type InsightRow = { title: string; body: string }
 
 /**
  * Everything about one person as Markdown: who they are, what was found, and the latest messages with
- * their ids, oldest first. Null if there is no such person. Contact details stay out, as in every document.
+ * their ids, oldest first. It is made for models, so it is null for anyone they may not read about, as if there were no such person. Contact details stay out, as in every document.
  */
 export function personMarkdown(db: Db, id: number | string, messages = 100) {
-  const person = db.prepare(`SELECT id, name, source FROM people p WHERE id = ? AND ${NOT_ME}`).get(id) as PersonRow | undefined
+  const person = db.prepare(`SELECT id, name, source FROM ai_people p WHERE id = ? AND ${NOT_ME}`).get(id) as PersonRow | undefined
   if (!person) return null
   const name = label(person.name)
   const [profile] = profiles(db, person.id)
   const insights = db
     .prepare(
-      `SELECT title, body FROM insights WHERE id IN (SELECT insight_id FROM insight_people WHERE person_id = ?)
+      `SELECT title, body FROM ai_insights WHERE id IN (SELECT insight_id FROM insight_people WHERE person_id = ?)
          AND props ->> '$.status' IS NOT 'dismissed' ORDER BY score DESC`,
     )
     .all(person.id) as InsightRow[]
-  const from = `FROM messages m JOIN people p ON p.id = m.person_id WHERE p.id = ? AND ${READABLE}`
+  const from = `FROM ai_messages m JOIN ai_people p ON p.id = m.person_id WHERE p.id = ? AND ${READABLE}`
   const { n: total } = db.prepare(`SELECT count(*) AS n ${from}`).get(person.id) as { n: number }
   const latest = db
     .prepare(`SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text ${from} ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`)

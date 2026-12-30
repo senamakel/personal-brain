@@ -6,12 +6,12 @@ import { isPrivate, parseProps } from '../props.ts'
 import { isPlanted } from './planted.ts'
 import { iWroteTo, worthMatching, type AgentName, type Usage } from './queue.ts'
 
-/** What the agents may read. Always clean_body, never the raw body, never contact details, and nothing from another source than the person's. */
+/** What the agents may read: only the ai_ views, see ../ai/access.ts. Always clean_body, never the raw body, never contact details, and nothing from another source than the person's. */
 const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
-  FROM messages m JOIN people p ON p.id = m.person_id`
+  FROM ai_messages m JOIN ai_people p ON p.id = m.person_id`
 const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 const FACTS = `SELECT f.person_id AS personId, p.name, p.source, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt, m.clean_body AS text
-  FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id AND m.channel = p.source
+  FROM ai_facts f JOIN ai_people p ON p.id = f.person_id JOIN ai_messages m ON m.id = f.message_id AND m.channel = p.source
   WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 
 type MessageRow = { id: number; personId: number; name: string; fromMe: number; sentAt: string; text: string }
@@ -110,11 +110,11 @@ export function readMessages(db: Db, today: Date, ids: number[], maxChars = 4_00
 /** Who someone is, what they need, and the latest part of the conversation, oldest message first. */
 export function readPerson(db: Db, today: Date, id: number, maxMessages = PROFILE_MESSAGES) {
   const person = db
-    .prepare("SELECT id AS person_id, name, role, company FROM people WHERE id = ? AND NOT (source = 'manual' AND external_id IS 'me')")
+    .prepare("SELECT id AS person_id, name, role, company FROM ai_people WHERE id = ? AND NOT (source = 'manual' AND external_id IS 'me')")
     .get(id)
   if (!person) return null
   const facts = db.prepare(`${FACTS} AND f.person_id = ? ORDER BY m.sent_at DESC LIMIT 40`).all(id) as FactRow[]
-  const total = db.prepare(`SELECT count(*) AS n FROM messages m JOIN people p ON p.id = m.person_id WHERE m.person_id = ? AND ${READABLE}`).get(id) as { n: number }
+  const total = db.prepare(`SELECT count(*) AS n FROM ai_messages m JOIN ai_people p ON p.id = m.person_id WHERE m.person_id = ? AND ${READABLE}`).get(id) as { n: number }
   const latest = db
     .prepare(`${MESSAGES} WHERE m.person_id = ? AND ${READABLE} ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`)
     .all(id, maxMessages) as MessageRow[]
@@ -143,7 +143,7 @@ export function readPerson(db: Db, today: Date, id: number, maxMessages = PROFIL
 export const readInsights = (db: Db, personIds: number[], agent: AgentName) =>
   db
     .prepare(
-      `SELECT title, body, substr(created_at, 1, 10) AS created FROM insights WHERE id IN
+      `SELECT title, body, substr(created_at, 1, 10) AS created FROM ai_insights AS insights WHERE id IN
          (SELECT insight_id FROM insight_people WHERE person_id IN (SELECT value FROM json_each(?1)))
          AND (created_by = ?2 OR created_by NOT IN ('matchmaker', 'follow-up', 'second-look')) AND NOT EXISTS (
            SELECT 1 FROM insight_people i JOIN people p ON p.id = i.person_id WHERE i.insight_id = insights.id
@@ -183,4 +183,4 @@ export function readWorld(db: Db) {
 
 /** The source a person came from. Agents only look at people from the same one. */
 export const scopeOf = (db: Db, person: number) =>
-  (db.prepare('SELECT source FROM people WHERE id = ?').get(person) as { source: string } | undefined)?.source
+  (db.prepare('SELECT source FROM ai_people WHERE id = ?').get(person) as { source: string } | undefined)?.source

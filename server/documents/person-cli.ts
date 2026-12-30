@@ -23,7 +23,9 @@ try {
     // An id is exact. A name can fit several people.
     if (found.length > 1 && String(found[0].id) !== who)
       throw new Error(`Several people fit. Use an id:\n${found.map((p) => `  ${p.id}  ${p.name} (${p.source})`).join('\n')}`)
-    console.log(personMarkdown(db, found[0].id, messages))
+    const text = personMarkdown(db, found[0].id, messages)
+    if (text === null) throw new Error('This person is kept away from AI, and what this prints is made for models. Open them in the dashboard instead.')
+    console.log(text)
   }
 } catch (err) {
   console.error(err instanceof Error ? err.message : err)

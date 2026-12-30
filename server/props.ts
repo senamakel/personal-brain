@@ -26,9 +26,12 @@ const PRIVATE = String.raw`private(?![\p{L}\p{N}_-])`
 const PRIVATE_TAG = new RegExp(`^${PRIVATE}`, 'u')
 const PRIVATE_TEXT = new RegExp(`#${PRIVATE}`, 'iu')
 
+export const isPrivateTag = (tag: unknown) => PRIVATE_TAG.test(toTag(String(tag)))
+const hasPrivateTag = (props: Props) => [props.tags].flat().some(isPrivateTag)
+
 /** Errs on the side of private: also when "#private" is in the text, or a tag was stored in another spelling. */
 export const isPrivate = (note: { title: string; body: string; props: Props }) =>
-  PRIVATE_TEXT.test(`${note.title}\n${note.body}`) || [note.props.tags].flat().some((t) => PRIVATE_TAG.test(toTag(String(t))))
+  PRIVATE_TEXT.test(`${note.title}\n${note.body}`) || hasPrivateTag(note.props)
 
 /** Replaces the given keys and leaves the rest alone. null removes a key. Returns all of them. */
 export function setProps(db: Db, type: Taggable, id: unknown, change: Props) {
@@ -40,5 +43,8 @@ export function setProps(db: Db, type: Taggable, id: unknown, change: Props) {
   // Not json_patch: it merges nested objects, so you could never take something out of one.
   const props = Object.fromEntries(Object.entries({ ...parseProps(row.props), ...patch }).filter(([, value]) => value !== null))
   db.prepare(`UPDATE ${TABLES[type]} SET props = ? WHERE id = ?`).run(JSON.stringify(props), id as string)
+  // On a person the tag is the same as the switch "Keep away from AI", see ai/access.ts. Taking it off is not: that needs the switch.
+  if (type === 'PERSON' && hasPrivateTag(props) && !hasPrivateTag(parseProps(row.props)))
+    db.prepare("UPDATE people SET ai_private = 1 WHERE id = ? AND NOT ai_private AND NOT (source = 'manual' AND external_id IS 'me')").run(id as string)
   return props
 }

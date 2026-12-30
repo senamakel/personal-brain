@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Db } from '../db.ts'
 import { SOURCES } from '../ingest/catalog.ts'
+import { isPrivateTag, parseProps, setProps, tagsOf } from '../props.ts'
 import { KeptPrivate } from './model-fetch.ts'
 
 // "May a model see this?" is answered by the ai_ views in migrations/012_ai_privacy.sql. Whatever reads for a model
@@ -43,6 +44,14 @@ export function setPrivate(db: Db, ids: (number | string)[], on: boolean) {
   const { changes } = db
     .prepare(`UPDATE people AS p SET ai_private = ?1 WHERE ai_private <> ?1 AND ${NOT_ME} AND id IN (SELECT value FROM json_each(?2))`)
     .run(Number(on), JSON.stringify(ids))
+  if (!on) {
+    // The tag says the same, so it can't stay on somebody the models may read.
+    const tagged = db.prepare("SELECT id, props FROM people WHERE id IN (SELECT value FROM json_each(?)) AND props LIKE '%private%'").all(JSON.stringify(ids)) as { id: number; props: string }[]
+    for (const { id, props } of tagged) {
+      const tags = tagsOf(parseProps(props))
+      if (tags.some(isPrivateTag)) setProps(db, 'PERSON', id, { tags: tags.filter((t) => !isPrivateTag(t)) })
+    }
+  }
   return Number(changes)
 }
 

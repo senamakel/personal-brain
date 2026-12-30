@@ -11,24 +11,24 @@ const MAX_ROWS = 100
 const MAX_CHARS = 300
 const MEMORY = 256 * 1024 * 1024
 
-/** No message texts, notes, contact details or free-form properties. Described to the model in tools.ts. */
+/** Only from the ai_ views, see ../ai/access.ts. No message texts, notes, contact details or free-form properties. Described to the model in tools.ts. */
 const COPY = `
   CREATE TABLE people AS
     SELECT id, name, role, company, source, coalesce(messages, 0) AS messages, coalesce(sent, 0) AS messages_from_user, coalesce(sent, 0) > 0 AS talked_to,
       first_contact, last_contact, CAST(NULL AS TEXT) AS topic
-    FROM brain.people LEFT JOIN (SELECT person_id, count(*) AS messages, sum(from_me) AS sent, min(sent_at) AS first_contact, max(sent_at) AS last_contact
-      FROM brain.messages GROUP BY person_id) ON person_id = id
+    FROM brain.ai_people LEFT JOIN (SELECT person_id, count(*) AS messages, sum(from_me) AS sent, min(sent_at) AS first_contact, max(sent_at) AS last_contact
+      FROM brain.ai_messages GROUP BY person_id) ON person_id = id
     WHERE NOT (source = 'manual' AND external_id IS 'me');
-  CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.messages;
+  CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.ai_messages;
   CREATE TABLE facts AS
-    SELECT f.id, f.person_id, f.kind, f.value, f.message_id, m.sent_at FROM brain.facts f LEFT JOIN brain.messages m ON m.id = f.message_id
+    SELECT f.id, f.person_id, f.kind, f.value, f.message_id, m.sent_at FROM brain.ai_facts f LEFT JOIN brain.ai_messages m ON m.id = f.message_id
     WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT planted(coalesce(m.clean_body, ''));
-  CREATE TABLE tags AS SELECT people.id AS person_id, t.value AS tag FROM brain.people AS people, json_each(people.props, '$.tags') AS t;
+  CREATE TABLE tags AS SELECT people.id AS person_id, t.value AS tag FROM brain.ai_people AS people, json_each(people.props, '$.tags') AS t;
   CREATE TABLE insights AS
-    SELECT id, title, body, score, created_by, created_at, coalesce(props ->> '$.status', 'open') AS status FROM brain.insights;
-  CREATE TABLE insight_people AS SELECT * FROM brain.insight_people;
-  CREATE TABLE connections AS SELECT source_id AS person_a, target_id AS person_b, strength FROM brain.connections;
-  CREATE TABLE jobs AS SELECT person_id, kind, status, tokens, cost, updated_at FROM brain.jobs;
+    SELECT id, title, body, score, created_by, created_at, coalesce(props ->> '$.status', 'open') AS status FROM brain.ai_insights;
+  CREATE TABLE insight_people AS SELECT * FROM brain.ai_insight_people;
+  CREATE TABLE connections AS SELECT source_id AS person_a, target_id AS person_b, strength FROM brain.ai_connections;
+  CREATE TABLE jobs AS SELECT person_id, kind, status, tokens, cost, updated_at FROM brain.ai_jobs;
   CREATE INDEX m1 ON messages(person_id); CREATE INDEX f1 ON facts(person_id); CREATE INDEX i1 ON insight_people(person_id);`
 
 const FUNCTIONS = new Set(
@@ -46,7 +46,7 @@ function open(path: string) {
   // One read transaction, so that the tables fit together while an import is running.
   db.exec(`BEGIN; ${COPY}`)
   const setTopic = db.prepare('UPDATE people SET topic = ? WHERE id = ?')
-  for (const { name, people } of topics(db, 'brain')) for (const id of people) setTopic.run(name, id)
+  for (const { name, people } of topics(db, 'brain.ai_')) for (const id of people) setTopic.run(name, id)
   db.exec('COMMIT; DETACH brain;')
   // Reading and a few harmless functions, nothing else. Opening a file again is refused here too.
   const { SQLITE_SELECT, SQLITE_READ, SQLITE_FUNCTION, SQLITE_OK, SQLITE_DENY } = constants

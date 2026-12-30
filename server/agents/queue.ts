@@ -29,7 +29,7 @@ const kindsFor = (job: JobKind) => Object.keys(TRIGGERS).filter((k) => TRIGGERS[
 /** Queues the agents interested in a new fact. A job that is already waiting covers it. */
 export function enqueueFor(db: Db, personId: number, factKind: string, now = Date.now()) {
   const upsert = db.prepare(`
-    INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE ?1 <> 'matchmaker' OR ${worthMatching('?2')}
+    INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM ai_people WHERE id = ?2) AND (?1 <> 'matchmaker' OR ${worthMatching('?2')})
     ON CONFLICT (kind, person_id) DO UPDATE SET
       rerun = (status = 'running'),
       -- A running job keeps its lease; finishing it puts it back in the queue.
@@ -45,21 +45,21 @@ export function enqueueFor(db: Db, personId: number, factKind: string, now = Dat
  * Queues everyone the agents haven't looked at since new messages came in, most recent
  * conversations first, plus jobs that failed. Otherwise running it again adds nothing.
  */
-export function enqueueExisting(db: Db, now = Date.now()) {
+export function enqueueExisting(db: Db, now = Date.now(), source: string | null = null) {
   const upsert = (kind: JobKind, relevant: string) =>
     Number(
       db
         .prepare(
           `INSERT INTO jobs (kind, person_id, run_at)
-           SELECT ?1, p.id, ?2 FROM people p JOIN messages m ON m.person_id = p.id
-           WHERE NOT (p.source = 'manual' AND p.external_id IS 'me') AND ${relevant}
+           SELECT ?1, p.id, ?2 FROM ai_people p JOIN ai_messages m ON m.person_id = p.id
+           WHERE NOT (p.source = 'manual' AND p.external_id IS 'me') AND (?3 IS NULL OR p.source = ?3) AND ${relevant}
            GROUP BY p.id ORDER BY max(m.sent_at) DESC
            ON CONFLICT (kind, person_id) DO UPDATE SET
              status = 'queued', run_at = excluded.run_at, attempts = 0, error = NULL, updated_at = CURRENT_TIMESTAMP
            WHERE status = 'failed' OR (status = 'done'
              AND EXISTS (SELECT 1 FROM messages WHERE person_id = jobs.person_id AND extracted_at > jobs.updated_at))`,
         )
-        .run(kind, now).changes,
+        .run(kind, now, source).changes,
     )
   const hasFact = (job: JobKind) =>
     `EXISTS (SELECT 1 FROM facts WHERE person_id = p.id AND kind IN (${kindsFor(job).map((k) => `'${k}'`).join(', ')}))`
@@ -71,8 +71,8 @@ export function enqueueExisting(db: Db, now = Date.now()) {
   )
 }
 
-/** Takes the next job that is due, including one whose worker died. One statement, so no two workers get the same. */
-export function claim(db: Db, now = Date.now()): Job | undefined {
+/** Takes the next job that is due and may be done, including one whose worker died. One statement, so no two workers get the same. */
+export function claim(db: Db, now = Date.now(), source: string | null = null): Job | undefined {
   // It crashed the worker every time, so stop trying.
   db.prepare(
     `UPDATE jobs SET status = 'failed', lease = NULL, error = 'The worker stopped before finishing', updated_at = CURRENT_TIMESTAMP
@@ -80,11 +80,11 @@ export function claim(db: Db, now = Date.now()): Job | undefined {
   ).run(now)
   return db
     .prepare(
-      `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease = ?, run_at = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = (SELECT id FROM jobs WHERE status IN ('queued', 'running') AND run_at <= ? ORDER BY run_at, id LIMIT 1)
+      `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease = ?1, run_at = ?2, updated_at = CURRENT_TIMESTAMP
+       WHERE id = (SELECT id FROM ai_jobs WHERE status IN ('queued', 'running') AND run_at <= ?3 AND (?4 IS NULL OR person_id IN (SELECT id FROM people WHERE source = ?4)) ORDER BY run_at, id LIMIT 1)
        RETURNING id, kind, person_id AS personId, attempts, lease`,
     )
-    .get(randomUUID(), now + LEASE_MS, now) as Job | undefined
+    .get(randomUUID(), now + LEASE_MS, now, source) as Job | undefined
 }
 
 /** Keeps a long job from being taken over. */
@@ -135,9 +135,10 @@ export function release(db: Db, job: Job, usage: Usage, now = Date.now()) {
   ).run(now, usage.tokens, usage.cost, job.id, job.lease)
 }
 
-export function countJobs(db: Db) {
+/** Without those a model may not work on. */
+export function countJobs(db: Db, source: string | null = null) {
   const counts = { queued: 0, running: 0, done: 0, failed: 0 }
-  const rows = db.prepare('SELECT status, count(*) AS n FROM jobs GROUP BY status').all()
+  const rows = db.prepare('SELECT status, count(*) AS n FROM ai_jobs WHERE ?1 IS NULL OR person_id IN (SELECT id FROM people WHERE source = ?1) GROUP BY status').all(source)
   for (const { status, n } of rows as { status: keyof typeof counts; n: number }[]) counts[status] = n
   return counts
 }
