@@ -1,11 +1,8 @@
-import { useState } from 'react'
-import { Check, CircleAlert, Download, FileSearch, ScanText, Sparkles, WandSparkles, X, type LucideIcon } from 'lucide-react'
+import { Bot, Check, CircleAlert, Download, FileSearch, ScanText, Sparkles, WandSparkles, type LucideIcon } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
-import { Answer, CARD, LINK, Note, PageHeader, Total } from '@/components/panel'
-import { PersonLink } from '@/components/person'
+import { Answer, CARD, Note, PageHeader } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
-import type { PersonRef } from '@/lib/api'
-import { ago, dollars, plural, short } from '@/lib/format'
+import { ago, plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -13,7 +10,7 @@ import { useBrain } from '@/store'
 
 type StageKey = 'import' | 'clean' | 'extract' | 'embed' | 'agents'
 type Tool = { name: string; kind: string; description: string; done: number | null; pending: number | null; failed: number | null; output: number | null }
-type Stage = { key: StageKey; label: string; done: number; pending: number; failed: number; tokens: number; cost: number; output: number; tools: Tool[] }
+type Stage = { key: StageKey; label: string; done: number; pending: number; failed: number; output: number; tools: Tool[] }
 type Pipeline = {
   source: string
   label: string
@@ -24,15 +21,11 @@ type Pipeline = {
   lastImportAt: string | null
   stages: Stage[]
 }
-type Job = { id: string; kind: string; person: PersonRef; status: string; attempts: number; error: string | null; tokens: number; cost: number; updatedAt: string }
 
 const PIPELINES = `{ pipelines {
   source label status command people messages lastImportAt
-  stages { key label done pending failed tokens cost output tools { name kind description done pending failed output } }
+  stages { key label done pending failed output tools { name kind description done pending failed output } }
 } }`
-const JOBS = `query ($source: String) {
-  recentJobs(source: $source, limit: 50) { id kind person { id name } status attempts error tokens cost updatedAt }
-}`
 const REFRESH_MS = 5000
 
 const STAGES: Record<StageKey, { icon: LucideIcon; unit: string; output: string; about: string; command?: string }> = {
@@ -44,15 +37,12 @@ const STAGES: Record<StageKey, { icon: LucideIcon; unit: string; output: string;
 }
 
 const count = (n: number, unit: string) => `${short(n)} ${unit}${n === 1 ? '' : 's'}`
-const total = (pipelines: Pipeline[], key: StageKey, field: 'pending' | 'failed' | 'tokens' | 'cost') =>
-  pipelines.reduce((sum, p) => sum + (p.stages.find((s) => s.key === key)?.[field] ?? 0), 0)
-
 export function Pipelines() {
   const query = useQuery<{ pipelines: Pipeline[] }>(PIPELINES, {}, REFRESH_MS)
   return (
     <>
       <PageHeader title="Pipelines">
-        How each source gets into the brain, step by step. Everything runs from your terminal; this page only watches.
+        Your sources, the stages each one goes through, and what works on every stage. Everything runs from your terminal; this page only watches.
       </PageHeader>
       <Answer query={query} className="flex flex-col gap-4 md:gap-5">
         {({ pipelines }) => <Lanes pipelines={pipelines} />}
@@ -66,23 +56,11 @@ function Lanes({ pipelines }: { pipelines: Pipeline[] }) {
   const { params } = useRoute()
   const live = pipelines.filter((p) => p.status !== 'planned')
   const planned = pipelines.filter((p) => p.status === 'planned')
-  // Opens on something useful: the chosen source, or the busiest one.
-  const source = params.get('source') ?? scope ?? live.find((p) => p.status === 'active')?.source
+  // Closed until you ask for one, here or through a link from another page.
+  const source = params.get('source')
   const stage = params.get('stage') ?? 'agents'
-  const failed = total(pipelines, 'agents', 'failed')
   return (
     <>
-      <dl className={cn(CARD, 'grid grid-cols-2 lg:grid-cols-4 [&>div]:border-white/[0.07] [&>div]:px-5 [&>div]:py-3.5')}>
-        <Total name="Messages to read" value={short(total(pipelines, 'extract', 'pending'))} />
-        <Total name="Agent jobs waiting" value={short(total(pipelines, 'agents', 'pending'))} className="border-l" />
-        <Total name="Agent jobs failed" value={short(failed)} alert={failed > 0} className="max-lg:border-t lg:border-l" />
-        <Total
-          name="Spent on agents"
-          value={dollars(total(pipelines, 'agents', 'cost'))}
-          extra={`${short(total(pipelines, 'agents', 'tokens'))} tokens`}
-          className="border-l max-lg:border-t"
-        />
-      </dl>
       {live.map((p) => (
         <Lane key={p.source} pipeline={p} inScope={p.source === scope} open={p.source === source ? stage : null} />
       ))}
@@ -149,7 +127,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
           ))}
         </ol>
       </div>
-      {selected && <StageDetail key={selected.key} stage={selected} source={source} command={STAGES[selected.key].command ?? command} />}
+      {selected && <StageDetail key={selected.key} stage={selected} command={STAGES[selected.key].command ?? command} />}
     </section>
   )
 }
@@ -221,11 +199,19 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
           </>
         )}
       </span>
+      <span className="flex w-full flex-col gap-0.5 border-t border-white/[0.07] pt-2 text-xs">
+        {stage.tools.map((t) => (
+          <span key={t.name} className="flex items-center gap-1.5">
+            {t.kind === 'agent' ? <Bot aria-label="Agent" className="size-3 shrink-0" /> : <span aria-hidden className="mx-1 size-1 shrink-0 bg-muted-foreground" />}
+            <span className={cn('min-w-0 break-words', t.kind !== 'agent' && 'text-muted-foreground')}>{t.name}</span>
+          </span>
+        ))}
+      </span>
     </button>
   )
 }
 
-function StageDetail({ stage, source, command }: { stage: Stage; source: string; command: string | null }) {
+function StageDetail({ stage, command }: { stage: Stage; command: string | null }) {
   const { about, unit, output } = STAGES[stage.key]
   return (
     <div className="flex flex-col gap-5 border-t border-white/[0.07] bg-white/[0.02] p-4 md:p-5">
@@ -236,11 +222,6 @@ function StageDetail({ stage, source, command }: { stage: Stage; source: string;
           {stage.key !== 'import' && (
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <Counts done={stage.done} pending={stage.pending} failed={stage.key === 'agents' ? stage.failed : null} output={stage.output} unit={unit} outputUnit={output} />
-              {stage.key === 'agents' && (
-                <span className="text-muted-foreground">
-                  {short(stage.tokens)} tokens, {dollars(stage.cost)}
-                </span>
-              )}
             </p>
           )}
         </div>
@@ -265,7 +246,6 @@ function StageDetail({ stage, source, command }: { stage: Stage; source: string;
           </li>
         ))}
       </ul>
-      {stage.key === 'agents' && <Jobs source={source} />}
     </div>
   )
 }
@@ -281,73 +261,3 @@ const Counts = ({ done, pending, failed, output, unit, outputUnit }: CountProps)
     {output !== null && outputUnit && <span className="text-muted-foreground">{count(output, outputUnit)} found</span>}
   </>
 )
-
-const JOB_STATUS: Record<string, { name: string; icon?: LucideIcon; className: string }> = {
-  queued: { name: 'Waiting', className: 'text-muted-foreground' },
-  running: { name: 'Running', className: 'text-foreground' },
-  done: { name: 'Done', icon: Check, className: 'text-muted-foreground' },
-  failed: { name: 'Failed', icon: X, className: 'text-destructive' },
-}
-
-function Jobs({ source }: { source: string }) {
-  const [onlyFailed, setOnlyFailed] = useState(false)
-  const query = useQuery<{ recentJobs: Job[] }>(JOBS, { source }, REFRESH_MS)
-  return (
-    <section>
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h4 className="text-xs font-medium text-muted-foreground">Latest jobs for <SourceLabel source={source} /></h4>
-        <button type="button" aria-pressed={onlyFailed} onClick={() => setOnlyFailed(!onlyFailed)} className={cn(LINK, 'text-xs text-muted-foreground')}>
-          {onlyFailed ? 'Show all' : 'Only failed'}
-        </button>
-      </div>
-      <Answer query={query}>
-        {({ recentJobs }) => {
-          const jobs = recentJobs.filter((j) => !onlyFailed || j.status === 'failed')
-          if (jobs.length === 0) return <Note>{onlyFailed ? 'None of the latest jobs failed.' : 'No jobs yet. They are queued as messages are read.'}</Note>
-          return (
-            <div className="max-h-96 overflow-y-auto border border-white/[0.07] bg-card [scrollbar-width:thin]" tabIndex={0} role="region" aria-label="Latest jobs">
-              <table className="w-full table-fixed text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-card text-xs text-muted-foreground">
-                  <tr>
-                    <th scope="col" className="w-24 py-2.5 pr-2 pl-4 font-medium">Status</th>
-                    <th scope="col" className="px-2 font-medium">Who and what</th>
-                    <th scope="col" className="hidden w-20 px-2 text-right font-medium md:table-cell">Tries</th>
-                    <th scope="col" className="hidden w-24 px-2 text-right font-medium md:table-cell">Tokens</th>
-                    <th scope="col" className="hidden w-24 px-2 text-right font-medium md:table-cell">Cost</th>
-                    <th scope="col" className="w-34 py-2.5 pr-4 pl-2 text-right font-medium">Updated</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {jobs.map((j) => {
-                    const { name, icon: Icon, className } = JOB_STATUS[j.status] ?? { name: j.status, className: '' }
-                    return (
-                      <tr key={j.id} className="border-t border-white/5 align-top">
-                        <td className="py-2 pr-2 pl-4">
-                          <span className={cn('flex items-center gap-1.5', className)}>
-                            {Icon ? <Icon aria-hidden className="size-3.5" /> : <span aria-hidden className={cn('mx-1 size-1.5 bg-current', j.status === 'running' && 'motion-safe:animate-pulse')} />}
-                            {name}
-                          </span>
-                        </td>
-                        <td className="px-2 py-2">
-                          <PersonLink id={j.person.id} className="hover:underline">
-                            {j.person.name}
-                          </PersonLink>
-                          <span className="text-muted-foreground"> {j.kind}</span>
-                          {j.error && <span className="block text-xs break-words text-destructive">{j.error}</span>}
-                        </td>
-                        <td className="hidden px-2 py-2 text-right tabular-nums md:table-cell">{j.attempts}</td>
-                        <td className="hidden px-2 py-2 text-right tabular-nums md:table-cell">{j.tokens.toLocaleString('en')}</td>
-                        <td className="hidden px-2 py-2 text-right tabular-nums md:table-cell">{dollars(j.cost)}</td>
-                        <td className="py-2 pr-4 pl-2 text-right text-muted-foreground whitespace-nowrap">{ago(j.updatedAt)}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )
-        }}
-      </Answer>
-    </section>
-  )
-}
