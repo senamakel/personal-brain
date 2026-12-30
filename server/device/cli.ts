@@ -130,12 +130,16 @@ export function chatList(chats: Chat[], out: Set<string>) {
 export function rehearse(batch: DeviceBatch, known: PersonIn[] = []) {
   const db = openDb(':memory:')
   try {
+    const count = () => {
+      runRules(db)
+      buildDocuments(db)
+      return db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
+    }
     importBatch(db, { people: known, messages: [], skipped: {} })
+    const before = count()
     const added = importBatch(db, batch)
-    runRules(db)
-    buildDocuments(db)
-    const documents = db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
-    return { ...added, llm: estimateLlm(db), documents }
+    const { n, tokens } = count()
+    return { ...added, llm: estimateLlm(db), documents: { n: n - before.n, tokens: tokens - before.tokens } }
   } finally {
     db.close()
   }

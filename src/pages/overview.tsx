@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useEffect, useMemo, type ReactNode } from 'r
 import { ActivityChart, KindBars } from '@/components/charts'
 import { People, Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
-import { EVENT, EventList } from '@/components/meetings'
+import { EVENT, EventList } from '@/components/events'
 import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { SourceLabel } from '@/components/source-icon'

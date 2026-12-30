@@ -1,17 +1,12 @@
 import type { ReactNode } from 'react'
+import { LinkedText, WebLink } from '@/components/linked-text'
 
 /*
  * Notes from other apps, shown as Markdown. Everything becomes a React element with text in it, never HTML, so a
  * note can't run anything. Pictures are not loaded: asking for one would tell its server that you read the note.
  */
 
-const INLINE = /(`[^`\n]+`)|!\[([^\]\n]*)\]\([^)\s]*\)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'])|\*\*([^*\n]+)\*\*|(?<![\p{L}\p{N}*])\*([^*\s](?:[^*\n]*[^*\s])?)\*(?![\p{L}\p{N}*])|~~([^~\n]+)~~/gu
-
-const Link = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="break-all underline decoration-white/30 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring">
-    {children}
-  </a>
-)
+const INLINE = /(`[^`\n]+`)|!\[([^\]\n]*)\]\([^)\s]*\)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|((?:https?:\/\/|www\.)[^\s*~<>"]+)|\*\*([^*\n]+)\*\*|(?<![\p{L}\p{N}*])\*([^*\s](?:[^*\n]*[^*\s])?)\*(?![\p{L}\p{N}*])|~~([^~\n]+)~~/gu
 
 function inline(text: string): ReactNode[] {
   const out: ReactNode[] = []
@@ -23,8 +18,8 @@ function inline(text: string): ReactNode[] {
     if (code) out.push(<code key={key} className="bg-white/5 px-1 font-mono text-[0.9em]">{code.slice(1, -1)}</code>)
     else if (alt !== undefined) out.push(<span key={key} className="text-muted-foreground">[picture{alt && `: ${alt}`}]</span>)
     // The address is shown too, because the text of a link can claim to be another one.
-    else if (href) out.push(<span key={key}>{label} (<Link href={href}>{href}</Link>)</span>)
-    else if (url) out.push(<Link key={key} href={url}>{url}</Link>)
+    else if (href) out.push(<span key={key}>{label} (<WebLink href={href}>{href}</WebLink>)</span>)
+    else if (url) out.push(<LinkedText key={key}>{url}</LinkedText>)
     else if (bold) out.push(<strong key={key} className="font-semibold">{inline(bold)}</strong>)
     else if (italic) out.push(<em key={key}>{inline(italic)}</em>)
     else if (struck) out.push(<s key={key}>{struck}</s>)

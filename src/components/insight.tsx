@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Check, ChevronDown, RotateCcw, X } from 'lucide-react'
+import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
 import { InsightIcon } from '@/components/kind-icon'
 import { Answer, Meter, Note } from '@/components/panel'
@@ -60,7 +61,7 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
         <Score value={score} />
         <div className="min-w-0 flex-1">
           <h3 className="font-medium text-pretty break-words">{title}</h3>
-          <p className="mt-0.5 max-w-3xl text-sm text-pretty break-words text-muted-foreground">{body}</p>
+          <p className="mt-0.5 max-w-3xl text-sm text-pretty break-words text-muted-foreground"><LinkedText>{body}</LinkedText></p>
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5 bg-white/[0.07] px-1.5 py-0.5 text-foreground"><InsightIcon createdBy={createdBy} />{typeName(createdBy)}</span>
             {people.length > 0 && (

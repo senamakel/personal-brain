@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Hash, Search } from 'lucide-react'
-import { EVENT, eventIcon, eventName, when } from '@/components/meetings'
+import { EVENT, eventIcon, eventName, when } from '@/components/events'
 import { SourceIcon } from '@/components/source-icon'
 import { Input } from '@/components/ui/input'
 import type { BrainEvent, DocumentHit, MessageHit, NameCount, Person } from '@/lib/api'

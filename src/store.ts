@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { gql, type Connection, type GraphPerson, type MessageHit, type Note, type Props, type Scope, type Taggable, type Topic } from '@/lib/api'
+import { useChatPanel } from '@/chat/state'
 import { fromSource, matchPeople, type Network, type TagIndex } from '@/lib/filter'
 import { setParams, useRoute } from '@/lib/router'
 import { tagsOf } from '@/lib/tags'
@@ -196,18 +197,20 @@ export function useFocus({ people, connections }: Network): Set<string> | null {
   const hits = useBrain((s) => s.hits)
   const tags = useBrain((s) => s.tags)
   const selectedId = useRoute().params.get('person')
+  const mentioned = useChatPanel((s) => s.mentioned)
   // On its own, so that editing tags doesn't redraw everyone unless there is a search to update.
   const found = useMemo(
     () => (search.trim() ? new Set([...matchPeople(people, search, tags).map((p) => p.id), ...hits.map((m) => m.person.id)]) : null),
     [people, search, tags, hits],
   )
   return useMemo(() => {
-    if (found || !selectedId) return found
+    if (found) return found
+    if (!selectedId) return mentioned.length ? new Set(mentioned) : null
     const ids = new Set([selectedId])
     for (const c of connections) {
       if (c.source === selectedId) ids.add(c.target)
       if (c.target === selectedId) ids.add(c.source)
     }
     return ids
-  }, [found, connections, selectedId])
+  }, [found, connections, selectedId, mentioned])
 }

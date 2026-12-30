@@ -78,10 +78,16 @@ services:
       BRAIN_HOST: 0.0.0.0
       BRAIN_LANGFUSE_URL: http://langfuse-web:3000
       LANGFUSE_PORT: ${LANGFUSE_PORT:-3300}
+      # For the chat and for search by meaning, which only use a model when you ask something. See docs/chat.md and docs/guide.md.
       OPENROUTER_API_KEY:
       LLM_BASE_URL:
       LLM_API_KEY:
-      # For search by meaning, see docs/guide.md.
+      LLM_MODEL:
+      LLM_PROVIDER:
+      AGENT_MODEL:
+      AGENT_PROVIDER:
+      CHAT_MODEL:
+      CHAT_PROVIDER:
       EMBED_BASE_URL:
       EMBED_API_KEY:
       EMBED_MODEL:
