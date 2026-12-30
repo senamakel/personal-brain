@@ -192,6 +192,13 @@ test('notes can be added, changed, ticked and deleted', async () => {
   expect((await gql('{ notes { id } }')).data.notes).toEqual([])
 })
 
+test('a coding agent can read the notes without the private ones', async () => {
+  await gql(ADD, { input: { title: 'Open' } })
+  await gql(ADD, { input: { title: 'Hidden' }, props: { tags: ['#Private'] } })
+  const { data } = await gql('{ notes { title } open: notes(private: false) { title } hidden: notes(private: true) { title } }')
+  expect(data).toEqual({ notes: [{ title: 'Open' }, { title: 'Hidden' }], open: [{ title: 'Open' }], hidden: [{ title: 'Hidden' }] })
+})
+
 test('bad notes are refused with a reason, and nothing is stored', async () => {
   for (const input of [{}, { title: '' }, { title: '  ' }, { title: null }])
     expect((await gql(ADD, { input })).errors[0].message).toBe('A note needs a title')

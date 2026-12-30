@@ -4,7 +4,7 @@ import { countJobs } from './agents/queue.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { transaction, type Db } from './db.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
-import { parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
+import { isPrivate, parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
 
 const typeDefs = /* GraphQL */ `
   "A JSON object"
@@ -116,7 +116,8 @@ const typeDefs = /* GraphQL */ `
     searchMessages(query: String!, scope: String, limit: Int = 50): [Message!]!
     "In a scope, only insights about people from there. The status is props.status; 'open' means none is set."
     insights(scope: String, status: String, limit: Int = 50): [Insight!]!
-    notes(scope: String = "world"): [Note!]!
+    "With private: false, without those tagged private. Coding agents should always ask for that."
+    notes(scope: String = "world", private: Boolean): [Note!]!
     "Newest evidence first"
     facts(kinds: [String!], search: String, scope: String, talkedTo: Boolean, offset: Int = 0, limit: Int = 50): [Fact!]!
     "How many facts there are with the same filters"
@@ -238,7 +239,10 @@ export function buildSchema(db: Db) {
                  SELECT source AS name, count(*) AS p, 0 AS m FROM people WHERE NOT (source = 'manual' AND external_id IS 'me') GROUP BY 1
                  UNION ALL SELECT channel, 0, count(*) FROM messages GROUP BY 1)
                GROUP BY name ORDER BY people DESC, name`),
-        notes: (_: unknown, { scope }: Row) => all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope ?? 'world'),
+        notes: (_: unknown, { scope, private: wanted }: Row) =>
+          all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope ?? 'world').filter(
+            (n) => wanted == null || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }) === wanted,
+          ),
         graph: () => ({ people: all(PEOPLE), connections: all(CONNECTIONS) }),
         people: (_: unknown, args: Row) => all(`${PEOPLE} WHERE ${PEOPLE_FILTER} ORDER BY name`, ...peopleArgs(args)),
         person: (_: unknown, { id }: Row) => personById(id),

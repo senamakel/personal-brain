@@ -1,0 +1,22 @@
+import type { Message } from '@/lib/api'
+import { sourceName, toDate } from '@/lib/format'
+import { cn } from '@/lib/utils'
+
+export function Bubble({ message }: { message: Message }) {
+  return (
+    <div className={cn('mb-1.5 flex max-w-[88%] flex-col gap-1', message.fromMe && 'items-end self-end')}>
+      <p
+        className={cn(
+          'max-w-full rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap',
+          message.fromMe ? 'rounded-br-sm bg-[#1d4a73]' : 'rounded-bl-sm bg-white/10',
+        )}
+      >
+        <span className="sr-only">{message.fromMe ? 'Me: ' : 'Them: '}</span>
+        {message.body}
+      </p>
+      <p className="px-1 text-xs text-muted-foreground">
+        {toDate(message.sentAt).toLocaleDateString('en', { dateStyle: 'medium' })} on {sourceName(message.channel)}
+      </p>
+    </div>
+  )
+}
