@@ -62,7 +62,8 @@ export function chatHandler(db: Db, options: { model?: () => BaseChatModel | nul
 
     const ids = startAnswer(db, { chatId, text: body.text, replaceFrom, model: (model as { model?: string }).model ?? 'unknown' })
     const stop = new AbortController()
-    const { promise: done, resolve: finished } = Promise.withResolvers<void>()
+    let finished = () => {}
+    const done = new Promise<void>((resolve) => (finished = resolve))
     running.set(ids.chatId, { stop, done })
     // Also fires after a normal end, when there is nothing left to stop.
     res.on('close', () => stop.abort())
