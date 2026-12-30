@@ -6,6 +6,7 @@ import { startTrace } from '../tracing.ts'
 import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
 import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
+import { hideSecrets } from './secrets.ts'
 import { isSensitive } from './sensitive.ts'
 import { importEvents } from './events.ts'
 import { finishTasks, importNotes } from './notes.ts'
@@ -19,8 +20,19 @@ const RULES_BATCH = 1_000
 const addFact = (db: Db) =>
   db.prepare('INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
 
+/** Passwords, keys and the like are cut out here, before anything is stored. Ids stay as they are, or nothing would be found again. */
+export const withoutSecrets = <B extends Batch>(batch: B): B => ({
+  ...batch,
+  people: batch.people.map((p) => ({ ...p, name: hideSecrets(p.name), ...(p.role && { role: hideSecrets(p.role) }), ...(p.company && { company: hideSecrets(p.company) }) })),
+  messages: batch.messages.map((m) => ({ ...m, body: hideSecrets(m.body) })),
+  ...(batch.groups && { groups: batch.groups.map((g) => ({ ...g, name: hideSecrets(g.name) })) }),
+  ...(batch.notes && { notes: batch.notes.map((n) => ({ ...n, title: hideSecrets(n.title), body: hideSecrets(n.body) })) }),
+  ...(batch.events && { events: batch.events.map((e) => ({ ...e, ...(e.title && { title: hideSecrets(e.title) }), people: e.people.map((p) => ({ ...p, ...(p.name && { name: hideSecrets(p.name) }) })) })) }),
+})
+
 /** Stage 1: stores people and messages. Importing the same data again changes nothing. */
-export function importBatch(db: Db, batch: Batch) {
+export function importBatch(db: Db, original: Batch) {
+  const batch = withoutSecrets(original)
   return transaction(db, () => {
     const number = (sql: string, ...args: number[]) => (db.prepare(sql).get(...args) as { n: number }).n
     // By id, because two people who turn out to be one make the number of people smaller.
@@ -125,7 +137,7 @@ export function runRules(db: Db) {
         // An empty clean_body is one that no agent, chat, fact extractor or search document reads.
         const sensitive = isSensitive(row.body)
         if (sensitive) forget.run(row.id)
-        const prose = sensitive ? '' : toMarkdown(row.body)
+        const prose = sensitive ? '' : hideSecrets(toMarkdown(row.body))
         // My own email or links say nothing about the other person.
         if (!row.from_me)
           for (const f of extractRules(prose))

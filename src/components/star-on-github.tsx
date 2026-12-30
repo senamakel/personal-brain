@@ -1,6 +1,6 @@
 import { Star } from 'lucide-react'
 
-const REPO = 'https://github.com/senamakel/superbrain'
+const REPO = 'https://github.com/tinyhumansai/superbrain'
 
 const GitHubMark = () => (
   <svg aria-hidden viewBox="0 0 24 24" fill="currentColor" className="size-[18px] shrink-0">

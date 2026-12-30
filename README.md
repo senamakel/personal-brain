@@ -27,11 +27,11 @@ and sends small AI agents to find the intros, promises and people worth your tim
 Open [Claude Code](https://claude.com/claude-code), or another coding agent, and paste this:
 
 ```text
-Read https://raw.githubusercontent.com/senamakel/superbrain/main/llms.txt and set up Superbrain with me.
+Read https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt and set up Superbrain with me.
 ```
 
 It goes with you from an empty folder to a dashboard with your own chats in it, and asks before anything costs money.
-This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/senamakel/superbrain/main/llms.txt)
+This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt)
 it gets, or do it [by hand](#try-it-in-a-minute).
 
 ## What it finds
@@ -82,7 +82,7 @@ You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This sta
 people. No account, no API key, nothing sent anywhere.
 
 ```sh
-git clone https://github.com/senamakel/superbrain.git
+git clone https://github.com/tinyhumansai/superbrain.git
 cd superbrain
 pnpm install
 pnpm demo      # http://localhost:5174
@@ -139,7 +139,7 @@ under **My world**, and they use it to judge what is worth your time.
 - Notes tagged `#private` are never sent to a model.
 - Nothing that costs money starts by itself.
 
-Cleaning catches the common formats of passwords and keys, not every secret someone might have typed into a chat.
+Passwords, API keys, private keys, wallet recovery phrases and card numbers are cut out before anything is stored. A password that looks like a normal word, and isn't called one, can still slip through.
 The [guide](docs/guide.md) has the details.
 
 ## Point your own agent at it

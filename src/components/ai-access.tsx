@@ -54,12 +54,12 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
         {ai.on ? (
           <p>
             {events && `When somebody is looked up, models see when you had contact, from ${events}. Never a title. `}
-            {estimate ? (estimate.tokens > 0 ? <>Still to be sent, when you run the commands: {toCome}.</> : events ? '' : 'Everything has been read.') : 'Counting what is still to be sent.'}
+            {estimate ? (estimate.tokens > 0 ? <>Still to be sent, when you run the commands: {toCome}.</> : events ? '' : ai.events > 0 && !ai.messages ? 'Models see nothing of it yet, because everybody in it is kept private or from a source that is off.' : 'Everything has been read.') : 'Counting what is still to be sent.'}
           </p>
         ) : (
           <p>
             Off: it stays on this computer.{' '}
-            {estimate ? <>Turning it on would let models {[
+            {estimate && ai.events > 0 && !events && !estimate.tokens ? 'Turning it on would show models nothing yet, because everybody in it is kept private or from a source that is off.' : estimate ? <>Turning it on would let models {[
               events && `see when you had contact, from ${events}, but never a title`,
               (!events || estimate.messages + estimate.people > 0) && `read ${estimate.messages || !events ? `${plural(estimate.messages, 'message')} from ` : 'about '}${plural(estimate.people, 'person', 'people')}: ${toCome}`,
             ].filter(Boolean).join(', and ')}.</> : 'Counting what turning it on would send.'}
