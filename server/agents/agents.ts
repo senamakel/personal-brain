@@ -5,6 +5,7 @@ import { createAgent, createMiddleware, modelCallLimitMiddleware, tool } from 'l
 import { z } from 'zod'
 import type { Db } from '../db.ts'
 import type { Embedder } from '../documents/client.ts'
+import { meaningSearch } from '../documents/search.ts'
 import { problemWith, type Approved, type Proposal } from './insights.ts'
 import { disableTracing } from './no-tracing.ts'
 import type { AgentName, Job, Usage } from './queue.ts'
@@ -17,7 +18,7 @@ export type Context = {
   db: Db
   model: BaseChatModel
   usage: Usage
-  /** Only if there are vectors to search. */
+  /** For search by meaning. Left out, it is used if it is set up and there are vectors to search. */
   embedder?: Embedder | null
   today?: Date
   signal?: AbortSignal
@@ -363,6 +364,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
 
 /** Runs one job: an agent proposes, the critic decides. Nothing is stored here. */
 export async function runJob(ctx: Context, job: Pick<Job, 'kind' | 'personId'>): Promise<Outcome> {
+  ctx = { embedder: meaningSearch(ctx.db), ...ctx }
   const proposed = await (job.kind === 'matchmaker' ? matchmaker : followUp)(ctx, job.personId)
   const outcome: Outcome = { approved: [], rejected: [] }
   for (const proposal of proposed) {

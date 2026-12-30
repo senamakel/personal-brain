@@ -1,9 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { openDb } from './db.ts'
+
+const LATEST = readdirSync(new URL('./migrations/', import.meta.url)).length
 
 test('upgrades a database from before migrations existed, keeping its data', () => {
   const dir = mkdtempSync(join(tmpdir(), 'brain-'))
@@ -42,7 +44,7 @@ test('upgrading from version 3 keeps everything and adds empty props', () => {
 
     openDb(path).close()
     const db = openDb(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: LATEST })
     expect(db.prepare('SELECT name, props FROM people').all()).toEqual([{ name: 'Ada', props: '{}' }, { name: 'Ben', props: '{}' }])
     expect(db.prepare('SELECT title, props FROM insights').all()).toEqual([{ title: 'a', props: '{}' }])
     expect(db.prepare('SELECT count(*) AS n FROM insight_people').get()).toEqual({ n: 2 })
@@ -70,7 +72,7 @@ test('upgrading from version 2 links existing insights to their person and messa
     old.close()
 
     const db = openDb(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: LATEST })
     expect(db.prepare('SELECT * FROM insight_people').all()).toEqual([{ insight_id: 1, person_id: 1 }])
     expect(db.prepare('SELECT * FROM insight_messages').all()).toEqual([{ insight_id: 1, message_id: 1 }])
     expect(db.prepare('SELECT count(*) AS n FROM jobs').get()).toEqual({ n: 0 })

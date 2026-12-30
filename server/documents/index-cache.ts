@@ -27,7 +27,7 @@ function loadIndex(db: Db, space: Space): Index | null {
 export const hasVectors = (db: Db, space: Space) =>
   db.prepare('SELECT 1 FROM vectors WHERE model = ?1 AND (?2 IS NULL OR dimensions = ?2) LIMIT 1').get(space.model, space.dimensions ?? null) !== undefined
 
-/** The ids of the documents closest in meaning, best first. Compares all of them: with 20,000 that takes about 10 ms. */
+/** The ids of the documents closest in meaning, best first. Compares all of them: 20,000 take about 60 ms. */
 export function nearest(db: Db, space: Space, query: Float32Array, limit: number, only: Set<number> | null = null) {
   const index = loadIndex(db, space)
   if (!index || index.dimensions !== query.length) return []

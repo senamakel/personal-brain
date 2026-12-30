@@ -89,7 +89,7 @@ export async function searchByMeaning(
 ) {
   const { query, scope, person, not, signal } = options
   const vector = await embedQuery(embedder, query, signal)
-  const where = person === undefined ? `${worthMatching('d.person_id')}${not === undefined ? '' : ` AND d.person_id <> ${Number(not)}`}` : 'true'
+  const where = person === undefined ? `${worthMatching('d.person_id')} AND d.person_id IS NOT ${not ?? 'NULL'}` : 'true'
   const chunks = searchDocuments(db, { query, scope, person, kinds: ['conversation'], limit: 6, where }, embedder, vector)
   const shown = new Set<number>()
   return chunks.flatMap((c) => {
