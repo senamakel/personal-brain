@@ -159,14 +159,15 @@ test('ingesting queues jobs for new facts, and nothing when there is nothing new
 test('existing data is queued once, and again after new messages', async () => {
   db = openDb(':memory:')
   importBatch(db, batch('chatty', [[true, 'I will send you the notes'], [false, 'great, looking forward to it']]))
+  importBatch(db, batch('asked', [[false, 'which survey tool did you use?']]))
   importBatch(db, batch('spam', [[false, 'buy my product please today']]))
   runRules(db)
-  expect(enqueueExisting(db)).toBe(1)
+  expect(enqueueExisting(db)).toBe(2)
   expect(enqueueExisting(db)).toBe(0)
-  finish(db, claim(db)!, FREE, () => {})
+  for (let next; (next = claim(db)); ) finish(db, next, FREE, () => {})
   expect(enqueueExisting(db)).toBe(0)
 
   db.exec("UPDATE jobs SET updated_at = '2026-01-01 00:00:00'")
   await runLlm(db, extractor)
-  expect(enqueueExisting(db)).toBe(1)
+  expect(enqueueExisting(db)).toBe(2)
 })

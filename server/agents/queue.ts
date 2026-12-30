@@ -54,11 +54,13 @@ export function enqueueExisting(db: Db, now = Date.now()) {
     )
   const hasFact = (job: JobKind) =>
     `EXISTS (SELECT 1 FROM facts WHERE person_id = p.id AND kind IN (${kindsFor(job).map((k) => `'${k}'`).join(', ')}))`
-  // Loose ends don't always leave a fact behind, so any two-way conversation counts too.
+  // Loose ends don't always leave a fact behind, so two-way conversations and unanswered questions count too.
   const talked = '(SELECT count(DISTINCT from_me) FROM messages WHERE person_id = p.id) = 2'
+  const asked =
+    "(SELECT from_me = 0 AND instr(clean_body, '?') > 0 FROM messages WHERE person_id = p.id ORDER BY sent_at DESC, id DESC LIMIT 1)"
   return transaction(
     db,
-    () => upsert('matchmaker', hasFact('matchmaker')) + upsert('follow-up', `(${hasFact('follow-up')} OR ${talked})`),
+    () => upsert('matchmaker', hasFact('matchmaker')) + upsert('follow-up', `(${hasFact('follow-up')} OR ${talked} OR ${asked})`),
   )
 }
 
