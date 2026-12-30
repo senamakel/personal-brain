@@ -50,8 +50,8 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
     description: string
     shape: T
     label: (args: z.output<z.ZodObject<T>>) => string
-    found: (result: R, args: z.output<z.ZodObject<T>>) => string
     run: (args: z.output<z.ZodObject<T>>) => R | Promise<R>
+    found: (result: R) => string
   }) {
     const call = async (args: any, config: any) => {
       const callId: string = config?.toolCall?.id ?? crypto.randomUUID()
@@ -64,7 +64,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
         const here = nothingSeen()
         remember(here, result)
         remember(ctx.seen, result)
-        ctx.onDone({ ...step, summary: says(label, spec.found(result, args)), people: keepPeople(here) })
+        ctx.onDone({ ...step, summary: says(label, spec.found(result)), people: keepPeople(here) })
         return JSON.stringify(result)
       } catch (err) {
         if (ctx.signal.aborted) throw err
@@ -106,16 +106,16 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       label: (a) =>
         `Searched people: ${says(quoted(a.about), a.name && `named ${a.name}`, a.role && `role ${a.role}`, a.company && `at ${a.company}`, a.topic, a.tag && `#${a.tag.replace(/^#/, '')}`, a.has_fact && `with a ${a.has_fact}`, from(a.source),
           a.talked_to === true && 'you wrote to', a.talked_to === false && 'you never wrote to', a.last_contact_before && `last contact before ${a.last_contact_before}`, a.last_contact_after && `last contact since ${a.last_contact_after}`) || 'everyone'}`,
-      found: (r) => `${r.total.toLocaleString('en')} found`,
       run: ({ limit, ...filter }) => findPeople(db, today, filter, limit),
+      found: (r) => `${r.total.toLocaleString('en')} found`,
     }),
     define({
       name: 'read_person',
       description: 'Everything about one person: role, tags, facts, insights, whom they know, and the latest messages, oldest first. Use "before" to read further back.',
       shape: { person_id: id, messages: z.number().int().min(1).max(60).optional().describe('How many, 25 if left out'), before: date.optional() },
       label: () => 'Read a person',
-      found: (r) => (r && 'name' in r ? `${r.name}, ${some(r.messages_shown, 'message')}` : 'nobody has that id'),
       run: ({ person_id, ...options }) => readPerson(db, today, person_id, options) ?? { error: 'There is no person with this id' },
+      found: (r) => (r && 'name' in r ? `${r.name}, ${some(r.messages_shown, 'message')}` : 'nobody has that id'),
     }),
     define({
       name: 'search_messages',
@@ -132,18 +132,18 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
         limit: limit(40),
       },
       label: (a) =>
-        `Searched messages: ${says(a.any_of?.map((q) => q.replaceAll('"', '')).join(' / '), a.person_id && 'one chat', a.from_user === true && 'written by you', a.from_user === false && 'written by them', from(a.source), a.after && `since ${a.after}`, a.before && `before ${a.before}`) || 'the latest'}`,
-      found: (r) => `${r.total.toLocaleString('en')} found`,
+        `Searched messages: ${says(a.any_of?.map((q) => q.replaceAll('"', '')).join(' / '), a.person_id !== undefined && 'one chat', a.from_user === true && 'written by you', a.from_user === false && 'written by them', from(a.source), a.after && `since ${a.after}`, a.before && `before ${a.before}`) || 'the latest'}`,
       run: ({ limit, ...filter }) => findMessages(db, today, filter, limit),
+      found: (r) => `${r.total.toLocaleString('en')} found`,
     }),
     define({
       name: 'search_facts',
       description:
         'Find and count short facts that were taken from messages: what people need, offer or plan, their skills, interests, places and so on. Newest first. A small model found them, so check the message when it matters.',
       shape: { kinds: z.array(z.enum(FACT_KINDS)).optional(), about: about.describe('Words that all have to fit'), person_id: id.optional(), source, talked_to: z.boolean().optional(), after: date.optional(), limit: limit(50) },
-      label: (a) => `Searched facts: ${says(a.kinds?.map((k) => `${k}s`).join(' and '), quoted(a.about), a.person_id && 'one person', from(a.source), a.after && `since ${a.after}`) || 'all'}`,
-      found: (r) => `${r.total.toLocaleString('en')} found`,
+      label: (a) => `Searched facts: ${says(a.kinds?.map((k) => `${k}s`).join(' and '), quoted(a.about), a.person_id !== undefined && 'one person', from(a.source), a.after && `since ${a.after}`) || 'all'}`,
       run: ({ limit, ...filter }) => findFacts(db, today, filter, limit),
+      found: (r) => `${r.total.toLocaleString('en')} found`,
     }),
     define({
       name: 'list_insights',
@@ -151,24 +151,24 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
         'What the agents found, with the messages behind it: introductions (found_by "matchmaker"), promises and open questions ("follow-up") and people worth a second look ("second-look"). The best come first.',
       shape: { status: z.enum(['open', 'done', 'dismissed', 'any']).optional().describe('open if left out'), about, person_id: id.optional(), source, found_by: z.string().optional(), limit: limit(30) },
       label: (a) => `Looked through insights: ${says(a.status ?? 'open', quoted(a.about), a.found_by, from(a.source))}`,
-      found: (r) => `${r.total.toLocaleString('en')} found`,
       run: ({ limit, ...filter }) => findInsights(db, today, filter, limit),
+      found: (r) => `${r.total.toLocaleString('en')} found`,
     }),
     define({
       name: 'read_world_notes',
       description: "The user's own notes about their job, goals and tasks. Private ones are only counted.",
       shape: { include_done: z.boolean().optional() },
       label: () => 'Read your notes',
-      found: (r) => says(some(r.total, 'note'), r.private_notes_you_cannot_see > 0 && `${r.private_notes_you_cannot_see} private and not read`),
       run: ({ include_done }) => readNotes(db, include_done ?? false),
+      found: (r) => says(some(r.total, 'note'), r.private_notes_you_cannot_see > 0 && `${r.private_notes_you_cannot_see} private and not read`),
     }),
     define({
       name: 'statistics',
       description: 'Totals for the whole brain or one source: people, messages by year and month, topics, tags, facts and insights.',
       shape: { source },
       label: (a) => `Counted ${a.source ? `everything from ${a.source}` : 'everything'}`,
-      found: (r) => `${people(r.people)}, ${some(r.messages, 'message')}`,
       run: ({ source }) => statistics(db, source ?? null),
+      found: (r) => `${people(r.people)}, ${some(r.messages, 'message')}`,
     }),
     define({
       name: 'query_database',
@@ -183,63 +183,63 @@ jobs(person_id, kind, status, tokens, cost, updated_at)
 Dates are ISO 8601 text in UTC. role and company are often NULL. To cite people, select their id as person_id and their name as name.`,
       shape: { sql: z.string().max(3_000), purpose: z.string().max(80).describe('What it finds out, in a few plain words') },
       label: (a) => `Asked the database: ${a.purpose}`,
-      found: (r) => some(r.rows.length, 'row') + (r.cut_off ? ' and more' : ''),
       run: async ({ sql }) => {
         const { columns, rows, cut_off } = await runSql(db, sql, ctx.signal)
         return { cut_off, ...(cut_off && { warning: 'There are more rows. Count with SQL, not by hand.' }), rows: rows.map((r) => Object.fromEntries(r.map((v, i) => [columns[i], v]))) }
       },
+      found: (r) => some(r.rows.length, 'row') + (r.cut_off ? ' and more' : ''),
     }),
     define({
       name: 'pipeline_status',
       description: 'How far each source has been imported, cleaned, read for facts and looked through by the agents, and which jobs failed.',
       shape: {},
       label: () => 'Checked the pipelines',
-      found: (r) => some(r.sources.filter((s) => s.status === 'active').length, 'active source'),
       run: () => pipelineStatus(db),
+      found: (r) => some(r.sources.filter((s) => s.status === 'active').length, 'active source'),
     }),
     define({
       name: 'usage_and_cost',
       description: 'What the models cost, by stage, agent and model. Use ALL for "in total" or "so far".',
       shape: { range: z.enum(['DAY', 'WEEK', 'MONTH', 'ALL']) },
       label: () => 'Added up the costs',
-      found: (r) => r.period,
       run: ({ range }) => costs(db, range),
+      found: (r) => r.period,
     }),
     define({
       name: 'contact_details',
       description: 'Email addresses, phone numbers and links of people. Only when the user asks for them.',
       shape: { person_ids: z.array(id).min(1).max(20) },
       label: () => 'Looked up contact details',
-      found: (r) => r.people.map((p) => (p as { name?: string }).name).join(', '),
       run: ({ person_ids }) => contactDetails(db, person_ids),
+      found: (r) => r.people.map((p) => (p as { name?: string }).name).join(', '),
     }),
     define({
       name: 'suggest_note',
       description: 'Suggest adding a task, goal or note to "My world". Only when the user asks for it.',
       shape: { kind: z.enum(['task', 'goal', 'note']), title: z.string().min(1).max(200), body: z.string().max(2_000).optional(), tags: z.array(z.string().max(50)).max(10).optional() },
       label: () => 'Prepared a note',
-      found: () => 'waiting for you',
       run: ({ body = '', tags = [], ...note }) => suggest({ kind: 'add_note', args: { ...note, body, tags } }),
+      found: () => 'waiting for you',
     }),
     define({
       name: 'suggest_tags',
       description: 'Suggest adding tags to one or more people. Only when the user asks for it.',
       shape: { person_ids: z.array(id).min(1).max(50), tags: z.array(z.string().max(50)).min(1).max(5) },
       label: () => 'Prepared tags',
-      found: () => 'waiting for you',
       run: ({ person_ids, tags }) => {
         // An id the model made up could belong to anyone.
         if (person_ids.some((p) => !ctx.seen.people.has(p))) throw new Error('Search for these people first, and use the person_id from there')
         return suggest({ kind: 'tag_people', args: { person_ids, tags } })
       },
+      found: () => 'waiting for you',
     }),
     define({
       name: 'suggest_insight_status',
       description: 'Suggest marking an insight as done or dismissing it. Only when the user asks for it.',
       shape: { insight_id: id, status: z.enum(['done', 'dismissed']) },
       label: () => 'Prepared a change to an insight',
-      found: () => 'waiting for you',
       run: (args) => suggest({ kind: 'set_insight_status', args }),
+      found: () => 'waiting for you',
     }),
   ]
 }

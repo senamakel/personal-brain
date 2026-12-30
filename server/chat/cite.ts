@@ -20,7 +20,7 @@ export function remember(seen: Seen, value: unknown): void {
 const LINK = /(!?)\[([^[\]]*)\]\(\s*([^()\s]*)[^()]*\)/g
 /** Small models often write [person:12] instead, some with these brackets. */
 const BARE = /[[【](person|message):(\d+)[\]】](?!\()/g
-const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
 /**
  * Keeps the citations that are right and turns the rest into plain text. A message link also gets the id of its
