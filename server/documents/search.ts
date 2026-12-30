@@ -59,7 +59,7 @@ export function snippetOf(body: string, words: string[]) {
   const parts = body.replace(/^# .*\n*/, '').split(/\n\n(?=\*\*)/)
   const hits = (part: string) => words.filter((w) => part.toLowerCase().includes(stem(w))).length
   const best = parts.reduce((a, b) => (hits(b) > hits(a) ? b : a))
-  const text = best.replace(/^\*\*(.*?)\*\* \d{4}-\d\d-\d\d$/m, '$1:').replace(/^> ?/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
+  const text = best.replace(/^\*\*(.*?)\*\* \d{4}-\d\d-\d\d$/m, '$1:').replace(/^> ?/gm, '').replace(/\*\*/g, '').replace(/^- /, '').replace(/\n- /g, '; ').replace(/\s+/g, ' ').trim()
   // Start near the first word, not at the top of a long message.
   const first = Math.min(...words.map((w) => text.toLowerCase().indexOf(stem(w))).filter((i) => i >= 0), text.length)
   const from = first < text.length && first > SNIPPET_CHARS * 0.7 ? text.lastIndexOf(' ', first - 60) + 1 : 0

@@ -132,7 +132,7 @@ export function pipelines(db: Db) {
               : [{ ...factModel(), output: 0 }],
           ),
           stage('embed', 'Embed', { done: vectors, pending: texted - vectors, output: texted }, [
-            { ...DOCUMENT_BUILDER, output: texted },
+            { ...DOCUMENT_BUILDER, done: texted },
             { ...embeddingModel(embedder?.model), done: vectors, pending: texted - vectors },
           ]),
           stage('agents', 'Find insights', {

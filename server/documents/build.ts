@@ -35,7 +35,7 @@ export const NOT_ME = `NOT (p.source = 'manual' AND p.external_id IS 'me')`
 /** The same messages the agents can read. */
 export const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND ${NOT_ME}`
 
-export const sourceLabel = (source: string) => (Object.hasOwn(SOURCES, source) ? SOURCES[source].label : label(source))
+export const sourceLabel = (source: string) => (Object.hasOwn(SOURCES, source) ? SOURCES[source].label : label(source.charAt(0).toUpperCase() + source.slice(1)))
 export const day = (at: string) => at.slice(0, 10)
 const period = (first: string, last: string) => (day(first) === day(last) ? day(first) : `${day(first)} to ${day(last)}`)
 const hasWords = (text: string) => text.replace(/\[(?:code|blob|secret|hidden|email|phone)\]|https?:\/\/\S+|[^\p{L}]/gu, '').length >= 15
