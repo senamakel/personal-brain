@@ -30,7 +30,7 @@ export function chance(id: string, salt: number) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
-export const twist = (radius: number) => 0.95 * Math.log(radius / TALKED[0])
+export const twist = (radius: number) => 1.25 * Math.log(radius / TALKED[0])
 const at = (radius: number, angle: number, y = 0): Point => ({ x: Math.cos(angle) * radius, y, z: Math.sin(angle) * radius })
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 

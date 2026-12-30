@@ -16,7 +16,8 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { chance, EDGE, twist, type Galaxy, type Ring, type Star } from '@/lib/galaxy'
 
-const DUST = 15_000
+const DUST = 16_000
+const CLOUDS = 420
 const CENTRE = new Vector3()
 /** Seen from above at an angle, so the arms and rings can be read. */
 const VIEW = new Vector3(0.25, 0.74, 0.78).normalize()
@@ -29,7 +30,7 @@ const points = (alpha: string) =>
     depthWrite: false,
     depthTest: false,
     blending: AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uPixels: { value: 1 }, uRatio: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uPixels: { value: 1 }, uRatio: { value: 1 }, uFade: { value: 1 } },
     vertexShader: /* glsl */ `
       attribute vec3 tint;
       attribute float size;
@@ -38,14 +39,18 @@ const points = (alpha: string) =>
       uniform float uTime;
       uniform float uPixels;
       uniform float uRatio;
+      uniform float uFade;
       varying vec3 vTint;
       varying float vLit;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vTint = tint;
-        vLit = lit * (0.88 + 0.12 * sin(uTime * 1.4 + phase * 40.0));
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(size * uPixels / -mv.z, 1.5 * uRatio, 90.0 * uRatio);
+        float wanted = size * uPixels / -mv.z;
+        float least = 1.6 * uRatio;
+        gl_PointSize = clamp(wanted, least, 220.0 * uRatio);
+        // One that should be smaller than a pixel gets fainter instead.
+        vLit = lit * uFade * min(wanted / least, 1.0) * (0.88 + 0.12 * sin(uTime * 1.4 + phase * 40.0));
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vTint;
@@ -55,7 +60,7 @@ const points = (alpha: string) =>
         if (d > 1.0) discard;
         float core = smoothstep(0.34, 0.16, d);
         float glow = pow(1.0 - d, 2.4);
-        gl_FragColor = vec4(mix(vTint, vec3(1.0), core * 0.55), (${alpha}) * vLit);
+        gl_FragColor = vec4(mix(vTint, vec3(1.0), core * 0.18), (${alpha}) * vLit);
         #include <colorspace_fragment>
       }`,
   })
@@ -73,24 +78,25 @@ const geometryOf = (a: ReturnType<typeof attributes>) => {
   return geometry
 }
 
-/** Haze that follows the same arms as the people, bright in the middle. Pure scenery. */
+/** Dust and soft clouds that follow the same arms as the people. Pure scenery. */
 function dust(arms: number) {
-  const a = attributes(DUST)
+  const a = attributes(DUST + CLOUDS)
   const color = new Color()
   const [core, middle, rim] = [new Color('#dfeaff'), new Color('#4d86e0'), new Color('#7a58d6')]
-  for (let i = 0; i < DUST; i++) {
+  for (let i = 0; i < DUST + CLOUDS; i++) {
     const id = String(i)
-    const radius = 2 + 128 * chance(id, 1) ** 1.5
+    const cloud = i >= DUST
+    const radius = cloud ? 14 + 100 * chance(id, 1) : 3 + 125 * chance(id, 1) ** 1.15
     const lean = (chance(id, 2) + chance(id, 3) + chance(id, 4)) / 1.5 - 1
-    const angle = ((Math.floor(chance(id, 5) * arms) + 0.5 + lean * 0.75) / arms) * Math.PI * 2 + twist(Math.max(radius, 6))
+    const angle = ((Math.floor(chance(id, 5) * arms) + 0.5 + lean * 0.5) / arms) * Math.PI * 2 + twist(Math.max(radius, 6))
     a.position.set([Math.cos(angle) * radius, (chance(id, 6) + chance(id, 7) - 1) * (3 + 11 * Math.exp(-radius / 16)), Math.sin(angle) * radius], i * 3)
     if (radius < 40) color.lerpColors(core, middle, radius / 40)
     else color.lerpColors(middle, rim, Math.min((radius - 40) / 80, 1))
     a.tint.set(color.toArray(), i * 3)
-    a.size[i] = 0.9 + 2.2 * chance(id, 8) ** 3
-    a.lit[i] = 0.3 * (1 - radius / 150)
+    a.size[i] = cloud ? 20 + 26 * chance(id, 8) : 0.8 + 1.6 * chance(id, 8) ** 3
+    a.lit[i] = cloud ? 0.085 * (1 - radius / 135) : 0.5 * (1 - radius / 140)
   }
-  return new Points(geometryOf(a), points('glow * 0.9 + core * 0.35'))
+  return new Points(geometryOf(a), points('glow'))
 }
 
 const lineMaterial = () => new LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending })
@@ -239,7 +245,7 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
         a.tint.set(color.set(tint).toArray(), i * 3)
         a.size[i] = size
       })
-      stars = show(new Points(geometryOf(a), points('core + glow * 0.75')))
+      stars = show(new Points(geometryOf(a), points('core + glow * 0.6')))
       target = Float32Array.from(a.lit)
       setLines(rings, ringSegments(next.rings))
       updatePixels()
@@ -247,6 +253,8 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
     setFocus({ lit, selected, topic }: Focus, intros: Intro[], friends: string[]) {
       galaxy.stars.forEach((s, i) => (target[i] = !lit || lit.has(s.id) || s.place === 'me' ? (s.place === 'quiet' && !lit ? 0.5 : 1) : 0.1))
       settled = false
+      // Up close it would only be a fog around them.
+      if (haze) (haze.material as ShaderMaterial).uniforms.uFade.value = selected ? 0.25 : lit ? 0.6 : 1
       setLines(lines, [
         ...galaxy.constellations.flatMap((c) => {
           const strength = topic === c.name ? 0.9 : lit ? 0.07 : 0.34
@@ -262,8 +270,8 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
         intros.flatMap(({ a, b }): Segment[] => {
           const [from, to] = [galaxy.byId.get(a), galaxy.byId.get(b)]
           if (!from || !to) return []
-          const strength = !lit ? 0.5 : a === selected || b === selected || (lit.has(a) && lit.has(b)) ? 1 : 0.05
-          const rise = 5 + Math.hypot(from.x - to.x, from.z - to.z) * 0.3
+          const strength = !lit ? 0.24 : a === selected || b === selected || (lit.has(a) && lit.has(b)) ? 1 : 0.05
+          const rise = 5 + Math.hypot(from.x - to.x, from.z - to.z) * 0.14
           const point = (t: number) => new Vector3(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t + rise * 4 * t * (1 - t), from.z + (to.z - from.z) * t)
           return Array.from({ length: 28 }, (_, i) => ({ a: point(i / 28), b: point((i + 1) / 28), color: ARC, from: strength, to: strength }))
         }),
