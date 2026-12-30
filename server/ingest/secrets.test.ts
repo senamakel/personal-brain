@@ -1,0 +1,78 @@
+// @vitest-environment node
+import { expect, test } from 'vitest'
+import { openDb } from '../db.ts'
+import { importBatch, runRules } from './pipeline.ts'
+import { scrub } from './scrub.ts'
+import { hideSecrets } from './secrets.ts'
+
+// Put together here, so that no scanner takes this file for a leak. All of them are made up.
+const hex = '4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318'
+const long = 'Ab3dEf6hIj9kLmN2pQrStUv5xYz8'
+const seed = 'abandon ability able about above absent absorb abstract absurd abuse access accident'
+
+test.each([
+  ['sk-' + 'proj-' + long, long], ['ghp_' + long, long], ['xoxb-' + '123456789012-' + long, long], ['AKIA' + 'ABCDEFGHIJKLMNOP', 'ABCDEFGHIJ'],
+  ['AIza' + 'SyA' + long + 'abcd', long], ['eyJhbGciOiJIUzI1.eyJzdWIiOiIx' + '.abc', 'eyJzdWI'], ['12345678:AA' + long + 'xyz', long],
+  ['https://hooks.slack.com/services/' + 'T00000000/B00000000/' + long, long],
+  ['-----BEGIN OPENSSH PRIVATE KEY-----\nabc\ndef\n-----END OPENSSH PRIVATE KEY-----', 'abc'],
+  ['-----BEGIN PRIVATE KEY-----\ncut off here', 'cut off'],
+  ['here you go ' + hex, hex], ['0x' + hex, hex], ['nsec1' + 'q'.repeat(58), 'qqqq'], ['[' + Array(64).fill('17').join(', ') + ']', '17, 17'],
+  [seed, 'absorb'], [seed.split(' ').map((w, i) => `${i + 1}. ${w}`).join('\n'), 'absorb'], ['Seed: ' + seed.toUpperCase(), 'ABSORB'],
+  ['password: hunter2', 'hunter2'], ['Password = correct', 'correct'], ['PW: abc', 'abc'], ['pass word is Sommer2024', 'Sommer'], ['the password for the wifi is blue42horse', 'blue42'],
+  ['wifi password\nblue42horse', 'blue42'], ['Password:\n  letmein', 'letmein'], ['**Password:** `letmein`', 'letmein'], ['WLAN-Passwort: geheim', 'geheim'], ['contraseña: secreto', 'secreto'],
+  ['mot de passe : bonjour', 'bonjour'], ['пароль: привет', 'привет'], ['密码：abc123', 'abc123'],
+  ['API key: 12ab', '12ab'], ['client_secret="abcdefg"', 'abcdefg'], ['DATABASE_PASSWORD=abc', '=abc'], ['STRIPE_SECRET_KEY: abcdef', 'abcdef'], ['user/pass: admin/admin', 'admin/admin'],
+  ['postgres://app:s3cret@db.test/x', 's3cret'], ['https://a.test/reset?token=abcdef123&x=1', 'abcdef123'], ['https://zoom.test/j/1?pwd=abcdef', 'abcdef'],
+  ['door code is 4821', '4821'], ['PIN: 48 21', '48 21'], ['cvv: 123', '123'], ['4242 4242 4242 4242', '4242'], ['Hunter2!xyz', 'Hunter2'], ['my mail is a@b.test\nHunter2!xyz', 'Hunter2'],
+])('hides the secret in %j', (text, secret) => {
+  expect(hideSecrets(text)).not.toContain(secret)
+  expect(hideSecrets(text)).toContain('[secret]')
+})
+
+test('keeps what is written around it', () => {
+  expect(hideSecrets('Hi Ada, the wifi password is blue42horse, see you at 8')).toBe('Hi Ada, the wifi password is [secret] see you at 8')
+  expect(hideSecrets('https://a.test/x?token=abcdef&page=2')).toBe('https://a.test/x?token=[secret]&page=2')
+})
+
+test.each([
+  'the password is wrong', 'I forgot my password again, can you reset it?', 'did you change the password to something better?', 'We build passwordless login', 'the key is to be patient', 'our token launches in 2026',
+  'the secret to good pasta is salt', 'tokens: we have many', 'Call me at +49 170 1234567', 'IBAN and price: 12,500.00 EUR', 'See https://solscan.io/tx/' + '5'.repeat(20) + 'aB'.repeat(33), 'https://etherscan.io/tx/0x' + hex,
+  'tx hash: 0x' + hex, 'My address is 0x52908400098527886E0F7030069857D2E4169EE7', 'I will not be able to come because this is just a very long day and we have to work', 'iPhone15Pro', 'ok!!!', 'order 1234567890123456',
+  'Meeting at 10:30 on 2026-12-30', 'https://a.test/watch?v=abcdefg123&t=10', 'a.berg+news@mail.test', 'code review at 4', '#Web3Summit2026!', 'password: ****',
+])('leaves %j alone', (text) => expect(hideSecrets(text)).toBe(text))
+
+test('is quick on long and hostile text', () => {
+  const started = performance.now()
+  for (const piece of ['password ', 'a:', 'key=', '1, ', 'able ', 'A_', 'https://', '[1,', '4242 ', 'x'.repeat(9)]) hideSecrets(piece.repeat(20_000))
+  expect(performance.now() - started).toBeLessThan(4_000)
+})
+
+test('an import never stores a secret, in no table and not in the search index', () => {
+  const db = openDb(':memory:')
+  importBatch(db, {
+    people: [{ source: 'x', id: 'a', name: 'Ada' }], skipped: {},
+    messages: [{ source: 'x', id: '1', personId: 'a', fromMe: false, body: 'The password: hunter2, bye', sentAt: '2026-01-01T00:00:00Z' }],
+    notes: [{ source: 'y', id: '1', title: 'Wifi pw: hunter2', body: 'password: hunter2', createdAt: '2026-01-01T00:00:00Z' }],
+  })
+  runRules(db)
+  expect(JSON.stringify([db.prepare('SELECT * FROM messages').all(), db.prepare('SELECT * FROM notes').all()])).not.toContain('hunter2')
+  expect(db.prepare("SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH 'hunter2'").get()).toEqual({ n: 0 })
+})
+
+test('scrubbing cleans what was stored before, everywhere, and finds nothing the second time', () => {
+  const db = openDb(':memory:')
+  db.exec(`INSERT INTO people (id, name, props) VALUES (1, 'Ada', '{"wifi":"password: hunter2","tags":["a"]}');
+    INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at) VALUES (1, 1, 'x', 'password: hunter2', 'password: hunter2', '2026-01-01'), (2, 1, 'x', 'all good', 'all good', '2026-01-01');
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (1, 1, 'need', 'pw: hunter2', 'm'), (1, 1, 'need', 'pw: hunter22', 'm');
+    INSERT INTO insights (title, body, score) VALUES ('t', 'password: hunter2', 1);
+    INSERT INTO chats VALUES (1, 'password: hunter2', 1);
+    INSERT INTO chat_messages (chat_id, role, parts, created_at) VALUES (1, 'user', '[{"type":"text","text":"password: hunter2"}]', 1);`)
+  expect(scrub(db, false)).toMatchObject({ messages: 1, facts: 2 })
+  expect(db.prepare('SELECT body FROM messages WHERE id = 1').get()).toEqual({ body: 'password: hunter2' })
+  scrub(db, true)
+  const all = ['people', 'messages', 'facts', 'insights', 'chats', 'chat_messages'].map((t) => db.prepare(`SELECT * FROM ${t}`).all())
+  expect(JSON.stringify(all)).not.toContain('hunter2')
+  expect(all.map((rows) => rows.length)).toEqual([1, 2, 1, 1, 1, 1])
+  expect(JSON.parse((all[0][0] as any).props)).toEqual({ wifi: 'password: [secret]', tags: ['a'] })
+  expect(Object.values(scrub(db, false)).every((n) => n === 0)).toBe(true)
+})

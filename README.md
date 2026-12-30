@@ -138,7 +138,7 @@ under **My world**, and they use it to judge what is worth your time.
 - Notes tagged `#private` are never sent to a model.
 - Nothing that costs money starts by itself.
 
-Cleaning catches the common formats of passwords and keys, not every secret someone might have typed into a chat.
+Passwords, API keys, private keys, wallet recovery phrases and card numbers are cut out before anything is stored. A password that looks like a normal word, and isn't called one, can still slip through.
 The [guide](docs/guide.md) has the details.
 
 ## Point your own agent at it
