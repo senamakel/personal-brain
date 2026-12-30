@@ -27,12 +27,29 @@ and sends small AI agents to find the intros, promises and people worth your tim
 Open [Claude Code](https://claude.com/claude-code), or another coding agent, and paste this:
 
 ```text
-Read https://raw.githubusercontent.com/senamakel/superbrain/main/llms.txt and set up Superbrain with me.
+Read https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt and set up Superbrain with me.
 ```
 
 It goes with you from an empty folder to a dashboard with your own chats in it, and asks before anything costs money.
-This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/senamakel/superbrain/main/llms.txt)
+This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt)
 it gets, or do it [by hand](#try-it-in-a-minute).
+
+## Your whole life, in one place, on your computer
+
+WhatsApp, Gmail, iMessage, your calendar, Notion, LinkedIn. You are spread over a dozen apps, and none of them talks to the others.
+Superbrain brings them together into one personal superbrain. **Importing happens locally:** it reads the apps on your Mac and the exports you
+download, straight into one SQLite file on your computer. No cloud account, and nobody in between.
+
+| Works today | Landing next |
+| --- | --- |
+| **WhatsApp**, groups included | **Gmail**, Google Contacts and Google Chat |
+| **iMessage** and SMS | **Google and Apple Calendar**, Reminders, calls |
+| **Contacts** on your Mac and iCloud | **Notion** |
+| **Apple Notes**, always private | **Slack** |
+| **LinkedIn** and **Telegram** exports | **Granola** meeting notes |
+| Anything you can turn into JSONL | **Apple Mail** |
+
+Passwords, API keys, private keys and wallet recovery phrases are cut out on the way in, before anything is stored.
 
 ## What it finds
 
@@ -82,7 +99,7 @@ You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This sta
 people. No account, no API key, nothing sent anywhere.
 
 ```sh
-git clone https://github.com/senamakel/superbrain.git
+git clone https://github.com/tinyhumansai/superbrain.git
 cd superbrain
 pnpm install
 pnpm demo      # http://localhost:5174
@@ -100,18 +117,13 @@ pnpm dev                        # http://localhost:5173
 Or run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that records every
 model call and a Usage page that adds up the cost.
 
-| Source | Status |
-| --- | --- |
-| LinkedIn | Ready |
-| Telegram | Ready |
-| Anything you can turn into JSONL | Ready |
-| WhatsApp, Google, Twitter / X | Planned |
+On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts and Apple Notes directly. [How that works](docs/device.md)
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[Your export] --> B[Clean]
+  A[Your apps and exports] --> B[Clean]
   B --> C[Extract facts]
   C --> D[Matchmaker]
   C --> E[Follow-up]
@@ -121,7 +133,7 @@ flowchart LR
   F -->|not good enough| H[Rejected]
 ```
 
-1. **Clean.** Plain code strips markup, code and common kinds of passwords and keys before any model sees a message.
+1. **Clean.** Plain code strips markup, code, passwords and keys before any model sees a message.
 2. **Extract.** A small, cheap model picks out roles, needs, offers and plans, each tied to the message it came from.
 3. **Match.** The matchmaker looks for two people who should meet.
 4. **Follow up.** Another agent looks for loose ends, and takes a second look at people you never answered.
