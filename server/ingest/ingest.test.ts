@@ -197,3 +197,13 @@ test('requests can be pinned to a host, without loosening the privacy settings',
   expect(agent.extraBody.provider).not.toHaveProperty('only')
   expect(llmConfig({ OPENROUTER_API_KEY: 'k' })!.extraBody.provider).not.toHaveProperty('only')
 })
+
+test('the latest conversations are read first', async () => {
+  const at = (person: string, day: string) => ({ ...batch(['a perfectly normal sentence'], person).messages[0], sentAt: `2026-01-${day}T00:00:00Z` })
+  for (const [person, day] of [['old', '01'], ['new', '20'], ['mid', '10']])
+    importBatch(db, { ...batch([], person), messages: [at(person, day)] })
+  runRules(db)
+  const seen: string[] = []
+  await runLlm(db, fake((lines) => (seen.push(lines[0].sentAt.slice(8, 10)), [])), { concurrency: 1 })
+  expect(seen).toEqual(['20', '10', '01'])
+})

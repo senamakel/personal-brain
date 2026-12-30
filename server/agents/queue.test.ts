@@ -15,8 +15,12 @@ beforeEach(() => {
   db = openDb(':memory:')
   addPeople(db, 3)
 })
+/** People I have written to. */
 function addPeople(db: Db, n: number) {
-  for (let i = 1; i <= n; i++) db.prepare('INSERT INTO people (id, name) VALUES (?, ?)').run(i, `P${i}`)
+  for (let i = 1; i <= n; i++) {
+    db.prepare('INSERT INTO people (id, name) VALUES (?, ?)').run(i, `P${i}`)
+    db.prepare("INSERT INTO messages (person_id, channel, from_me, body, sent_at) VALUES (?, 't', 1, 'hi', '2026-01-01')").run(i)
+  }
 }
 const job = (id = 1) => db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as Record<string, any>
 
@@ -29,6 +33,15 @@ test('a new need or offer queues both agents, a plan only the follow-up, once ea
     { kind: 'follow-up', person: 1 },
     { kind: 'follow-up', person: 2 },
   ])
+})
+
+test('someone I never wrote to gets no follow-up, but can still be matched', async () => {
+  db = openDb(':memory:')
+  importBatch(db, batch('pitch', [[false, 'we need partners, can I get 15 minutes of your time?']]))
+  runRules(db)
+  await runLlm(db, extractor)
+  enqueueExisting(db)
+  expect(db.prepare('SELECT kind FROM jobs').all()).toEqual([{ kind: 'matchmaker' }])
 })
 
 test('worker threads never claim the same job', async () => {
@@ -144,7 +157,7 @@ const extractor: Extractor = {
 test('ingesting queues jobs for new facts, and nothing when there is nothing new', async () => {
   db = openDb(':memory:')
   const ingest = async () => {
-    importBatch(db, batch('ada', [[false, 'I need a designer for my shop']]))
+    importBatch(db, batch('ada', [[false, 'I need a designer for my shop'], [true, 'noted']]))
     importBatch(db, batch('ben', [[false, 'nothing interesting to say here']]))
     runRules(db)
     await runLlm(db, extractor)
@@ -159,7 +172,7 @@ test('ingesting queues jobs for new facts, and nothing when there is nothing new
 test('existing data is queued once, and again after new messages', async () => {
   db = openDb(':memory:')
   importBatch(db, batch('chatty', [[true, 'I will send you the notes'], [false, 'great, looking forward to it']]))
-  importBatch(db, batch('asked', [[false, 'which survey tool did you use?']]))
+  importBatch(db, batch('friend', [[true, 'hello again'], [false, 'which survey tool did you use?']]))
   importBatch(db, batch('spam', [[false, 'buy my product please today']]))
   runRules(db)
   expect(enqueueExisting(db)).toBe(2)

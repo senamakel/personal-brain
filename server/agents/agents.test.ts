@@ -253,6 +253,8 @@ function startWorker(args: string[], env: object = {}) {
 }
 const seedFile = () => {
   const file = fill(openDb(join(dir, 'brain.db')))
+  // Follow-ups need a message from me.
+  file.exec("INSERT INTO messages (person_id, channel, from_me, body, clean_body, sent_at) VALUES (2, 't', 1, 'Hi', 'Hi', '2026-02-19T10:00:00Z')")
   enqueueFor(file, ADA, 'need')
   return file
 }
