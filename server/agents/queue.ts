@@ -1,0 +1,125 @@
+import { randomUUID } from 'node:crypto'
+import { transaction, type Db } from '../db.ts'
+
+export type JobKind = 'matchmaker' | 'follow-up'
+export type Job = { id: number; kind: JobKind; personId: number; attempts: number; lease: string }
+export type Usage = { tokens: number; cost: number }
+
+export const MAX_ATTEMPTS = 3
+export const LEASE_MS = 2 * 60_000
+const BACKOFF_MS = 15_000
+
+/** Which agents should look again when someone gets a new fact of this kind. */
+const TRIGGERS: Record<string, JobKind[]> = {
+  need: ['matchmaker', 'follow-up'],
+  offer: ['matchmaker', 'follow-up'],
+  plan: ['follow-up'],
+}
+const kindsFor = (job: JobKind) => Object.keys(TRIGGERS).filter((k) => TRIGGERS[k].includes(job))
+
+/** Queues the agents interested in a new fact. A job that is already waiting covers it. */
+export function enqueueFor(db: Db, personId: number, factKind: string, now = Date.now()) {
+  const upsert = db.prepare(`
+    INSERT INTO jobs (kind, person_id, run_at) VALUES (?, ?, ?)
+    ON CONFLICT (kind, person_id) DO UPDATE SET
+      rerun = (status = 'running'),
+      status = CASE status WHEN 'running' THEN 'running' ELSE 'queued' END,
+      run_at = excluded.run_at, attempts = 0, error = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE status <> 'queued'`)
+  for (const kind of TRIGGERS[factKind] ?? []) upsert.run(kind, personId, now)
+}
+
+/**
+ * Queues everyone the agents haven't looked at since their messages last changed, most
+ * recent conversations first. Running it again adds nothing.
+ */
+export function enqueueExisting(db: Db, now = Date.now()) {
+  const upsert = (kind: JobKind, relevant: string) =>
+    Number(
+      db
+        .prepare(
+          `INSERT INTO jobs (kind, person_id, run_at)
+           SELECT ?1, p.id, ?2 FROM people p JOIN messages m ON m.person_id = p.id
+           WHERE p.external_id IS NOT 'me' AND ${relevant}
+           GROUP BY p.id ORDER BY max(m.sent_at) DESC
+           ON CONFLICT (kind, person_id) DO UPDATE SET
+             status = 'queued', run_at = excluded.run_at, attempts = 0, error = NULL, updated_at = CURRENT_TIMESTAMP
+           WHERE status = 'done'
+             AND EXISTS (SELECT 1 FROM messages WHERE person_id = jobs.person_id AND extracted_at > jobs.updated_at)`,
+        )
+        .run(kind, now).changes,
+    )
+  const hasFact = (job: JobKind) =>
+    `EXISTS (SELECT 1 FROM facts WHERE person_id = p.id AND kind IN (${kindsFor(job).map((k) => `'${k}'`).join(', ')}))`
+  // Loose ends don't always leave a fact behind, so any two-way conversation counts too.
+  const talked = '(SELECT count(DISTINCT from_me) FROM messages WHERE person_id = p.id) = 2'
+  return transaction(
+    db,
+    () => upsert('matchmaker', hasFact('matchmaker')) + upsert('follow-up', `(${hasFact('follow-up')} OR ${talked})`),
+  )
+}
+
+/** Takes the next job that is due, including one whose worker died. One statement, so no two workers get the same. */
+export function claim(db: Db, now = Date.now()): Job | undefined {
+  // It crashed the worker every time, so stop trying.
+  db.prepare(
+    `UPDATE jobs SET status = 'failed', lease = NULL, error = 'The worker stopped before finishing', updated_at = CURRENT_TIMESTAMP
+     WHERE status = 'running' AND run_at <= ? AND attempts >= ${MAX_ATTEMPTS}`,
+  ).run(now)
+  return db
+    .prepare(
+      `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease = ?, run_at = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = (SELECT id FROM jobs WHERE status IN ('queued', 'running') AND run_at <= ? ORDER BY run_at, id LIMIT 1)
+       RETURNING id, kind, person_id AS personId, attempts, lease`,
+    )
+    .get(randomUUID(), now + LEASE_MS, now) as Job | undefined
+}
+
+/** Keeps a long job from being taken over. */
+export function renew(db: Db, job: Job, now = Date.now()) {
+  db.prepare('UPDATE jobs SET run_at = ? WHERE id = ? AND lease = ?').run(now + LEASE_MS, job.id, job.lease)
+}
+
+/** Marks a job done and saves its results together. Does nothing if another worker took the job over. */
+export function finish(db: Db, job: Job, usage: Usage, save: () => void, now = Date.now()) {
+  return transaction(db, () => {
+    const { changes } = db
+      .prepare(
+        `UPDATE jobs SET status = CASE rerun WHEN 1 THEN 'queued' ELSE 'done' END, rerun = 0, attempts = 0, lease = NULL,
+           run_at = ?, error = NULL, tokens = tokens + ?, cost = cost + ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND lease = ?`,
+      )
+      .run(now, usage.tokens, usage.cost, job.id, job.lease)
+    if (changes) save()
+    return changes > 0
+  })
+}
+
+/** Records an error and tries again later, up to MAX_ATTEMPTS. */
+export function fail(db: Db, job: Job, usage: Usage, error: string, now = Date.now()) {
+  const row = db
+    .prepare(
+      `UPDATE jobs SET status = CASE WHEN rerun = 1 OR attempts < ${MAX_ATTEMPTS} THEN 'queued' ELSE 'failed' END,
+         attempts = CASE rerun WHEN 1 THEN 0 ELSE attempts END, rerun = 0, lease = NULL,
+         run_at = ?, error = ?, tokens = tokens + ?, cost = cost + ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND lease = ? RETURNING status`,
+    )
+    .get(now + BACKOFF_MS * 4 ** (job.attempts - 1), error.slice(0, 500), usage.tokens, usage.cost, job.id, job.lease)
+  return (row as { status: string } | undefined)?.status === 'queued'
+}
+
+/** Gives back a job we stopped on purpose. It doesn't count as an attempt. */
+export function release(db: Db, job: Job, usage: Usage, now = Date.now()) {
+  db.prepare(
+    `UPDATE jobs SET status = 'queued', attempts = attempts - 1, rerun = 0, lease = NULL, run_at = ?,
+       tokens = tokens + ?, cost = cost + ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND lease = ?`,
+  ).run(now, usage.tokens, usage.cost, job.id, job.lease)
+}
+
+export function countJobs(db: Db) {
+  const counts = { queued: 0, running: 0, done: 0, failed: 0 }
+  const rows = db.prepare('SELECT status, count(*) AS n FROM jobs GROUP BY status').all()
+  for (const { status, n } of rows as { status: keyof typeof counts; n: number }[]) counts[status] = n
+  return counts
+}
