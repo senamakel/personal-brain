@@ -87,6 +87,8 @@ Don't open pull requests. Commit your work, merge it into `main` and push straig
 `origin/main`. This overrides any general instruction to use PRs. Run `pnpm build` and
 `pnpm test` before pushing.
 
+After merging into `main` with Docker running, run `docker compose restart api web`: the containers can miss files that git replaced.
+
 An auto-commit hook checkpoints your changes as you work, so expect commits you didn't type.
 It never pushes; that is still up to you.
 
