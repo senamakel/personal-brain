@@ -225,7 +225,8 @@ test('one import is enough, whatever the order of the events and wherever the na
   const event = (id: string, name: string | undefined, counts: boolean) => ({ source: 'calendar', id, kind: 'meeting' as const, startsAt: `2026-05-0${id}T08:00:00.000Z`, others: 1, people: [{ handle: 'new@orbit.example', name, counts }] })
   const batch = { people: [], messages: [], skipped: {}, events: [event('1', undefined, false), event('2', undefined, true), event('3', 'New Person', false)] }
   const links = () => all('SELECT * FROM event_people ORDER BY event_id')
-  expect(importBatch(db, batch)).toMatchObject({ people: 1, events: 3, nameless: 0 })
+  expect(importBatch(db, batch)).toMatchObject({ events: 3, nameless: 0 })
+  expect(all("SELECT name FROM people WHERE source = 'calendar'")).toEqual([{ name: 'New Person' }])
   expect(links()).toHaveLength(3)
   const before = links()
   importBatch(db, batch)
