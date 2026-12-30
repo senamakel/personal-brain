@@ -61,7 +61,7 @@ through them:
 
 The worker uses the same provider settings and privacy limits as stage 3, only sends cleaned text, and
 keeps LangChain's tracing off. It costs money, so `pnpm dev` never starts it. With the default model a
-job costs roughly $0.0004. Use `--limit 10` to try a few first, `--concurrency` to change how many run at
+job costs roughly $0.0003. Use `--limit 10` to try a few first, `--concurrency` to change how many run at
 once and `--verbose` to see what the critic rejected. Set `AGENT_MODEL` to use a different model from the
 ingest stage. Expect some weak insights: these are small models.
 
