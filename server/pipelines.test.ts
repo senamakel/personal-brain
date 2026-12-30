@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { graphql } from 'graphql'
+import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from './db.ts'
 import { SOURCES } from './ingest/catalog.ts'
@@ -60,7 +60,9 @@ test('counts come from the data of that source only', async () => {
   expect(other).toMatchObject({ label: 'Constructor', command: 'pnpm ingest path/to/constructor.jsonl' })
 
   const query = '{ pipelines { source label status command people messages lastImportAt stages { key label done pending failed tokens cost output tools { name kind description done pending failed output } } } }'
-  const { data, errors } = (await graphql({ schema: buildSchema(db), source: query })) as any
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
+  const res = await yoga.fetch(`http://test/graphql?query=${encodeURIComponent(query)}`)
+  const { data, errors } = (await res.json()) as any
   expect(errors).toBeUndefined()
   expect(data.pipelines[0].stages[3].tools).toMatchObject([
     { name: 'Matchmaker', done: 1, pending: 1, failed: 0, output: 1 },

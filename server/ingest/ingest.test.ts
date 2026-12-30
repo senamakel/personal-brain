@@ -163,6 +163,13 @@ test('re-importing a bare person keeps known details', () => {
   expect(db.prepare("SELECT company FROM people WHERE external_id = 'p'").get()).toEqual({ company: 'Orbit' })
 })
 
+test('re-importing keeps tags and properties', () => {
+  importBatch(db, batch(['hi']))
+  db.exec(`UPDATE people SET props = '{"tags":["seed"],"city":"Rome"}' WHERE external_id = 'p'`)
+  importBatch(db, batch(['hi', 'something new']))
+  expect(db.prepare("SELECT props FROM people WHERE external_id = 'p'").get()).toEqual({ props: '{"tags":["seed"],"city":"Rome"}' })
+})
+
 test('failed chunks stay pending and are retried on the next run', async () => {
   importBatch(db, batch(['this one is going to work'], 'good'))
   importBatch(db, batch(['this one is going to fail'], 'bad'))

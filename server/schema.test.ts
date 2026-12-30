@@ -1,13 +1,15 @@
 // @vitest-environment node
 import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
-import { openDb } from './db.ts'
+import { openDb, type Db } from './db.ts'
 import { buildSchema } from './schema.ts'
 
+let db: Db
 let gql: (query: string, variables?: object) => Promise<any>
 
 beforeEach(async () => {
-  const yoga = createYoga({ schema: buildSchema(openDb(':memory:')), logging: false })
+  db = openDb(':memory:')
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
   gql = async (query, variables) => {
     const res = await yoga.fetch('http://test/graphql', {
       method: 'POST',
@@ -87,4 +89,114 @@ test('isMe only marks the node the importer creates for you', async () => {
   const yoga = createYoga({ schema: buildSchema(db), logging: false })
   const res = await yoga.fetch('http://test/graphql?query={people{isMe}}')
   expect((await res.json()).data.people.map((p: { isMe: boolean }) => p.isMe).sort()).toEqual([false, true])
+})
+
+const SET = 'mutation ($on: Taggable = PERSON, $id: ID = 1, $props: Props!) { setProps(on: $on, id: $id, props: $props) }'
+const setProps = async (props: unknown, rest: object = {}) => {
+  const { data, errors } = await gql(SET, { props, ...rest })
+  return errors ? errors[0].message : data.setProps
+}
+const ADD = 'mutation ($input: NoteInput!, $props: Props) { addNote(input: $input, props: $props) { id scope kind title body done tags props } }'
+
+test('scopes count people and messages per source, without me', async () => {
+  db.exec(`INSERT INTO people (id, name, source, external_id) VALUES (10, 'Me', 'manual', 'me'), (11, 'Cat', 'telegram', 'c'), (12, 'Dan', 'telegram', 'd'), (13, 'Eve', 'twitter', 'e'), (14, 'Me', 'telegram', 'me');
+    INSERT INTO messages (person_id, channel, body, sent_at) VALUES (11, 'telegram', 'x', '2026-01-01'), (11, 'telegram', 'x', '2026-01-01'), (11, 'email', 'x', '2026-01-01')`)
+  expect((await gql('{ scopes { name people messages } }')).data.scopes).toEqual([
+    { name: 'telegram', people: 3, messages: 2 },
+    { name: 'manual', people: 2, messages: 0 },
+    { name: 'twitter', people: 1, messages: 0 },
+    { name: 'email', people: 0, messages: 1 },
+  ])
+})
+
+test('a scope limits people, facts, insights and messages', async () => {
+  db.exec(`INSERT INTO people (id, name, source) VALUES (11, 'Cat', 'telegram'), (12, 'Dan', 'twitter');
+    INSERT INTO messages (id, person_id, channel, body, sent_at) VALUES (1, 11, 'telegram', 'seed cat', '2026-01-01'), (2, 12, 'twitter', 'seed dan', '2026-01-01');
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (11, 1, 'need', 'cat', 'x'), (12, 2, 'need', 'dan', 'x');
+    INSERT INTO insights (person_id, title, body) VALUES (11, 'cat', ''), (12, 'dan', ''), (NULL, 'nobody', '')`)
+  const query = 'query ($s: String) { people(scope: $s) { name } facts(scope: $s) { value } insights(scope: $s) { title } searchMessages(query: "seed", scope: $s) { body } }'
+  expect((await gql(query, { s: 'telegram' })).data).toEqual({
+    people: [{ name: 'Cat' }], facts: [{ value: 'cat' }], insights: [{ title: 'cat' }], searchMessages: [{ body: 'seed cat' }],
+  })
+  const { data } = await gql(query)
+  expect(Object.values<any[]>(data).map((rows) => rows.length)).toEqual([4, 2, 3, 2])
+})
+
+test('tags are cleaned up, and people can be found by them', async () => {
+  expect(await setProps({ tags: ['#Seed Round', 'seed  round', '# Private', '#one #two', 'a, b', ' ', '#', 'C#', 'work/Client'] })).toEqual({
+    tags: ['seed-round', 'private', 'one', 'two', 'a', 'b', 'c#', 'work/client'],
+  })
+  await setProps({ tags: ['seed'] }, { id: 2 })
+  const { data } = await gql('{ a: people(tag: "seed-round") { name tags } b: people(tag: "#Seed Round") { name } c: people(tag: "nope") { name } d: people(tag: "SEED", scope: "manual") { name } }')
+  expect(data).toMatchObject({ a: [{ name: 'Ada', tags: expect.arrayContaining(['seed-round']) }], b: [{ name: 'Ada' }], c: [], d: [{ name: 'Ben' }] })
+})
+
+test('setProps replaces whole keys, removes null ones and keeps the rest', async () => {
+  await setProps({ city: 'Rome', address: { street: 'A', zip: 1 }, list: [1, null, { a: null }] })
+  expect(await setProps({ address: { street: 'B', floor: null }, city: null, missing: null })).toEqual({
+    address: { street: 'B', floor: null }, list: [1, null, { a: null }],
+  })
+  expect(await setProps({})).toHaveProperty('address')
+  expect((await gql('{ person(id: 1) { props } other: person(id: 2) { props } }')).data).toEqual({
+    person: { props: { address: { street: 'B', floor: null }, list: [1, null, { a: null }] } }, other: { props: {} },
+  })
+  await setProps({ tags: ['x'] })
+  expect(await setProps({ tags: null })).not.toHaveProperty('tags')
+})
+
+test('setProps works on insights too', async () => {
+  await gql('mutation { addInsight(input: { title: "x", body: "" }) { id } }')
+  await setProps({ tags: ['Later'], status: 'done' }, { on: 'INSIGHT' })
+  expect((await gql('{ insights { tags props } }')).data.insights).toEqual([{ tags: ['later'], props: { tags: ['later'], status: 'done' } }])
+})
+
+test('odd property names are stored like any other', async () => {
+  const odd = JSON.parse('{"__proto__":{"admin":true},"constructor":"x","a.b":1,"$":2,"":3}')
+  await setProps(odd)
+  const { person } = (await gql('{ person(id: 1) { props tags } }')).data
+  expect(JSON.stringify(person.props)).toBe(JSON.stringify(odd))
+  expect(person.tags).toEqual([])
+  expect(({} as any).admin).toBeUndefined()
+})
+
+test('bad properties are refused with a reason, and change nothing', async () => {
+  await setProps({ keep: 1 })
+  expect(await setProps({ tags: 'private' })).toContain('list')
+  expect(await setProps({ tags: [{ a: 1 }] })).toContain('list')
+  expect(await setProps({ Tags: ['private'] })).toContain('lower case')
+  expect(await setProps(['a'])).toContain('JSON object')
+  expect(await setProps('a')).toContain('JSON object')
+  expect(await setProps({ a: 1 }, { id: 999 })).toBe('No person with id 999')
+  expect(await setProps({ a: 1 }, { id: 'x' })).toBe('No person with id x')
+  expect((await gql('mutation { setProps(on: PERSON, id: 1, props: { a: 1 }) }')).errors[0].message).toContain('variable')
+  expect((await gql('{ person(id: 1) { props } }')).data.person.props).toEqual({ keep: 1 })
+})
+
+test('notes can be added, changed, ticked and deleted', async () => {
+  const added = (await gql(ADD, { input: { kind: 'task', title: ' Hire a designer ' }, props: { tags: ['#Team'], due: '2026-02-01' } })).data.addNote
+  expect(added).toEqual({
+    id: '1', scope: 'world', kind: 'task', title: 'Hire a designer', body: '', done: false, tags: ['team'], props: { tags: ['team'], due: '2026-02-01' },
+  })
+  await gql(ADD, { input: { title: 'Elsewhere', scope: 'telegram', kind: ' ' } })
+  const update = (input: object, id = 1) => gql('mutation ($id: ID!, $input: NoteInput!) { updateNote(id: $id, input: $input) { kind title body done tags } }', { id, input })
+  expect((await update({ done: true, body: 'Soon' })).data.updateNote).toEqual({ kind: 'task', title: 'Hire a designer', body: 'Soon', done: true, tags: ['team'] })
+  expect((await update({ done: false, body: '' })).data.updateNote).toMatchObject({ body: '', done: false })
+  expect((await gql('{ notes { title } null: notes(scope: null) { title } telegram: notes(scope: "telegram") { title kind } }')).data).toEqual({
+    notes: [{ title: 'Hire a designer' }], null: [{ title: 'Hire a designer' }], telegram: [{ title: 'Elsewhere', kind: 'note' }],
+  })
+  expect((await gql('mutation { a: deleteNote(id: 1) b: deleteNote(id: 1) }')).data).toEqual({ a: true, b: false })
+  expect((await gql('{ notes { id } }')).data.notes).toEqual([])
+})
+
+test('bad notes are refused with a reason, and nothing is stored', async () => {
+  for (const input of [{}, { title: '' }, { title: '  ' }, { title: null }])
+    expect((await gql(ADD, { input })).errors[0].message).toBe('A note needs a title')
+  expect((await gql(ADD, { input: { title: 'x' }, props: { tags: 'private' } })).errors[0].message).toContain('list')
+  expect((await gql(ADD, { input: { title: 3 } })).errors).toHaveLength(1)
+  expect((await gql('{ notes { id } }')).data.notes).toEqual([])
+
+  await gql(ADD, { input: { title: 'Kept' } })
+  expect((await gql('mutation { updateNote(id: 1, input: { title: " ", body: "x" }) { id } }')).errors[0].message).toBe('A note needs a title')
+  expect((await gql('mutation { updateNote(id: 99, input: { title: "x" }) { id } }')).errors[0].message).toBe('No note with id 99')
+  expect((await gql('{ notes { title body } }')).data.notes).toEqual([{ title: 'Kept', body: '' }])
 })
