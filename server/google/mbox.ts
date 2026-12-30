@@ -32,7 +32,7 @@ function mailOf(bytes: Buffer, offset: number): RawMail {
 
 /** Splits an mbox file into mails without ever holding more than one of them and one piece of the file. */
 export async function* readMbox(pieces: AsyncIterable<Buffer> | Iterable<Buffer>, max = MAX_MESSAGE): AsyncGenerator<RawMail> {
-  let buffer = Buffer.alloc(0)
+  let buffer: Buffer = Buffer.alloc(0)
   let offset = 0
   /** Everything before this was already searched. */
   let searched = 0

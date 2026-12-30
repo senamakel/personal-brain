@@ -100,7 +100,7 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
     finish('gmail', box.toBatch('Gmail', 'gmail', { book, since, groups, wide, answered, me, without: leftOut(dir, 'gmail') }))
     if (!values.choose) {
       const files = Object.entries(box.attachments).sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${n(count)} ${kind}`)
-      console.log(`  read ${n(box.total)} mails in ${Math.round((performance.now() - start) / 1000)} seconds; ${n(box.own(me).size)} of the addresses are yours`)
+      console.log(`  read ${n(box.total)} mails in ${Math.round((performance.now() - start) / 1000)} seconds; your own addresses: ${n(box.own(me).size)}`)
       if (files.length) console.log(`  attached files, not opened: ${files.join(', ')}`)
       // So that "pnpm ingest:device apple-mail" can leave out what is in here. Only hashes.
       if (!values['dry-run']) writePrivate(idsPath(dir), `${[...box.ids].join('\n')}\n`)

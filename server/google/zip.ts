@@ -33,7 +33,7 @@ const big = (bytes: Buffer, at: number) => Number(bytes.readBigUInt64LE(at))
 /** Where the list of files is. Large zips have it in a second place (zip64). */
 function findIndex(fd: number, size: number) {
   const tail = readAt(fd, Math.max(0, size - 65_557), Math.min(size, 65_557))
-  const end = tail.lastIndexOf('PK\x05\x06', undefined, 'latin1')
+  const end = tail.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
   if (end < 0 || end + 22 > tail.length) throw damaged()
   const index = { entries: tail.readUInt16LE(end + 10), length: tail.readUInt32LE(end + 12), at: tail.readUInt32LE(end + 16) }
   if (end >= 20 && tail.readUInt32LE(end - 20) === 0x07064b50) {
