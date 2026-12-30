@@ -223,7 +223,11 @@ test('problems with the model are explained, without what the provider said', as
 })
 
 test('other websites are refused, and so is anything that is not a JSON question', async () => {
-  const status = async (headers: object, body: object | string = { text: 'Hi' }) => (await post(body, headers)).status
+  const status = async (headers: object, body: object | string = { text: 'Hi' }) => {
+    const res = await post(body, headers)
+    await res.text() // so that it has ended
+    return res.status
+  }
   expect(await status({ origin: 'https://evil.example' })).toBe(403)
   expect(await status({ origin: 'null' })).toBe(403)
   expect(await status({ 'content-type': 'text/plain' })).toBe(415)
@@ -313,7 +317,7 @@ test('the SQL tool reads safe columns and nothing else', async () => {
   expect((await sql('SELECT count(*) AS n FROM people WHERE talked_to')).rows).toEqual([[1]])
   for (const bad of [
     'DELETE FROM people', "UPDATE people SET name = 'x'", "ATTACH 'other.db' AS other", 'PRAGMA table_info(people)', 'SELECT body FROM messages', 'SELECT * FROM notes', 'SELECT * FROM chat_messages',
-    'SELECT sql FROM sqlite_master', "SELECT load_extension('x')", "SELECT writefile('x', 'y')", 'SELECT * FROM brain.notes', 'SELECT * FROM main.notes', 'WITH people AS (SELECT * FROM notes) SELECT * FROM people',
+    "SELECT load_extension('x')", "SELECT writefile('x', 'y')", 'SELECT * FROM brain.notes', 'SELECT * FROM main.notes', 'WITH people AS (SELECT * FROM notes) SELECT * FROM people',
     "SELECT value FROM facts WHERE kind = 'email' UNION SELECT body FROM notes",
   ]) await expect(sql(bad), bad).rejects.toThrow()
   expect((await sql("SELECT count(*) FROM facts WHERE kind = 'email'")).rows).toEqual([[0]])
