@@ -1,5 +1,4 @@
 import { Star } from 'lucide-react'
-import { cn } from '@/lib/utils'
 
 const REPO = 'https://github.com/senamakel/superbrain'
 
@@ -9,17 +8,16 @@ const GitHubMark = () => (
   </svg>
 )
 
-export const StarOnGitHub = ({ compact }: { compact?: boolean }) => (
+export const StarOnGitHub = () => (
   <a
     href={REPO}
     target="_blank"
     rel="noopener noreferrer"
-    title={compact ? 'Star on GitHub' : undefined}
-    className={cn('group mt-auto flex h-9 items-center gap-2 border border-white/15 text-sm font-medium transition-colors hover:border-[#ffd02e]/60 hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-ring', compact ? 'justify-center' : 'px-2.5')}
+    className="group mt-auto flex h-9 items-center gap-2 px-2.5 border border-white/15 text-sm font-medium transition-colors hover:border-[#ffd02e]/60 hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-ring"
   >
     <GitHubMark />
-    <span className={cn('whitespace-nowrap', compact && 'sr-only')}>Star on GitHub</span>
+    <span className="whitespace-nowrap">Star on GitHub</span>
     <span className="sr-only"> (opens in a new tab)</span>
-    {!compact && <Star aria-hidden className="ml-auto size-4 shrink-0 text-[#ffd02e] transition-transform group-hover:fill-current motion-safe:group-hover:scale-125 motion-safe:group-hover:rotate-[72deg]" />}
+    <Star aria-hidden className="ml-auto size-4 shrink-0 text-[#ffd02e] transition-transform group-hover:fill-current motion-safe:group-hover:scale-125 motion-safe:group-hover:rotate-[72deg]" />
   </a>
 )

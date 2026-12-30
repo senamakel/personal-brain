@@ -26,7 +26,7 @@ them (Drive, Photos, Fit, Chrome, Maps, My Activity and so on) is not opened. Ta
 | `--since 2025-01-01` | leaves out older messages |
 | `--choose` | writes `data/device/gmail-chats.txt`: put a `-` in front of people to leave out |
 | `--answered` | only mail with people you wrote to yourself |
-| `--groups` | also mail to more than ten people, what people you wrote to sent to mailing lists, and Google Chat groups |
+| `--groups known` | also mail to more than ten people, what people you wrote to sent to mailing lists, and Google Chat groups with what people you know wrote there. `all` or a number of members takes more people from chat groups. The default is `none` |
 | `--wide` | also shared addresses such as `support@`, mail that only looks automatic, and addresses Google saved by itself |
 | `--me me@old.example` | another address of your own. Those you send from are found without it |
 | `--country DE` | where phone numbers without a country code are from |

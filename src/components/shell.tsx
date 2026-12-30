@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
+import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, Radio, Target, Users, UsersRound, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
@@ -17,6 +17,7 @@ export const PAGES = [
   { path: 'chat', name: 'Chat', icon: MessageCircle, color: '#3da5ff' },
   { path: 'insights', name: 'Insights', icon: Lightbulb, color: '#ffd02e' },
   { path: 'people', name: 'People', icon: Users, color: '#22d3ee' },
+  { path: 'groups', name: 'Groups', icon: UsersRound, color: '#c084fc' },
   { path: 'signals', name: 'Signals', icon: Radio, color: '#00dc82' },
   { path: 'world', name: 'My world', icon: Target, color: '#ff5c8a' },
   { path: 'sources', name: 'Sources', icon: Database, color: '#ff8a3d' },
@@ -24,7 +25,7 @@ export const PAGES = [
   { path: 'usage', name: 'Usage', icon: Gauge, color: '#2dd4bf' },
 ]
 
-function Nav({ current, compact }: { current: string; compact?: boolean }) {
+function Nav({ current }: { current: string }) {
   return (
     <nav aria-label="Pages" className="flex flex-col gap-1">
       {PAGES.map(({ path, name, icon: Icon, color }) => (
@@ -32,14 +33,13 @@ function Nav({ current, compact }: { current: string; compact?: boolean }) {
           key={path}
           href={hrefTo(path)}
           aria-current={path === current ? 'page' : undefined}
-          title={compact ? name : undefined}
           className={cn(
             'flex h-9 items-center gap-3 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring',
             path === current && 'bg-white/[0.08] text-foreground',
           )}
         >
           <Icon color={color} className="size-[18px] shrink-0" />
-          <span className={cn(compact && 'sr-only')}>{name}</span>
+          {name}
         </a>
       ))}
     </nav>
@@ -85,28 +85,16 @@ function PhoneMenu({ current }: { current: string }) {
 }
 
 export function Shell({ current, children }: { current: string; children: ReactNode }) {
-  const wide = useBrain((s) => s.sidebarOpen)
   const error = useBrain((s) => s.error)
   // On its own page the chat needs no panel.
   const fullPage = current === 'chat'
   const covered = useChatCovers() && !fullPage
   return (
     <div className="flex h-dvh">
-      <aside className={cn('hidden shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 transition-[width] md:flex', wide ? 'w-52' : 'w-[59px]')}>
-        <div className="overflow-hidden">
-          <Brand compact={!wide} />
-        </div>
-        <Nav current={current} compact={!wide} />
-        <StarOnGitHub compact={!wide} />
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          className="text-muted-foreground"
-          aria-label={wide ? 'Collapse sidebar' : 'Expand sidebar'}
-          onClick={() => useBrain.setState({ sidebarOpen: !wide })}
-        >
-          {wide ? <PanelLeftClose /> : <PanelLeftOpen />}
-        </Button>
+      <aside className="hidden w-52 shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 md:flex">
+        <Brand />
+        <Nav current={current} />
+        <StarOnGitHub />
       </aside>
       <div inert={covered} className="flex min-w-0 flex-1 flex-col">
         <div className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-background px-3 md:justify-between md:px-3">

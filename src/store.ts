@@ -20,7 +20,6 @@ type BrainState = Network & {
   /** What is typed in the search at the top, and the messages it found */
   search: string
   hits: MessageHit[]
-  sidebarOpen: boolean
   /** Goes up after every edit, so whatever is on screen asks again */
   version: number
   error: string | null
@@ -32,6 +31,8 @@ type BrainState = Network & {
   addNote: (kind: string, title: string, tags: string[]) => Promise<boolean>
   updateNote: (id: string, input: Partial<Pick<Note, 'title' | 'body' | 'done'>>, addTags?: string[]) => Promise<boolean>
   deleteNote: (id: string) => Promise<boolean>
+  /** The name stays through every later import. */
+  renamePerson: (id: string, name: string) => Promise<boolean>
   /** `change` gets the current properties and returns the keys to set, null to remove one. */
   editProps: (on: Taggable, id: string, change: (props: Props) => Props) => Promise<boolean>
 }
@@ -93,7 +94,6 @@ export const useBrain = create<BrainState>()(
         loaded: false,
         search: '',
         hits: [],
-        sidebarOpen: true,
         version: 0,
         error: null,
 
@@ -117,7 +117,7 @@ export const useBrain = create<BrainState>()(
           if (get().graphLoaded) return
           try {
             const { graph } = await gql<{ graph: { people: (GraphPerson & { tags: string[] })[]; connections: Connection[]; topics: Topic[] } }>(
-              `{ graph { people { id name company role source isMe tags messageCount lastMessageAt talkedTo } connections { id source target strength } ${TOPICS} } }`,
+              `{ graph { people { id name: displayName company role source isMe tags messageCount lastMessageAt talkedTo } connections { id source target strength } ${TOPICS} } }`,
             )
             set({
               people: graph.people.map(({ tags: _, ...p }) => p),
@@ -168,10 +168,16 @@ export const useBrain = create<BrainState>()(
             set((s) => ({ notes: s.notes.filter((n) => n.id !== id) }))
           }),
 
+        renamePerson: (id, name) =>
+          write(async () => {
+            const { renamePerson } = await gql<{ renamePerson: { name: string } }>('mutation ($id: ID!, $name: String!) { renamePerson(id: $id, name: $name) { name } }', { id, name })
+            set((s) => ({ people: s.people.map((p) => (p.id === id ? { ...p, name: renamePerson.name } : p)) }))
+          }),
+
         editProps: (on, id, change) => write(() => saveProps(on, id, change)),
       }
     },
-    { name: 'personal-brain', partialize: ({ scope, sidebarOpen }) => ({ scope, sidebarOpen }) },
+    { name: 'personal-brain', partialize: ({ scope }) => ({ scope }) },
   ),
 )
 

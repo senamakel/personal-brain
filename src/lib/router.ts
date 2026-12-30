@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
 
-/** "#/people?tag=vip&person=12" -> path "people" and its parameters. The person opens in a drawer over any page. */
+/** "#/people?tag=vip&person=12" -> path "people" and its parameters. A person or group opens in a drawer over any page. */
 type Changes = Record<string, string | number | null>
 
 const parse = (hash: string) => {
@@ -45,4 +45,6 @@ export function setParams(changes: Changes, replace = false) {
   dispatchEvent(new Event('hashchange'))
 }
 
-export const openPerson = (id: string | null) => setParams({ person: id })
+// One drawer at a time.
+export const openPerson = (id: string | null) => setParams({ person: id, group: null })
+export const openGroup = (id: string | null) => setParams({ group: id, person: null })

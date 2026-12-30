@@ -267,8 +267,8 @@ test('a group address is nobody, and what people you know write to it comes only
   const batch = batchOf(mails)
   expect(batch.people.map((p) => p.id)).toEqual(['ada@orbit.example', 'bo@demo.example'])
   expect(batch.skipped).toEqual({ 'from you to a mailing list or group address': 1, 'from a mailing list or group address (see --groups)': 2 })
-  expect(batchOf(mails, { groups: true }).messages.map((m) => m.body)).toContainEqual(expect.stringContaining('From Ada to the crew'))
-  expect(batchOf(mails, { groups: true }).skipped).toMatchObject({ 'from a mailing list or group address (see --groups)': 1 })
+  expect(batchOf(mails, { groups: 'known' }).messages.map((m) => m.body)).toContainEqual(expect.stringContaining('From Ada to the crew'))
+  expect(batchOf(mails, { groups: 'known' }).skipped).toMatchObject({ 'from a mailing list or group address (see --groups)': 1 })
   // Unless the group is one of your own addresses.
   const mine = [...mails, sent({ From: 'crew@company.example', Subject: 'As the crew', 'Delivered-To': 'crew@company.example' })]
   expect(batchOf(mine).messages.map((m) => m.body)).toContainEqual(expect.stringContaining('From a stranger'))
@@ -373,8 +373,8 @@ test('reads contacts once each, without notes, and leaves out addresses Google s
   const files = entries([{ name: 'a.vcf', data: vcards }, { name: 'b.vcf', data: vcards }])
   const { batch } = readGoogleContacts(files, {})
   expect(batch.people).toEqual([
-    { source: 'google-contacts', id: 'ada@orbit.example', name: 'Ada Example', company: 'Orbit, Inc', role: 'Founder', email: 'ada@orbit.example', phones: ['+14155550100'], emails: ['ada@orbit.example', 'ada.home@gmail.com'], aliases: ['ada.home@gmail.com', '+14155550100'] },
-    { source: 'google-contacts', id: expect.stringMatching(/^name-/), name: 'Bo Sample with a name that goes on in the next line', phones: [], emails: [], email: undefined, aliases: [] },
+    { source: 'google-contacts', id: 'ada@orbit.example', name: 'Ada Example', nameSource: 'contacts', company: 'Orbit, Inc', role: 'Founder', email: 'ada@orbit.example', phones: ['+14155550100'], emails: ['ada@orbit.example', 'ada.home@gmail.com'], aliases: ['ada.home@gmail.com', '+14155550100'] },
+    { source: 'google-contacts', id: expect.stringMatching(/^name-/), name: 'Bo Sample with a name that goes on in the next line', nameSource: 'contacts', phones: [], emails: [], email: undefined, aliases: [] },
   ])
   expect(batch.skipped).toEqual({ 'phone number without a country code (see --country)': 1, 'address Google saved by itself, not you (see --wide)': 1 })
   expect(readCards(files, 'DE').contacts[1].phones).toEqual(['+49305550123'])
@@ -386,6 +386,10 @@ test('reads direct chats, and groups only with people you chat with', () => {
   expect(batch.people).toMatchObject([{ source: 'google-chat', id: 'ada@orbit.example', name: 'Ada E' }])
   expect(batch.messages).toMatchObject([{ id: 'a/1', fromMe: false, sentAt: '2026-03-03T17:12:34.000Z' }, { id: 'a/2', fromMe: true }])
   expect(batch.skipped).toEqual({ 'no text (media, calls)': 1, 'one-time code or bank message': 1, 'in a group (see --groups)': 1 })
+  const withGroups = readGoogleChat(entries(chatFiles), new Set(), { home: dir, groups: 'all' })
+  expect(withGroups.people).toContainEqual(expect.objectContaining({ id: 'cy@demo.example', name: 'Cy', nameSource: 'profile' }))
+  expect(withGroups.messages).toContainEqual(expect.objectContaining({ id: 'b/1', groupId: 'Space b' }))
+  expect(withGroups.groups).toMatchObject([{ id: 'Space b', name: 'Club' }])
   const german = [{ ...chatFiles[2], data: String(chatFiles[2].data).replaceAll('Tuesday, March 3, 2026 at', 'Dienstag, 3. März 2026 um') }]
   expect(() => readGoogleChat(entries([chatFiles[0], ...german]), new Set(), { home: dir })).toThrow('not in English')
 })
@@ -407,7 +411,7 @@ test('a dry run counts and writes nothing, and nothing private is printed', asyn
   await main([folder, '--dry-run'], dir, join(dir, 'device'))
   expect(existsSync(join(dir, 'device'))).toBe(false)
   const out = printed.join('\n')
-  expect(out).toMatch(/Google Contacts\n {2}2 people[^]*Gmail\n {2}1 people, 1 of them you wrote to\n {2}2 messages, 1 from you[^]*left out 1: spam[^]*read 3 mails[^]*Google Chat/)
+  expect(out).toMatch(/Google Contacts\n {2}2 people[^]*Gmail\n {2}1 people, 1 of them you wrote to\n[^\n]*\n {2}2 messages, 1 from you[^]*left out 1: spam[^]*read 3 mails[^]*Google Chat/)
   expect(out).not.toMatch(/ada|orbit|designer|me@|sample/i)
 })
 test('exports privately, imports, and running it again adds nothing', async () => {

@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { bookOf, chatList, choicesPath, howToImport, leftOut, report, toJsonl } from '../device/cli.ts'
+import { bookOf, chatList, choicesPath, groupsOf, howToImport, leftOut, report, toJsonl } from '../device/cli.ts'
 import { addressBook, type AddressBook } from '../device/people.ts'
 import { DeviceError, deviceDir, writePrivate } from '../device/snapshot.ts'
 import type { Contact, DeviceBatch } from '../device/types.ts'
@@ -28,7 +28,8 @@ imports. It never changes them, unpacks nothing to the disk, doesn't open your d
   --answered      Only mail with people you wrote to yourself
   --wide          Also shared addresses such as support@, mail that looks automatic but isn't marked as
                   such, and addresses Google saved by itself. Newsletters and mailing lists stay out
-  --groups        Also mail to more than ten people, and what people you know wrote in chat groups
+  --groups <who>  "known" adds chat groups with what people you know wrote there, and mail from people you wrote to
+                  that went to a group or more than ten people. "all" or a number adds more people from chat groups
   --me <address>  Another address of your own. The one you send from is found without this
   --country <XX>  Where phone numbers without a country code are from, such as DE
   --choose        Write a list of the people, to mark the ones you want to leave out
@@ -54,7 +55,7 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
     args,
     allowPositionals: true,
     options: {
-      'dry-run': { type: 'boolean' }, answered: { type: 'boolean' }, wide: { type: 'boolean' }, groups: { type: 'boolean' }, choose: { type: 'boolean' },
+      'dry-run': { type: 'boolean' }, answered: { type: 'boolean' }, wide: { type: 'boolean' }, groups: { type: 'string' }, choose: { type: 'boolean' },
       since: { type: 'string' }, country: { type: 'string' }, me: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' },
     },
   })
@@ -72,7 +73,8 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
   if (missing) throw new DeviceError(`There is nothing from ${LABELS[missing]} in this export.`)
   const chosen = names.length ? NAMES.filter((name) => names.includes(name)) : NAMES.filter((name) => there[name])
 
-  const { since, country, groups, wide, answered } = values
+  const { since, country, wide, answered } = values
+  const groups = groupsOf(values.groups)
   const me = [...(values.me ?? []), ...myAddresses(dir)]
   const cards = readCards(takeout.contacts, country).contacts
   const book = chosen.some((name) => name !== 'google-contacts') ? bothBooks(cards.filter((c) => c.name), bookOf({ home, dir, country })) : undefined

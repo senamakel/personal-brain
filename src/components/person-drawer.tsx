@@ -1,68 +1,51 @@
-import { useRef, useState } from 'react'
-import { X } from 'lucide-react'
-import { Dialog } from 'radix-ui'
-import { useChatPanel } from '@/chat/state'
+import { useState, type FormEvent } from 'react'
+import { Pencil } from 'lucide-react'
 import { When } from '@/components/when'
 import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
+import { Drawer, DrawerHeader, Title } from '@/components/drawer'
 import { Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
 import { Answer, LINK, Note } from '@/components/panel'
-import { Initials } from '@/components/person'
+import { GroupLink, Initials } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
-import { INSIGHT, type Contact, type Fact, type Insight, type Message, type Person, type Props } from '@/lib/api'
+import { Input } from '@/components/ui/input'
+import { INSIGHT, type Contact, type Fact, type Group, type Insight, type Message, type Person, type Props } from '@/lib/api'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
-import { openPerson, useRoute } from '@/lib/router'
+import { openPerson } from '@/lib/router'
 import { isSignal } from '@/lib/signals'
-import { cn } from '@/lib/utils'
+import { useBrain } from '@/store'
 
-type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[] }
+type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[]
+  nameSource: string | null; groups: Group[]; groupMessageCount: number; groupMessages: (Message & { group: Group })[] }
 
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
-    id name company role email source isMe notes props messageCount lastMessageAt talkedTo
+    id name: displayName nameSource company role email source isMe notes props messageCount lastMessageAt talkedTo
     facts { id kind value saidAt stale }
     insights { ${INSIGHT} }
     messages(limit: $limit) { id channel fromMe body sentAt }
+    groups { id name source memberCount }
+    groupMessageCount
+    groupMessages(limit: 20) { id channel fromMe body sentAt group { id name } }
   }
 }`
+/** Only where it says something about how sure the name is */
+const NAME_FROM: Record<string, string> = {
+  business: 'The name is what their business calls itself.',
+  profile: 'The name is what they call themselves.',
+  card: 'The name is from a contact card somebody sent.',
+  none: 'Nothing on your Mac says who this is.',
+}
 /** The most messages the API returns at once */
 const MOST = 500
 
-/** One person, over whatever page they were opened from. The page behind stays usable. */
 export function PersonDrawer({ id }: { id: string | null }) {
-  const opener = useRef<Element | null>(null)
-  const { path } = useRoute()
-  const beside = useChatPanel((s) => s.open) && path !== 'chat'
-  return (
-    <Dialog.Root modal={false} open={id !== null} onOpenChange={(open) => !open && openPerson(null)}>
-      <Dialog.Portal>
-        <Dialog.Content
-          aria-describedby={undefined}
-          onOpenAutoFocus={() => void (opener.current = document.activeElement)}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault()
-            if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true })
-          }}
-          // Clicking someone else on the page switches to them instead of closing.
-          onInteractOutside={(e) => e.preventDefault()}
-          className={cn(
-            'fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-white/10 bg-popover shadow-2xl shadow-black/60 outline-none motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-right-8 motion-safe:fade-in md:w-[460px]',
-            // Next to the chat, so that you can go through the people of an answer.
-            beside && 'lg:right-[400px]',
-          )}
-        >
-          {id !== null && <Body key={id} id={id} />}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  )
+  return <Drawer id={id} onClose={() => openPerson(null)}>{(id) => <Body key={id} id={id} />}</Drawer>
 }
-
-const Title = ({ children }: { children: string }) => <h3 className="mb-2 text-xs font-medium text-muted-foreground">{children}</h3>
 
 function Body({ id }: { id: string }) {
   const [limit, setLimit] = useState(50)
@@ -70,26 +53,53 @@ function Body({ id }: { id: string }) {
   const person = query.data?.person
   return (
     <>
-      <header className="flex items-start gap-3 border-b border-white/[0.07] p-4 md:p-5">
-        <Initials name={person?.name ?? ''} className="size-11 text-sm" />
-        <div className="min-w-0 flex-1">
-          <Dialog.Title className="text-xl leading-tight font-semibold tracking-tight break-words">
-            {person?.name ?? (query.data ? 'Nobody here' : 'Loading')}
-          </Dialog.Title>
-          {person && <p className="mt-0.5 text-sm break-words text-muted-foreground">{jobOf(person)}</p>}
-        </div>
-        <Dialog.Close asChild>
-          <Button variant="ghost" size="icon" aria-label="Close">
-            <X />
-          </Button>
-        </Dialog.Close>
-      </header>
+      <DrawerHeader
+        icon={<Initials name={person?.name ?? ''} className="size-11 text-sm" />}
+        title={person?.name ?? (query.data ? 'Nobody here' : 'Loading')}
+        action={person && !person.isMe && <Rename id={id} name={person.nameSource === 'none' ? '' : person.name} />}
+      >
+        {person && jobOf(person)}
+      </DrawerHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin] md:p-5">
         <Answer query={query}>
           {({ person }) => (person ? <PersonBody person={person} onMore={limit < MOST ? () => setLimit(MOST) : undefined} /> : <Note>This person isn't in your brain. The link may be old.</Note>)}
         </Answer>
       </div>
     </>
+  )
+}
+
+/** A button that turns into a field. */
+function Rename({ id, name }: { id: string; name: string }) {
+  const [text, setText] = useState<string | null>(null)
+  const renamePerson = useBrain((s) => s.renamePerson)
+  if (text === null)
+    return (
+      <Button variant="ghost" size="icon" aria-label="Change the name" onClick={() => setText(name)}>
+        <Pencil />
+      </Button>
+    )
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!text.trim() || text.trim() === name || (await renamePerson(id, text))) setText(null)
+  }
+  return (
+    <form onSubmit={(e) => void save(e)}>
+      <Input
+        autoFocus
+        aria-label="Name"
+        placeholder="Name"
+        enterKeyHint="done"
+        className="w-40"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          e.stopPropagation()
+          setText(null)
+        }}
+      />
+    </form>
   )
 }
 
@@ -100,9 +110,9 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
     <div className="flex flex-col gap-6 text-sm">
       {!person.isMe && (
         <p className="text-muted-foreground">
-          From <SourceLabel source={person.source} />.{' '}
+          From <SourceLabel source={person.source} />. {NAME_FROM[person.nameSource ?? '']}{' '}
           {person.messageCount === 0
-            ? 'No messages yet.'
+            ? person.groupMessageCount ? "You've only met in groups." : 'No messages yet.'
             : `${plural(person.messageCount, 'message')}. Last contact ${ago(person.lastMessageAt!)}.${person.talkedTo ? '' : " You've never written back."}`}
         </p>
       )}
@@ -174,6 +184,30 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
             ) : (
               <Note>Only the latest {MOST} are shown here.</Note>
             ))}
+        </section>
+      )}
+      {person.groups.length > 0 && (
+        <section>
+          <Title>Groups you share</Title>
+          <ul className="flex flex-col gap-1.5">
+            {person.groups.map((g) => (
+              <li key={g.id} className="flex gap-3">
+                <GroupLink id={g.id} className="min-w-0 truncate hover:underline">{g.name}</GroupLink>
+                {g.memberCount !== null && <span className="ml-auto shrink-0 text-muted-foreground">{plural(g.memberCount, 'member')}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {person.groupMessages.length > 0 && (
+        <section>
+          <Title>Written in groups, not to you</Title>
+          <div className="flex flex-col">
+            {person.groupMessages.map((m) => (
+              <Bubble key={m.id} message={m} from={<GroupLink id={m.group.id} className="hover:underline">{m.group.name}</GroupLink>} />
+            ))}
+          </div>
+          {person.groupMessages.length < person.groupMessageCount && <Note>{`The latest ${person.groupMessages.length} of ${person.groupMessageCount.toLocaleString('en')}. The others are in the groups.`}</Note>}
         </section>
       )}
     </div>

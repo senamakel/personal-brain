@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { nameFrom, type AddressBook } from '../device/people.ts'
-import { checkDates, emptyDeviceBatch, type DeviceBatch } from '../device/types.ts'
+import { checkDates, emptyDeviceBatch, type DeviceBatch, type Groups } from '../device/types.ts'
 import { isSensitiveMail } from '../ingest/sensitive.ts'
 import { skip } from '../ingest/sources/types.ts'
 import type { Address, Mail } from './mime.ts'
@@ -111,7 +111,7 @@ export type MailOptions = {
   /** ISO 8601. */
   since?: string
   /** Also mail with more than ten people on it, and what people you wrote to sent to mailing lists. */
-  groups?: boolean
+  groups?: Groups
   /** Only people you wrote to yourself. */
   answered?: boolean
   /** Also shared addresses such as support@, and people whose mail looks automatic. */
@@ -245,7 +245,8 @@ export class Mailbox {
   }
 
   toBatch(app: string, source: string, options: MailOptions = {}): DeviceBatch {
-    const { book, since, groups, answered, wide, without } = options
+    const { book, since, answered, wide, without } = options
+    const groups = (options.groups ?? 'none') !== 'none'
     const batch = emptyDeviceBatch()
     batch.skipped = { ...this.skipped }
     const own = this.own(options.me)
@@ -337,21 +338,22 @@ export class Mailbox {
 
     const nameFor = (id: string) => {
       const said = [...(names.get(id) ?? [])].sort((a, b) => b[1] - a[1]).map(([name]) => name)
-      return nameFrom(id, book?.find(id)?.name, ...said)
+      const contact = book?.find(id)
+      return nameFrom(id, contact && { name: contact.name, nameSource: 'contacts' }, ...said.map((name) => ({ name, nameSource: 'profile' as const })))
     }
     for (const [id, email] of emails) {
       const contact = book?.find(id) ?? book?.find(email)
-      const name = nameFor(id)
-      batch.people.push({ source, id, name, company: contact?.company, role: contact?.role, email, phones: [], emails: [...new Set([email, id])] })
-      const maybe = contact ? undefined : book?.maybe(name)
-      if (maybe) batch.maybeSame.push({ id, contact: maybe.id, name })
+      const named = nameFor(id)
+      batch.people.push({ source, id, ...named, company: contact?.company, role: contact?.role, email, phones: [], emails: [...new Set([email, id])] })
+      const maybe = contact || named.nameSource === 'none' ? undefined : book?.maybe(named.name)
+      if (maybe) batch.maybeSame.push({ id, contact: maybe.id, name: named.name })
     }
     for (const { m, id, others } of kept) {
       // Only what the mail itself says goes into its text, so that it is the same in every export.
       const head = [m.opens && m.subject ? `Subject: ${m.subject.slice(0, 300)}` : '', others ? `(also to ${others} ${others === 1 ? 'other person' : 'others'})` : ''].filter(Boolean).join('\n')
       batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: [head, ends.get(m) ?? m.text].filter(Boolean).join('\n\n'), sentAt: m.sentAt.toISOString() })
     }
-    batch.chats = [...totals].map(([id, messages]) => ({ id, name: nameFor(id), group: false, messages }))
+    batch.chats = [...totals].map(([id, messages]) => ({ id, name: nameFor(id).name, group: false, messages }))
     batch.own = [...own]
     checkDates(app, batch.messages)
     return batch

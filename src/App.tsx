@@ -1,8 +1,10 @@
 import { useEffect } from 'react'
 import { ChatPage } from '@/chat/panel'
+import { GroupDrawer } from '@/components/group-drawer'
 import { PersonDrawer } from '@/components/person-drawer'
 import { PAGES, Shell } from '@/components/shell'
 import { useRoute } from '@/lib/router'
+import { Groups } from '@/pages/groups'
 import { Insights } from '@/pages/insights'
 import { Overview } from '@/pages/overview'
 import { People } from '@/pages/people'
@@ -13,7 +15,7 @@ import { Usage } from '@/pages/usage'
 import { World } from '@/pages/world'
 import { useBrain } from '@/store'
 
-const VIEWS: Record<string, () => React.ReactNode> = { chat: ChatPage, insights: Insights, people: People, signals: Signals, world: World, sources: Sources, pipelines: Pipelines, usage: Usage }
+const VIEWS: Record<string, () => React.ReactNode> = { chat: ChatPage, insights: Insights, people: People, groups: Groups, signals: Signals, world: World, sources: Sources, pipelines: Pipelines, usage: Usage }
 
 export default function App() {
   const load = useBrain((s) => s.load)
@@ -31,6 +33,7 @@ export default function App() {
         <View />
       </Shell>
       <PersonDrawer id={params.get('person')} />
+      <GroupDrawer id={params.has('person') ? null : params.get('group')} />
     </>
   )
 }

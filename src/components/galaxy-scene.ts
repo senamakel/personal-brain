@@ -22,6 +22,8 @@ const CENTRE = new Vector3()
 /** Seen from above at an angle, so the arms and rings can be read. */
 const VIEW = new Vector3(0.25, 0.74, 0.78).normalize()
 const FOV = 40
+/** Flatter, because the logo is wider than high. */
+const LOGO_VIEW = new Vector3(0.12, 0.5, 0.86).normalize()
 
 /** Soft round points that keep their size in the world, but never get too small to see. */
 const points = (alpha: string) =>
@@ -79,13 +81,13 @@ const geometryOf = (a: ReturnType<typeof attributes>) => {
 }
 
 /** Dust and soft clouds that follow the same arms as the people. Pure scenery. */
-function dust(arms: number) {
-  const a = attributes(DUST + CLOUDS)
+function dust(arms: number, grains = DUST) {
+  const a = attributes(grains + CLOUDS)
   const color = new Color()
   const [core, middle, rim] = [new Color('#ffffff'), new Color('#a8a8a8'), new Color('#6e6e6e')]
-  for (let i = 0; i < DUST + CLOUDS; i++) {
+  for (let i = 0; i < grains + CLOUDS; i++) {
     const id = String(i)
-    const cloud = i >= DUST
+    const cloud = i >= grains
     const radius = cloud ? 14 + 100 * chance(id, 1) : 3 + 125 * chance(id, 1) ** 1.15
     const lean = (chance(id, 2) + chance(id, 3) + chance(id, 4)) / 1.5 - 1
     const angle = ((Math.floor(chance(id, 5) * arms) + 0.5 + lean * 0.5) / arms) * Math.PI * 2 + twist(Math.max(radius, 6))
@@ -314,6 +316,78 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
       for (const l of [rings, lines, arcs]) {
         l.geometry.dispose()
         l.material.dispose()
+      }
+      renderer.dispose()
+    },
+  }
+}
+
+const LOGO_ARMS = 5
+const LOGO_COLORS = ['#ffa800', '#00dc82', '#ff2e63', '#3da5ff', '#a78bfa', '#ffffff']
+const LOGO_FRAME_MS = 1000 / 30
+
+/**
+ * The same galaxy as a small logo: its dust, light and colours, with made-up stars instead of people, so it needs
+ * no data. The background is black, for `mix-blend-screen`.
+ */
+export function createLogo(canvas: HTMLCanvasElement, still: boolean) {
+  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' })
+  renderer.setClearColor('#000000')
+  const scene = new Scene()
+  const camera = new PerspectiveCamera(FOV, 1, 1, 2000)
+  const a = attributes(LOGO_ARMS * 34 + 1)
+  const color = new Color()
+  for (let i = 1; i < a.size.length; i++) {
+    const id = `logo ${i}`
+    const radius = 16 + 82 * Math.sqrt(chance(id, 1))
+    const angle = ((i % LOGO_ARMS) / LOGO_ARMS + 0.1) * Math.PI * 2 + twist(radius) + (chance(id, 2) + chance(id, 3) - 1) * 0.42
+    a.position.set([Math.cos(angle) * radius, (chance(id, 4) - 0.5) * 6, Math.sin(angle) * radius], i * 3)
+    a.tint.set(color.set(LOGO_COLORS[Math.floor(chance(id, 5) * LOGO_COLORS.length)]).toArray(), i * 3)
+    a.size[i] = 7 + 8 * chance(id, 6) ** 2
+  }
+  // The bright one in the middle.
+  a.tint.set([1, 1, 1], 0)
+  a.size[0] = 54
+  const layers = [dust(LOGO_ARMS, 7_000), new Points(geometryOf(a), points('core + glow * 0.6'))]
+  for (const layer of layers) {
+    layer.frustumCulled = false
+    scene.add(layer)
+  }
+  // Brighter than behind the people, where it is only scenery.
+  ;(layers[0].material as ShaderMaterial).uniforms.uFade.value = 2.2
+  let last = 0
+  const draw = (now: number) => {
+    if (now - last < LOGO_FRAME_MS - 2) return
+    last = now
+    scene.rotation.y = 0.5 + now / 9_000
+    for (const { material } of layers) (material as ShaderMaterial).uniforms.uTime.value = now / 1000
+    renderer.render(scene, camera)
+  }
+  return {
+    resize(width: number, height: number) {
+      const ratio = Math.min(devicePixelRatio, 2)
+      renderer.setPixelRatio(ratio)
+      renderer.setSize(width, height, false)
+      camera.aspect = width / height
+      camera.position.copy(LOGO_VIEW).multiplyScalar((EDGE * 1.04) / Math.tan((FOV * Math.PI) / 360) / camera.aspect + 40)
+      // The near side looks bigger, so the middle of the picture is in front of the centre.
+      camera.lookAt(0, 0, 20)
+      camera.updateProjectionMatrix()
+      for (const { material } of layers) {
+        const { uniforms } = material as ShaderMaterial
+        // Smaller points than in the big one, or it would be a blur.
+        uniforms.uRatio.value = ratio * 0.6
+        uniforms.uPixels.value = (height * ratio) / 2 / Math.tan((FOV * Math.PI) / 360)
+      }
+      last = 0
+      if (still) draw(performance.now())
+    },
+    setRunning: (on: boolean) => renderer.setAnimationLoop(on && !still ? draw : null),
+    dispose() {
+      renderer.setAnimationLoop(null)
+      for (const layer of layers) {
+        layer.geometry.dispose()
+        ;(layer.material as ShaderMaterial).dispose()
       }
       renderer.dispose()
     },

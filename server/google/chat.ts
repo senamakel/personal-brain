@@ -1,4 +1,5 @@
 import { toBatch, type RawChat, type RawMessage } from '../device/chats.ts'
+import type { Named } from '../device/people.ts'
 import { DeviceError } from '../device/snapshot.ts'
 import type { ReadOptions } from '../device/types.ts'
 import { canonical } from '../mail/mailbox.ts'
@@ -15,7 +16,7 @@ export function toDate(text = '') {
 
 const handleOf = (user?: User) => (user?.email?.includes('@') ? canonical(user.email.trim().toLowerCase()) : undefined)
 
-/** Reads direct chats from Google Chat and old Hangouts. */
+/** Reads direct chats, and groups if asked to, from Google Chat and old Hangouts. */
 export function readGoogleChat(files: Entry[], own: Set<string>, options: ReadOptions) {
   const json = (file: Entry) => {
     try {
@@ -34,8 +35,9 @@ export function readGoogleChat(files: Entry[], own: Set<string>, options: ReadOp
 
   const skipped: Record<string, number> = {}
   const count = (reason: string) => (skipped[reason] = (skipped[reason] ?? 0) + 1)
-  const members = new Map<string, User[]>()
-  for (const f of files) if (f.name.endsWith('/group_info.json')) members.set(f.name.split('/').at(-2)!, json(f).members ?? [])
+  const infos = new Map<string, { name?: string; members?: User[] }>()
+  for (const f of files) if (f.name.endsWith('/group_info.json')) infos.set(f.name.split('/').at(-2)!, json(f))
+  const names = new Map<string, Named>()
   const found: RawMessage[] = []
   let unreadable = 0
   for (const f of files) {
@@ -43,21 +45,27 @@ export function readGoogleChat(files: Entry[], own: Set<string>, options: ReadOp
     const folder = f.name.split('/').at(-2)!
     const messages = (json(f).messages ?? []) as Message[]
     const group = !folder.startsWith('DM ')
-    const people = [...(members.get(folder) ?? []), ...messages.map((m) => m.creator ?? {})]
+    const info = infos.get(folder)
+    const people = [...(info?.members ?? []), ...messages.map((m) => m.creator ?? {})]
     const other = people.find((u) => handleOf(u) && !me.has(handleOf(u)!))
-    const chat: RawChat = { id: folder, group, name: group ? undefined : other?.name, handle: group ? undefined : handleOf(other) }
+    for (const u of people) {
+      const handle = handleOf(u)
+      if (handle && u.name) names.set(handle, { name: u.name, nameSource: 'profile' })
+    }
+    const handles = [...new Set(people.map(handleOf).filter((h) => h !== undefined))]
+    const chat: RawChat = { id: folder, group, ...(group ? { name: info?.name, memberCount: info?.members?.length || undefined, members: handles.filter((h) => !me.has(h)) } : { name: other?.name, handle: handleOf(other) }) }
     for (const [i, m] of messages.entries()) {
       const sentAt = toDate(m.created_date)
       const body = m.text?.trim()
       if (Number.isNaN(sentAt.getTime())) unreadable++
       else if (m.creator?.user_type === 'Bot') count('from a bot')
       else if (!body) count('no text (media, calls)')
-      else found.push({ id: m.message_id ?? `${folder}/${i}`, chat, fromMe: me.has(handleOf(m.creator) ?? ''), sender: { handle: handleOf(m.creator), name: m.creator?.name }, body, sentAt })
+      else found.push({ id: m.message_id ?? `${folder}/${i}`, chat, fromMe: me.has(handleOf(m.creator) ?? ''), sender: handleOf(m.creator), body, sentAt })
     }
   }
   if (unreadable) {
     if (unreadable > found.length / 20) throw new DeviceError('Google Chat has its dates in a way this command does not know, probably because your Google account is not in English. Nothing was read.')
     skipped['unreadable date'] = unreadable
   }
-  return toBatch('Google Chat', 'google-chat', found, options, skipped)
+  return toBatch({ app: 'Google Chat', source: 'google-chat', groups: 'none', names, skipped }, found, options)
 }

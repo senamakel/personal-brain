@@ -25,7 +25,7 @@ export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
     label: 'Telegram',
     reader: reader('Telegram reader', 'Reads personal chats from a Telegram Desktop JSON export.', 'path/to/result.json'),
   },
-  whatsapp: { label: 'WhatsApp', reader: device('WhatsApp reader', 'Reads direct chats from WhatsApp on this Mac.', 'whatsapp') },
+  whatsapp: { label: 'WhatsApp', reader: device('WhatsApp reader', 'Reads chats and groups from WhatsApp on this Mac.', 'whatsapp') },
   imessage: { label: 'Messages', reader: device('Messages reader', 'Reads iMessage and SMS chats with people from this Mac.', 'imessage') },
   contacts: { label: 'Contacts', reader: device('Contacts reader', 'Reads names, companies, phone numbers and emails from the address book on this Mac.', 'contacts') },
   'apple-mail': { label: 'Apple Mail', reader: device('Apple Mail reader', 'Reads mail with people from Mail on this Mac. Leaves out newsletters, notifications, quoted replies and what is in your Gmail export.', 'apple-mail') },

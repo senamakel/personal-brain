@@ -21,7 +21,7 @@ export function personMarkdown(db: Db, id: number | string, messages = 100) {
          AND props ->> '$.status' IS NOT 'dismissed' ORDER BY score DESC`,
     )
     .all(person.id) as InsightRow[]
-  const from = `FROM messages m JOIN people p ON p.id = m.person_id WHERE p.id = ? AND ${READABLE}`
+  const from = `FROM direct_messages m JOIN people p ON p.id = m.person_id WHERE p.id = ? AND ${READABLE}`
   const { n: total } = db.prepare(`SELECT count(*) AS n ${from}`).get(person.id) as { n: number }
   const latest = db
     .prepare(`SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text ${from} ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`)

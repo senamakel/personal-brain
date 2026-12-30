@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { nameFrom, toEmail, toPhone } from '../device/people.ts'
+import { cleanName, toEmail, toPhone } from '../device/people.ts'
 import { emptyDeviceBatch, type Contact } from '../device/types.ts'
 import { skip } from '../ingest/sources/types.ts'
 import { decodeQuotedPrintable } from '../mail/mime.ts'
@@ -49,7 +49,7 @@ export function readCards(files: Entry[], country?: string) {
       // Every card you saved is in a group, at least in the one called "myContacts".
       const saved = card.has('categories')
       const named = names.some((n) => /\p{L}/u.test(n.replace(/\S+@\S+/g, '')))
-      const name = named ? nameFrom('', ...names) : ''
+      const name = (named && names.map(cleanName).find(Boolean)) || ''
       const handles = [...emails, ...phones]
       if (!named && !handles.length) {
         count('contact without a name, number or address')
@@ -88,7 +88,7 @@ export function readGoogleContacts(files: Entry[], options: { country?: string; 
     else {
       // The address it was stored under before, if you changed the first one since.
       const aliases = [...c.emails, ...c.phones].filter((h) => !known.has(h))
-      batch.people.push({ source: 'google-contacts', ...c, name, email: c.emails[0], aliases })
+      batch.people.push({ source: 'google-contacts', ...c, name, nameSource: 'contacts', email: c.emails[0], aliases })
     }
   }
   return { batch, contacts }
