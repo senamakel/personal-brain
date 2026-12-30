@@ -228,7 +228,8 @@ test('two entries that prove to be one person are brought together, and nothing 
     INSERT INTO jobs (kind, person_id, status, run_at, tokens, cost) VALUES ('follow-up', ${lid}, 'queued', 0, 5, 1), ('follow-up', ${number}, 'done', 0, 7, 2), ('matchmaker', ${lid}, 'done', 0, 1, 1)`)
   const before = all('SELECT count(*) AS n FROM messages')
 
-  importBatch(db, { people: [{ source: 'w', id: '+14155550100', name: 'Cy', nameSource: 'profile', aliases: ['lid:7', 'lid:8'] }], messages: [], skipped: {} })
+  const added = importBatch(db, { people: [{ source: 'w', id: '+14155550100', name: 'Cy', nameSource: 'profile', aliases: ['lid:7', 'lid:8'] }], messages: [], skipped: {} })
+  expect(added).toMatchObject({ people: 0, messages: 0 })
 
   expect(idOf('lid:7')).toBeUndefined()
   expect(all('SELECT count(*) AS n FROM messages')).toEqual(before)

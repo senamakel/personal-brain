@@ -20,12 +20,14 @@ const addFact = (db: Db) =>
 /** Stage 1: stores people and messages. Importing the same data again changes nothing. */
 export function importBatch(db: Db, batch: Batch) {
   return transaction(db, () => {
-    const count = (table: 'people' | 'messages') =>
-      (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n
-    const before = { people: count('people'), messages: count('messages') }
+    const number = (sql: string, ...args: number[]) => (db.prepare(sql).get(...args) as { n: number }).n
+    // By id, because two people who turn out to be one make the number of people smaller.
+    const lastPerson = number('SELECT coalesce(max(id), 0) AS n FROM people')
+    const newPeople = () => number('SELECT count(*) AS n FROM people WHERE id > ?', lastPerson)
+    const messagesBefore = number('SELECT count(*) AS n FROM messages')
     const bySource = () => {
-      const rows = db.prepare(`SELECT source, sum(kind = 'p') AS people, sum(kind = 'm') AS messages, sum(kind = 'n') AS notes FROM
-        (SELECT source, 'p' AS kind FROM people UNION ALL SELECT channel, 'm' FROM messages UNION ALL SELECT scope, 'n' FROM notes) GROUP BY 1`).all()
+      const rows = db.prepare(`SELECT source, sum(kind = 'p' AND id > ${lastPerson}) AS people, sum(kind = 'm') AS messages, sum(kind = 'n') AS notes FROM
+        (SELECT source, 'p' AS kind, id FROM people UNION ALL SELECT channel, 'm', id FROM messages UNION ALL SELECT scope, 'n', id FROM notes) GROUP BY 1`).all()
       return new Map((rows as { source: string; people: number; messages: number; notes: number }[]).map((r) => [r.source, r]))
     }
     const old = bySource()
@@ -90,7 +92,7 @@ export function importBatch(db: Db, batch: Batch) {
       const { people, messages, notes } = old.get(source) ?? { people: 0, messages: 0, notes: 0 }
       return [source, { people: now.people - people, messages: now.messages - messages, notes: now.notes - notes }] as const
     })
-    return { people: count('people') - before.people, messages: count('messages') - before.messages, notes, bySource: new Map(added) }
+    return { people: newPeople(), messages: number('SELECT count(*) AS n FROM messages') - messagesBefore, notes, bySource: new Map(added) }
   })
 }
 
