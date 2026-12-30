@@ -34,18 +34,18 @@ const PUBLIC_ID = /(?:\/(?:tx|txn|transaction|block|hash|receipt|op|commit)s?\/|
 const PASSWORD = String.raw`pass ?words?|pass ?codes?|pass ?phrases?|passwd|pwd|pw|psw|passwort|kennwort|zugangsdaten|contraseñas?|mot de passe|mdp|senha|şifre|parola|wachtwoord|hasło|пароль|密码|密碼|パスワード|비밀번호|पासवर्ड`
 const KEY = String.raw`(?:api|access|secret|private|priv|encryption|signing|master|license|licence|recovery|service[ _-]?role|consumer|client|bot|auth|bearer|refresh|personal access|session|deploy|webhook)[ _-]?(?:keys?|tokens?|secrets?)|credentials?|creds|seed(?: ?phrase)?|mnemonic|recovery phrase|private key`
 /** "WLAN-Passwort", "db_password" and "the password for the VPN" too. */
-const LABEL = String.raw`(?<!\p{L})(?:[\p{L}\p{N}]+[_-])*(?:${PASSWORD}|${KEY}|user(?:name)?[ \/]+pass(?:word)?|login[ \/]+pass(?:word)?|cvv2?|cvc)(?:[_-][\p{L}\p{N}]+)*(?!\p{L})`
+const LABEL = String.raw`(?<!\p{L})(?:[\p{L}\p{N}]{1,30}[_-]){0,5}(?:${PASSWORD}|${KEY}|user(?:name)?[ \/]+pass(?:word)?|login[ \/]+pass(?:word)?|cvv2?|cvc)(?:[_-][\p{L}\p{N}]{1,30}){0,4}(?!\p{L})`
 const MARKS = String.raw`["'\x60*_]{0,3}`
 /** After a colon or an equals sign, on the same line or the next one, everything counts as the secret, whatever it looks like. */
 const LABELLED = new RegExp(String.raw`(${LABEL}[^\n:=]{0,40}?${MARKS}[ \t]*(?::|=>?|：)${MARKS}[ \t]*(?:\n[ \t]*)?${MARKS})([^\s"'\x60<>]{3,})`, 'giu')
 /** After "is" only what no sentence would go on with: "the password is wrong" stays. */
 const TOLD = new RegExp(String.raw`(${LABEL}[^\n.:=]{0,40}?(?:(?<!\p{L})(?:is|was|to|as|ist|lautet|es|est|é|è)(?!\p{L})|[ \t][-–—>]+|\n)[ \t]*${MARKS})([^\s"'\x60<>]{4,})`, 'giu')
 /** API_KEY=..., also in a config file. */
-const VARIABLE = /(\b[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASS(?:WORD|WD)?|PWD|CREDENTIALS?|MNEMONIC)[A-Z0-9_]*["']?[ \t]*[=:][ \t]*["']?)([^\s"']{3,})/g
+const VARIABLE = /(\b[A-Z][A-Z0-9_]{0,60}?(?:KEY|SECRET|TOKEN|PASS(?:WORD|WD)?|PWD|CREDENTIALS?|MNEMONIC)[A-Z0-9_]{0,60}["']?[ \t]*[=:][ \t]*["']?)([^\s"']{3,})/g
 const PIN = /((?<!\p{L})(?:pin|(?:door|gate|entry|alarm|safe|unlock|lock|access|garage) ?(?:code|pin|number))(?!\p{L})[^\n\d]{0,20})(\d(?:[ -]?\d){3,7})(?!\d)/giu
 /** https://name:password@host, and the parameters that let somebody in. */
 const IN_URL = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:)([^\s/@]+)(?=@)/gi
-const PARAMETER = /([?&#;](?:[\w-]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|signature|credential)|pwd|pass|sig|auth|code|otp|invite|jwt|sid|session(?:id)?)=)([^\s&#"'<>)\]]{4,})/gi
+const PARAMETER = /([?&#;](?:[\w-]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|signature|credential)|pwd|pass|sig|auth|code|otp|invite|jwt|sid|session(?:id)?)=)(?!\[secret\])([^\s&#"'<>)\]]{4,})/gi
 const PLACEHOLDER = /^(?:\[?secret\]?|\*+|x{3,}|\.{3,}|<.*|\$\{?\w+\}?,?|https?:\/\/\S*|none|null|undefined|true|false|string|your\S*|here\S*)[.,;)]*$/i
 
 const kinds = (s: string) => [/\p{Ll}/u, /\p{Lu}/u, /\d/, /[^\p{L}\p{M}\d\s]/u].filter((k) => k.test(s)).length
@@ -102,6 +102,17 @@ const CARD = /(?<![\w.,/+-])\d{4}(?:[ -]?\d){9,15}(?![\w/-])/g
  * a normal word and isn't called one.
  */
 export function hideSecrets(text: string): string {
+  let out = text
+  // What is left can look different once something is gone. Rarely more than once.
+  for (let i = 0; i < 4; i++) {
+    const next = hideOnce(out)
+    if (next === out) break
+    out = next
+  }
+  return out
+}
+
+function hideOnce(text: string) {
   if (text.length < 4) return text
   const hide = (_: string, before: string, value: string) => (PLACEHOLDER.test(value) ? before + value : before + HIDDEN_SECRET)
   let out = hidePhrases(text)

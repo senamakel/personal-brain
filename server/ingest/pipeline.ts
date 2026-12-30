@@ -134,7 +134,7 @@ export function runRules(db: Db) {
         // An empty clean_body is one that no agent, chat, fact extractor or search document reads.
         const sensitive = isSensitive(row.body)
         if (sensitive) forget.run(row.id)
-        const prose = sensitive ? '' : toMarkdown(row.body)
+        const prose = sensitive ? '' : hideSecrets(toMarkdown(row.body))
         // My own email or links say nothing about the other person.
         if (!row.from_me)
           for (const f of extractRules(prose))
