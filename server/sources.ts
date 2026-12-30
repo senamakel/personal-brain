@@ -72,7 +72,7 @@ type Import = {
 type Unrecorded = { source: string; people: number; firstAt: string; lastAt: string }
 
 const imports = (db: Db) =>
-  db.prepare(`SELECT id, source, file, started_at AS startedAt, ended_at AS endedAt, people, messages, error FROM imports ORDER BY id DESC`).all() as Import[]
+  db.prepare('SELECT id, source, file, started_at AS startedAt, ended_at AS endedAt, people, messages, error FROM imports ORDER BY id DESC').all() as Import[]
 
 export function sources(db: Db) {
   const all = <T extends { source: string }>(sql: string) => new Map((db.prepare(sql).all() as T[]).map((row) => [row.source, row]))
@@ -86,14 +86,14 @@ export function sources(db: Db) {
     "SELECT p.source, count(*) AS n, sum(f.kind IN ('need', 'offer', 'plan')) AS signals FROM facts f JOIN people p ON p.id = f.person_id GROUP BY 1",
   )
   const insights = all<InsightRow>(
-    `SELECT p.source, count(DISTINCT i.id) AS n, count(DISTINCT i.id) FILTER (WHERE i.props ->> '$.status' IS NULL) AS open
+    `SELECT p.source, count(DISTINCT i.id) AS n, count(DISTINCT i.id) FILTER (WHERE coalesce(i.props ->> '$.status', 'open') = 'open') AS open
      FROM insights i JOIN insight_people ip ON ip.insight_id = i.id JOIN people p ON p.id = ip.person_id GROUP BY 1`,
   )
   // Importing always gives people an id from their source. Those without one were added through the API.
   const unrecorded = all<Unrecorded>(
-    `SELECT source, count(*) AS people, min(created_at) AS firstAt, max(created_at) AS lastAt FROM people
-     WHERE external_id IS NOT NULL AND created_at < coalesce((SELECT min(started_at) FROM imports i WHERE i.source = people.source), '9')
-     GROUP BY 1`,
+    `SELECT p.source, count(*) AS people, min(created_at) AS firstAt, max(created_at) AS lastAt
+     FROM people p LEFT JOIN (SELECT source, min(started_at) AS since FROM imports GROUP BY 1) i ON i.source = p.source
+     WHERE external_id IS NOT NULL AND (since IS NULL OR created_at < since) GROUP BY 1`,
   )
   const history = imports(db)
 
@@ -117,7 +117,7 @@ export function sources(db: Db) {
 }
 
 export function strayImports(db: Db) {
-  const active = new Set(pipelines(db).filter((p) => p.status === 'active').map((p) => p.source))
+  const active = new Set(db.prepare('SELECT source FROM people UNION SELECT channel FROM messages').all().map((row) => row.source))
   const history = imports(db)
   return history.filter((i) =>
     i.source === null
