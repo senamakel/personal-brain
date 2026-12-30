@@ -16,16 +16,16 @@ const TRIGGERS: Record<string, JobKind[]> = {
   plan: ['follow-up'],
 }
 /**
- * Follow-ups are only for people you have written to. Nearly everyone else is a cold pitch, and
- * a pitch looks just like a question you forgot to answer.
+ * The agents only work on people you have written to. Nearly everyone else is a cold pitch, which
+ * looks just like an offer worth passing on or a question you forgot to answer.
  */
-const iWroteTo = (person: string) => `EXISTS (SELECT 1 FROM messages WHERE person_id = ${person} AND from_me = 1)`
+export const iWroteTo = (person: string) => `EXISTS (SELECT 1 FROM messages WHERE person_id = ${person} AND from_me = 1)`
 const kindsFor = (job: JobKind) => Object.keys(TRIGGERS).filter((k) => TRIGGERS[k].includes(job))
 
 /** Queues the agents interested in a new fact. A job that is already waiting covers it. */
 export function enqueueFor(db: Db, personId: number, factKind: string, now = Date.now()) {
   const upsert = db.prepare(`
-    INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE ?1 <> 'follow-up' OR ${iWroteTo('?2')}
+    INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE ${iWroteTo('?2')}
     ON CONFLICT (kind, person_id) DO UPDATE SET
       rerun = (status = 'running'),
       -- A running job keeps its lease; finishing it puts it back in the queue.
@@ -63,7 +63,7 @@ export function enqueueExisting(db: Db, now = Date.now()) {
   const talked = '(SELECT count(DISTINCT from_me) FROM messages WHERE person_id = p.id) = 2'
   return transaction(
     db,
-    () => upsert('matchmaker', hasFact('matchmaker')) + upsert('follow-up', talked),
+    () => upsert('matchmaker', `${hasFact('matchmaker')} AND ${iWroteTo('p.id')}`) + upsert('follow-up', talked),
   )
 }
 

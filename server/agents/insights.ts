@@ -1,6 +1,6 @@
 import type { Db } from '../db.ts'
 import { isPlanted } from './planted.ts'
-import type { JobKind } from './queue.ts'
+import { iWroteTo, type JobKind } from './queue.ts'
 
 export type Proposal = {
   agent: JobKind
@@ -28,6 +28,9 @@ export function problemWith(db: Db, p: Proposal): string | null {
     )
     .get(people) as { n: number }
   if (found.n !== new Set(p.personIds).size) return 'no such person'
+
+  const known = db.prepare(`SELECT count(*) AS n FROM people p WHERE id IN (SELECT value FROM json_each(?)) AND ${iWroteTo('p.id')}`).get(people) as { n: number }
+  if (known.n !== found.n) return 'the user has never written to them'
 
   if (p.messageIds.length === 0) return 'cite the message ids that prove it'
   const cite = db.prepare('SELECT person_id AS personId, from_me AS fromMe, clean_body AS text FROM messages WHERE id = ? AND clean_body IS NOT NULL')

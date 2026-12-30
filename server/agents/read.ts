@@ -1,6 +1,6 @@
 import type { Db } from '../db.ts'
 import { isPlanted } from './planted.ts'
-import type { JobKind } from './queue.ts'
+import { iWroteTo, type JobKind } from './queue.ts'
 
 /** What the agents may read. Always clean_body, never the raw body, and never contact details. */
 const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
@@ -54,7 +54,7 @@ export function searchFacts(db: Db, today: Date, options: { words: string; kinds
     .prepare(
       `SELECT *, (SELECT count(*) FROM json_each(?1) AS word WHERE instr(haystack, word.value)) AS hits
        FROM (SELECT f.*, lower(f.value || ' ' || coalesce(f.text, '')) AS haystack FROM (${FACTS}) f)
-       WHERE (?2 IS NULL OR kind IN (SELECT value FROM json_each(?2))) AND personId IS NOT ?3
+       WHERE (?2 IS NULL OR kind IN (SELECT value FROM json_each(?2))) AND personId IS NOT ?3 AND ${iWroteTo('personId')}
        ORDER BY hits DESC, sentAt DESC LIMIT ?4`,
     )
     .all(JSON.stringify(stems(words)), kinds?.length ? JSON.stringify(kinds) : null, not ?? null, limit)
@@ -69,7 +69,7 @@ export function searchMessages(db: Db, today: Date, options: { words: string; pe
   const rows = db
     .prepare(
       `${MESSAGES} JOIN messages_fts ON messages_fts.rowid = m.id
-       WHERE messages_fts MATCH ?1 AND ${READABLE} AND (?2 IS NULL OR m.person_id = ?2) AND m.person_id IS NOT ?3
+       WHERE messages_fts MATCH ?1 AND ${READABLE} AND (?2 IS NULL OR m.person_id = ?2) AND m.person_id IS NOT ?3 AND ${iWroteTo('p.id')}
        ORDER BY messages_fts.rank LIMIT ?4`,
     )
     .all(query, person ?? null, not ?? null, limit)
