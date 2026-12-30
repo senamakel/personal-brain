@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Hash, Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
-import type { MessageHit, NameCount, Person } from '@/lib/api'
+import type { DocumentHit, MessageHit, NameCount, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
 import { ago, jobOf, plural } from '@/lib/format'
-import { useQuery } from '@/lib/query'
+import { useQuery, useSettled } from '@/lib/query'
 import { hrefTo, openPerson } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
@@ -15,6 +15,13 @@ const QUERY = `query ($search: String! = "", $tag: String, $scope: String, $mess
   searchMessages(query: $search, scope: $scope, limit: 20) @include(if: $messages) { id channel fromMe body sentAt person { id name } }
   tags(scope: $scope) @skip(if: $messages) { name count }
 }`
+
+/** Slower, and each one can go to the embedding model, so it is asked for on its own and only after a pause. */
+const MEANING = `query ($search: String!, $scope: String) {
+  search(query: $search, scope: $scope, limit: 12) { id kind title snippet byMeaning lastAt messageIds person { id name } }
+}`
+const PAUSE_MS = 400
+const MAX_RELATED = 6
 
 type Option = { key: string; group: string; run: () => void; content: ReactNode }
 
@@ -43,6 +50,10 @@ export function GlobalSearch() {
   const filter = toFilter(search)
   const byTag = filter.tag !== undefined
   const { data, stale, error } = useQuery<Found>(search.trim() ? QUERY : null, { ...filter, scope, messages: !byTag })
+  const text = search.trim()
+  const settled = useSettled(text, PAUSE_MS)
+  const worthAsking = !byTag && text.length >= 3
+  const meaning = useQuery<{ search: DocumentHit[] }>(worthAsking && settled === text ? MEANING : null, { search: text, scope })
   const [active, setActive] = useState(0)
 
   useEffect(() => {
@@ -58,6 +69,12 @@ export function GlobalSearch() {
   const person = (id: string) => finish(() => openPerson(id))
   // A lone "#" is asking which tags there are, not for everybody.
   const page = byTag && !filter.tag ? null : data?.peoplePage
+  const messages = (data?.searchMessages ?? []).slice(0, 8)
+  const shown = new Set(messages.map((m) => m.id))
+  // Not what the words found already.
+  const related = (meaning.stale ? [] : (meaning.data?.search ?? []))
+    .filter((d) => d.byMeaning && !d.messageIds.some((id) => shown.has(id)) && !(d.kind === 'PROFILE' && page?.people.some((p) => p.id === d.person?.id)))
+    .slice(0, MAX_RELATED)
   const options: Option[] = [
     ...(byTag ? (data?.tags ?? []) : [])
       .filter((t) => t.name.startsWith(filter.tag!) && t.name !== filter.tag)
@@ -95,7 +112,7 @@ export function GlobalSearch() {
           },
         ]
       : []),
-    ...(data?.searchMessages ?? []).slice(0, 8).map((m) => ({
+    ...messages.map((m) => ({
       key: `m${m.id}`,
       group: 'Messages',
       run: person(m.person.id),
@@ -109,8 +126,23 @@ export function GlobalSearch() {
         </>
       ),
     })),
+    // Last, so that nothing moves when they arrive.
+    ...related.map((d) => ({
+      key: `d${d.id}`,
+      group: 'Similar in meaning',
+      run: d.person ? person(d.person.id) : finish(() => void (location.hash = hrefTo(d.kind === 'NOTE' ? 'world' : 'insights'))),
+      content: (
+        <>
+          <span className="flex justify-between gap-3">
+            <span className="truncate font-medium">{d.kind === 'CONVERSATION' && d.person ? d.person.name : d.title}</span>
+            {d.lastAt && <span className="shrink-0 text-xs text-muted-foreground">{ago(d.lastAt)}</span>}
+          </span>
+          <span className="line-clamp-2 text-xs text-muted-foreground">{d.snippet}</span>
+        </>
+      ),
+    })),
   ]
-  const nothing = error ?? (data ? (byTag ? 'Nobody has this tag.' : 'No people or messages match.') : 'Searching')
+  const nothing = error ?? (data && !(worthAsking && (settled !== text || (meaning.stale && !meaning.error))) ? (byTag ? 'Nobody has this tag.' : 'No people or messages match.') : 'Searching')
   const current = Math.min(active, options.length - 1)
   const showing = open && Boolean(search.trim())
   const onKeyDown = (e: KeyboardEvent) => {

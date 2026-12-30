@@ -17,6 +17,17 @@ export type PersonRef = Pick<Person, 'id' | 'name'>
 export type Connection = { id: string; source: string; target: string; strength: number }
 export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string }
 export type MessageHit = Message & { person: PersonRef }
+/** Something found by meaning: part of a chat, a person, an insight or a note */
+export type DocumentHit = {
+  id: string
+  kind: 'CONVERSATION' | 'PROFILE' | 'INSIGHT' | 'NOTE'
+  title: string
+  snippet: string
+  byMeaning: boolean
+  lastAt: string | null
+  messageIds: string[]
+  person: PersonRef | null
+}
 export type Insight = {
   id: string
   title: string
