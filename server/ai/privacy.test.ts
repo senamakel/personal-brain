@@ -10,11 +10,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { runJob } from '../agents/agents.ts'
 import { createModel } from '../agents/model.ts'
 import { claim, countJobs, enqueueExisting, enqueueFor, finish } from '../agents/queue.ts'
+import { problemWith } from '../agents/insights.ts'
+import { readInsights, readMessages as agentMessages, readPerson, scopeOf, searchByMeaning, searchFacts, searchMessages } from '../agents/read.ts'
 import { answer } from '../chat/agent.ts'
 import { propose } from '../chat/changes.ts'
 import { readMessages, saveAnswer, startAnswer } from '../chat/store.ts'
 import { openDb, transaction, type Db } from '../db.ts'
-import { buildDocuments } from '../documents/build.ts'
+import { buildDocuments, profiles } from '../documents/build.ts'
 import { createEmbedder } from '../documents/client.ts'
 import { embedConfig } from '../documents/config.ts'
 import { embedDocuments } from '../documents/embed.ts'
@@ -107,7 +109,7 @@ beforeEach(async () => {
       (7, 5, 'walrus-app', 1, 'x', 'I would like to see the walrus design', '2026-02-24T11:00:00Z'),
       (8, 2, 't', 1, 'x', 'Hello there, how have you been lately', '2026-02-19T10:00:00Z');
     INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 1, 'need', 'a designer like Zoe Zebrafish', 'm'), (3, 2, 'offer', 'design work', 'm'),
-      (4, 4, 'offer', 'zebrafish design', 'm'), (4, 4, 'topic', 'zebrafish facts found here', 'rule'), (4, NULL, 'email', 'zoe@zebrafish.example', 'rule'), (5, 6, 'offer', 'walrus design', 'm');
+      (4, 4, 'offer', 'zebrafish design', 'm'), (4, 4, 'offer', 'design with zebrafish, found by a rule', 'rule'), (4, NULL, 'email', 'zoe@zebrafish.example', 'rule'), (5, 6, 'offer', 'walrus design', 'm');
     INSERT INTO insights (id, person_id, title, body, score, created_by) VALUES (1, 2, 'Introduce Ada to a zebrafish designer', 'zebrafish', 0.9, 'matchmaker'), (2, 3, 'About Ben', 'He cites a zebrafish message', 0.8, 'matchmaker'),
       (3, 5, 'Ask Walter', 'walrus', 0.8, 'follow-up'), (4, 2, 'About Ada', 'She met Zoe Zebrafish', 0.7, 'matchmaker');
     INSERT INTO insight_people VALUES (1, 4);
@@ -241,8 +243,13 @@ test('marking takes effect at once: documents, vectors, jobs and what a model wr
   db.exec(`UPDATE jobs SET status = 'failed', tokens = 5 WHERE person_id = ${ZOE} AND kind = 'follow-up'`)
   expect(count(`documents WHERE person_id = ${ZOE}`)).toBeGreaterThan(0)
   expect(() => transaction(db, () => { hide(); throw new Error('no') })).toThrow()
-  hide()
-  expect(count(`documents WHERE person_id IN (${ZOE}, ${WALTER}) OR insight_id IN (1, 2, 3)`)).toBe(0)
+  setPrivate(db, [ZOE], true)
+  expect(count(`documents WHERE person_id = ${ZOE} OR insight_id IN (1, 2)`)).toBe(0)
+  setSource(db, 'walrus-app', false)
+  const gone = `documents WHERE person_id IN (${ZOE}, ${WALTER}) OR insight_id IN (1, 2, 3)`
+  expect(count(gone)).toBe(0)
+  buildDocuments(db)
+  expect(count(gone)).toBe(0)
   expect(count('vectors WHERE document_id NOT IN (SELECT id FROM documents)')).toBe(0)
   expect(count('documents WHERE insight_id = 4')).toBe(1)
   expect(db.prepare('SELECT kind, status, tokens FROM jobs WHERE person_id = ?').all(ZOE)).toEqual([{ kind: 'follow-up', status: 'done', tokens: 5 }])
@@ -254,6 +261,31 @@ test('marking takes effect at once: documents, vectors, jobs and what a model wr
   const yoga = createYoga({ schema: buildSchema(db), logging: false })
   const res = await yoga.fetch('http://x/graphql?query={searchMessages(query:"zebrafish"){body} people{name}}')
   expect(JSON.stringify(await res.json())).toMatch(/zebrafish tanks.*Walter Walrus/s)
+})
+
+// Several of these are also stopped elsewhere, so the tests above would not notice if one of them was missing.
+test('each reader leaves private people out by itself', async () => {
+  hide()
+  expect(readPerson(db, TODAY, ZOE)).toBeNull()
+  expect(scopeOf(db, ZOE)).toBeUndefined()
+  expect(JSON.stringify([searchFacts(db, TODAY, { words: 'design' }), searchMessages(db, TODAY, { words: 'design' }), readInsights(db, [ADA, BEN], 'matchmaker'), agentMessages(db, TODAY, [4, 6])])).not.toMatch(MARKERS)
+  expect(JSON.stringify([...profiles(db)])).not.toMatch(MARKERS)
+  expect(problemWith(db, { agent: 'matchmaker', personIds: [ADA, ZOE], messageIds: [1, 4], title: 't', body: 'b' })).toBeTruthy()
+  // Left behind by an older program, for instance.
+  db.exec("INSERT INTO documents (key, kind, scope, insight_id, title, body, hash, tokens) VALUES ('i', 'insight', 't', 1, 't', 'zebrafish', 'h', 1)")
+  await embedDocuments(db, embedder())
+  expect(models()).not.toMatch(MARKERS)
+  buildDocuments(db)
+  await embedDocuments(db, embedder())
+  sent = []
+  await searchByMeaning(db, TODAY, embedder(), { query: 'Zoe Zebrafish', scope: 't' })
+  expect(sent).toHaveLength(1)
+  expect(models()).toContain('[private]')
+  // A question that can only be about what no model may read is not sent at all.
+  sent = []
+  await search(db, { query: 'anything', person: ZOE }, embedder())
+  await search(db, { query: 'anything', scope: 'walrus-app' }, embedder())
+  expect(sent).toEqual([])
 })
 
 test('unmarking makes everything eligible again', async () => {
