@@ -129,3 +129,10 @@
     @apply font-sans;
     }
 }
+
+/* A spark running along a pipeline: --from and --to say which way. */
+@keyframes flow {
+  from { translate: var(--from); opacity: 0; }
+  25%, 75% { opacity: 1; }
+  to { translate: var(--to); opacity: 0; }
+}

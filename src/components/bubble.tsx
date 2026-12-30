@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 
 export function Bubble({ message }: { message: Message }) {
   return (
-    <div className={cn('mb-1.5 flex max-w-[88%] flex-col gap-1', message.fromMe && 'items-end self-end')}>
+    <div className={cn('mb-1.5 flex max-w-[88%] flex-col gap-1', message.fromMe ? 'items-end self-end' : 'items-start')}>
       <p
         className={cn(
           'max-w-full rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap',

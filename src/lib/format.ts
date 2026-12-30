@@ -1,6 +1,6 @@
 import type { Person } from '@/lib/api'
 
-const NAMES: Record<string, string> = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', manual: 'Added by hand' }
+const NAMES: Record<string, string> = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', twitter: 'Twitter / X', manual: 'Added by hand' }
 export const sourceName = (source: string) => NAMES[source] ?? source.charAt(0).toUpperCase() + source.slice(1)
 
 export const jobOf = (p: Pick<Person, 'role' | 'company'>) => [p.role, p.company].filter(Boolean).join(', ')

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AtSign, Brain, Lightbulb, Menu, Orbit, PanelLeftClose, PanelLeftOpen, Users, Workflow, X } from 'lucide-react'
+import { Brain, Lightbulb, Menu, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Users, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { GlobalSearch } from '@/components/global-search'
 import { ScopeSwitcher } from '@/components/scope-switcher'
@@ -12,7 +12,7 @@ export const PAGES = [
   { path: '', name: 'Overview', icon: Brain },
   { path: 'insights', name: 'Insights', icon: Lightbulb },
   { path: 'people', name: 'People', icon: Users },
-  { path: 'signals', name: 'Signals', icon: AtSign },
+  { path: 'signals', name: 'Signals', icon: Radio },
   { path: 'world', name: 'My world', icon: Orbit },
   { path: 'pipelines', name: 'Pipelines', icon: Workflow },
 ]
@@ -109,19 +109,20 @@ export function Shell({ current, children }: { current: string; children: ReactN
           <GlobalSearch />
           <ScopeSwitcher />
         </div>
-        {error && (
-          <div role="alert" className="flex items-center gap-3 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm md:px-6">
-            <p className="min-w-0 flex-1 break-words">{error}</p>
-            <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => useBrain.setState({ error: null })}>
-              <X />
-            </Button>
-          </div>
-        )}
         {/* A page starts at its top, so each gets its own scroll container. */}
         <main key={current} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
           <div className="mx-auto flex max-w-[1500px] flex-col gap-4 p-3 pb-10 md:gap-5 md:p-6">{children}</div>
         </main>
       </div>
+      {/* Above everything, because the drawer covers most of a phone. */}
+      {error && (
+        <div role="alert" className="fixed inset-x-3 top-3 z-[60] mx-auto flex max-w-lg items-center gap-3 rounded-xl border border-destructive/40 bg-[#2a1418] py-2 pr-2 pl-4 text-sm shadow-2xl shadow-black/60">
+          <p className="min-w-0 flex-1 break-words">{error}</p>
+          <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => useBrain.setState({ error: null })}>
+            <X />
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

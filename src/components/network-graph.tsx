@@ -28,6 +28,8 @@ const ORIGIN = { x: 0, y: 0, z: 0 }
 /** Above this many people, plain links are only drawn for the selected person. */
 const MAX_LINKS_FOR = 400
 const MAX_LABELS = 60
+/** How many when nobody is picked out */
+const CALM_LABELS = 16
 const sphere = new SphereGeometry(1, 20, 14)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -132,7 +134,7 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
   // Where the camera rests. Narrow screens need to stand further back to fit the brain.
   const distance = radius * Math.max(1, 1.1 / (size.width / size.height || 1))
   const homeRef = useRef(ORIGIN)
-  homeRef.current = { x: distance * 2.1, y: distance * 0.55, z: distance * 1.1 }
+  homeRef.current = { x: distance * 1.75, y: distance * 0.46, z: distance * 0.92 }
 
   // The simulation mutates its input, so hand it copies rather than store objects.
   const graphData = useMemo(
@@ -145,6 +147,8 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
 
   // Keep people and names readable as the brain grows and the camera moves back.
   const scale = Math.max(1, radius / 195)
+  // Names also have to make up for a short view.
+  const nameScale = scale * Math.min(Math.max(1, 760 / (size.height || 760)), 1.9)
 
   const strength = useMemo(() => {
     const map = new Map<string, number>()
@@ -162,8 +166,8 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
 
   const labelled = useMemo(() => {
     if (focus) return new Set([...focus].slice(0, MAX_LABELS))
-    const ids = people.length <= MAX_LABELS / 2 ? people.map((p) => p.id) : [...signalOf.keys()]
-    return new Set(ids.slice(0, MAX_LABELS / 2))
+    const ids = people.length <= CALM_LABELS ? people.map((p) => p.id) : [...signalOf.keys()]
+    return new Set(ids.slice(0, CALM_LABELS))
   }, [focus, people, signalOf])
 
   const colorOf = (node: Person) => {
@@ -184,7 +188,8 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
       const core = new Mesh(sphere, new MeshBasicMaterial({ color, transparent: !lit, opacity: lit ? 1 : 0.15 }))
       core.scale.setScalar(r)
       group.add(core)
-      if (lit) {
+      // Thousands of faint glows cost half the frame rate and can't be told apart.
+      if (lit && (!large || bright || active || focus)) {
         const glow = new Sprite(
           new SpriteMaterial({
             map: glowTexture,
@@ -200,13 +205,13 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
         group.add(glow)
       }
       if (labelled.has(node.id) || active || node.isMe) {
-        const text = label(node.name, (active ? 9 : 6.5) * scale)
-        text.position.y = r + 6 * scale
+        const text = label(node.name, (active ? 9 : 6.5) * nameScale)
+        text.position.y = r + 6 * nameScale
         group.add(text)
       }
       return group
     },
-    [focus, selectedId, signalOf, strength, labelled, scale, large],
+    [focus, selectedId, signalOf, strength, labelled, scale, nameScale, large],
   )
 
   const touches = (link: Link, id: string | null) => id !== null && (idOf(link.source) === id || idOf(link.target) === id)
@@ -275,7 +280,8 @@ export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
           backgroundColor="#070c13"
           showNavInfo={false}
           enableNodeDrag={false}
-          warmupTicks={60}
+          // Settles before it shows, but a big network would hold up the page for seconds.
+          warmupTicks={large ? 12 : 60}
           cooldownTime={6000}
           // The tooltip renders HTML, and imported names aren't trusted.
           nodeLabel={(node) => (labelled.has(node.id) ? '' : escapeHtml(node.name))}

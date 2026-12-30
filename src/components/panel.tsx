@@ -28,7 +28,7 @@ export function PageHeader({ title, children }: { title: string; children: React
   return (
     <header className="flex flex-col gap-1">
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      <p className="max-w-2xl text-sm text-pretty text-muted-foreground">{children}</p>
+      <p className="max-w-3xl text-sm text-pretty text-muted-foreground">{children}</p>
     </header>
   )
 }
