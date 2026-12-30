@@ -1,6 +1,7 @@
 import type { ClientTool } from '@langchain/core/tools'
 import { tool } from 'langchain'
 import { z } from 'zod'
+import { deep, forAi, hideNames } from '../ai/access.ts'
 import type { Db } from '../db.ts'
 import { propose, type Change } from './changes.ts'
 import { nothingSeen, remember, type Seen } from './cite.ts'
@@ -39,7 +40,9 @@ const from = (source?: string) => source && `from ${sourceLabel(source)}`
 
 /** The tools, for one answer. All of them only read, except the last three, which store a suggestion for you to confirm. */
 export function chatTools(ctx: ToolContext): ClientTool[] {
-  const { db, today } = ctx
+  const { today } = ctx
+  // Can't see anyone you keep private, nor a source that is switched off. Only suggestions are written to ctx.db.
+  const db = forAi(ctx.db)
   let changes = 0
   /** Suggestions whose card has yet to be shown, after the step that made it */
   const prepared: number[] = []
@@ -62,7 +65,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       const step = { type: 'tool' as const, id: callId, name: spec.name, args }
       ctx.onStart({ ...step, summary: label })
       try {
-        const result = hidePlanted(await spec.run(args))
+        const result = deep(hidePlanted(await spec.run(args)), hideNames(ctx.db))
         ctx.signal.throwIfAborted()
         const here = nothingSeen()
         remember(here, result)
@@ -82,7 +85,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
 
   const suggest = (change: Change) => {
     if (++changes > MAX_CHANGES) throw new Error('That is enough suggestions for one answer')
-    prepared.push(propose(db, ctx.answerId, change))
+    prepared.push(propose(ctx.db, ctx.answerId, change, db))
     return { status: 'Not done yet. The user now sees a card with exactly this change and has to confirm it there. Say so, and never say that it is done.' }
   }
 

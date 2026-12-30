@@ -1,4 +1,6 @@
+import { withheld } from '../ai/access.ts'
 import type { Db } from '../db.ts'
+import { SOURCES } from '../ingest/catalog.ts'
 import { dashboardResolvers } from '../dashboard.ts'
 import { pipelines } from '../pipelines.ts'
 import { isPrivate, parseProps, tagsOf } from '../props.ts'
@@ -117,10 +119,23 @@ export function statistics(db: Db, source: string | null) {
   }
 }
 
+/** What the model can say about the gaps: how many, never who. A source is named only if it is one of the well-known ones. */
+export function keptAway(db: Db) {
+  const all = withheld(db)
+  const off = all.filter((w) => w.off)
+  return {
+    people_kept_private: all.reduce((n, w) => n + w.privatePeople, 0),
+    sources_switched_off: off.length,
+    ...(off.length && { switched_off: off.map((w) => w.source).filter((s) => Object.hasOwn(SOURCES, s)) }),
+  }
+}
+
 export function pipelineStatus(db: Db) {
+  const off = new Set(withheld(db).filter((w) => w.off).map((w) => w.source))
   const failed = db.prepare("SELECT kind, error, count(*) AS jobs FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 5").all() as Row[]
   return {
-    sources: pipelines(db).map((p) => ({
+    not_visible_to_you: keptAway(db),
+    sources: pipelines(db).filter((p) => !off.has(p.source)).map((p) => ({
       source: p.source, status: p.status, people: p.people, messages: p.messages, last_import: day(p.lastImportAt),
       ...(p.status === 'active' && { stages: p.stages.map(({ key, done, pending, failed, output }) => ({ stage: key, done, pending, failed, output })) }),
       ...(p.status === 'ready' && { how_to_import: p.command }),

@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql'
 import { transaction, type Db } from '../db.ts'
 import { rebuild } from '../documents/build.ts'
-import { parseProps, setProps, tagsOf, toTag } from '../props.ts'
+import { isPrivateTag, parseProps, setProps, tagsOf, toTag } from '../props.ts'
 
 /** What the agent can suggest. It only ever stores a suggestion; `decide` is the one place that carries it out. */
 export type Change =
@@ -18,14 +18,15 @@ const peopleOf = (db: Db, ids: number[]) =>
     .all(JSON.stringify(ids)) as { id: number; name: string; role: string | null; company: string | null }[]
 const insightTitle = (db: Db, id: number) => (db.prepare('SELECT title FROM insights WHERE id = ?').get(id) as { title: string } | undefined)?.title
 
-/** Stores a suggestion, after checking that it could be carried out. */
-export function propose(db: Db, messageId: number, { kind, args }: Change) {
+/** Stores a suggestion, after checking that it could be carried out. `visible` is what the agent may see. */
+export function propose(db: Db, messageId: number, { kind, args }: Change, visible = db) {
   if (kind === 'add_note' && !args.title.trim()) throw new Error('A note needs a title')
   if (kind === 'tag_people') {
-    if (peopleOf(db, args.person_ids).length !== new Set(args.person_ids).size) throw new Error('One of these person_ids does not exist')
+    if (peopleOf(visible, args.person_ids).length !== new Set(args.person_ids).size) throw new Error('One of these person_ids does not exist')
     if (!args.tags.some(toTag)) throw new Error('Give at least one tag')
+    if (args.tags.some(isPrivateTag)) throw new Error('Who is kept away from AI is only for the user to decide, in the dashboard. Tell them about the switch in the person panel.')
   }
-  if (kind === 'set_insight_status' && insightTitle(db, args.insight_id) === undefined) throw new Error('No such insight')
+  if (kind === 'set_insight_status' && insightTitle(visible, args.insight_id) === undefined) throw new Error('No such insight')
   const { lastInsertRowid } = db.prepare('INSERT INTO chat_changes (message_id, kind, args) VALUES (?, ?, ?)').run(messageId, kind, JSON.stringify(args))
   return Number(lastInsertRowid)
 }
