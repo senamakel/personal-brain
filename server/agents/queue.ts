@@ -23,15 +23,18 @@ export function enqueueFor(db: Db, personId: number, factKind: string, now = Dat
     INSERT INTO jobs (kind, person_id, run_at) VALUES (?, ?, ?)
     ON CONFLICT (kind, person_id) DO UPDATE SET
       rerun = (status = 'running'),
+      -- A running job keeps its lease; finishing it puts it back in the queue.
+      run_at = CASE status WHEN 'running' THEN run_at ELSE excluded.run_at END,
+      attempts = CASE status WHEN 'running' THEN attempts ELSE 0 END,
       status = CASE status WHEN 'running' THEN 'running' ELSE 'queued' END,
-      run_at = excluded.run_at, attempts = 0, error = NULL, updated_at = CURRENT_TIMESTAMP
+      updated_at = CURRENT_TIMESTAMP
     WHERE status <> 'queued'`)
   for (const kind of TRIGGERS[factKind] ?? []) upsert.run(kind, personId, now)
 }
 
 /**
- * Queues everyone the agents haven't looked at since their messages last changed, most
- * recent conversations first. Running it again adds nothing.
+ * Queues everyone the agents haven't looked at since new messages came in, most recent
+ * conversations first, plus jobs that failed. Otherwise running it again adds nothing.
  */
 export function enqueueExisting(db: Db, now = Date.now()) {
   const upsert = (kind: JobKind, relevant: string) =>
@@ -40,12 +43,12 @@ export function enqueueExisting(db: Db, now = Date.now()) {
         .prepare(
           `INSERT INTO jobs (kind, person_id, run_at)
            SELECT ?1, p.id, ?2 FROM people p JOIN messages m ON m.person_id = p.id
-           WHERE p.external_id IS NOT 'me' AND ${relevant}
+           WHERE NOT (p.source = 'manual' AND p.external_id IS 'me') AND ${relevant}
            GROUP BY p.id ORDER BY max(m.sent_at) DESC
            ON CONFLICT (kind, person_id) DO UPDATE SET
              status = 'queued', run_at = excluded.run_at, attempts = 0, error = NULL, updated_at = CURRENT_TIMESTAMP
-           WHERE status = 'done'
-             AND EXISTS (SELECT 1 FROM messages WHERE person_id = jobs.person_id AND extracted_at > jobs.updated_at)`,
+           WHERE status = 'failed' OR (status = 'done'
+             AND EXISTS (SELECT 1 FROM messages WHERE person_id = jobs.person_id AND extracted_at > jobs.updated_at))`,
         )
         .run(kind, now).changes,
     )

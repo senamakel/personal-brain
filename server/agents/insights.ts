@@ -1,0 +1,65 @@
+import type { Db } from '../db.ts'
+import type { JobKind } from './queue.ts'
+
+export type Proposal = {
+  agent: JobKind
+  personIds: number[]
+  messageIds: number[]
+  title: string
+  body: string
+  score: number
+}
+
+const LINK = /https?:|www\.|\S@\S+\.\w/i
+
+/** Why a proposal can't be accepted, or null. These rules hold whatever the model was talked into. */
+export function problemWith(db: Db, p: Proposal): string | null {
+  if (!p.title.trim() || !p.body.trim()) return 'title and body must not be empty'
+  // A message could try to get a phishing link shown as advice. Real insights don't need any.
+  if (LINK.test(p.title + p.body)) return 'leave out links and email addresses'
+  if (p.agent === 'matchmaker' && new Set(p.personIds).size !== 2) return 'an introduction needs two different people'
+
+  const people = JSON.stringify(p.personIds)
+  const found = db
+    .prepare(
+      `SELECT count(*) AS n FROM people WHERE id IN (SELECT value FROM json_each(?)) AND NOT (source = 'manual' AND external_id IS 'me')`,
+    )
+    .get(people) as { n: number }
+  if (found.n !== new Set(p.personIds).size) return 'no such person'
+
+  if (p.messageIds.length === 0) return 'cite the message ids that prove it'
+  const cite = db.prepare('SELECT person_id AS personId, from_me AS fromMe FROM messages WHERE id = ? AND clean_body IS NOT NULL')
+  const spoke = new Set<number>()
+  for (const id of p.messageIds) {
+    const message = cite.get(id) as { personId: number; fromMe: number } | undefined
+    if (!message || !p.personIds.includes(message.personId)) return `message ${id} is not from a chat with the people involved`
+    if (!message.fromMe) spoke.add(message.personId)
+  }
+  if (p.agent === 'matchmaker' && spoke.size !== 2) return 'cite at least one message written by each of the two people'
+
+  // Introducing two people is only useful once. A loose end is the same one if it rests on the same message.
+  const duplicate =
+    p.agent === 'matchmaker'
+      ? db.prepare(
+          `SELECT 1 FROM insights i WHERE created_by = 'matchmaker'
+             AND 2 = (SELECT count(*) FROM insight_people WHERE insight_id = i.id AND person_id IN (SELECT value FROM json_each(?)))`,
+        ).get(people)
+      : db.prepare(
+          `SELECT 1 FROM insights i JOIN insight_messages c ON c.insight_id = i.id
+           WHERE created_by = 'follow-up' AND c.message_id IN (SELECT value FROM json_each(?))`,
+        ).get(JSON.stringify(p.messageIds))
+  return duplicate ? 'this is already recorded, look for something else' : null
+}
+
+/** Stores an approved proposal, unless another worker stored the same thing first. Call it in a transaction. */
+export function saveInsight(db: Db, p: Proposal) {
+  if (problemWith(db, p)) return false
+  const { lastInsertRowid: id } = db
+    .prepare('INSERT INTO insights (person_id, message_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(p.personIds[0], p.messageIds[0], p.title.trim(), p.body.trim(), p.score, p.agent)
+  const addPerson = db.prepare('INSERT OR IGNORE INTO insight_people VALUES (?, ?)')
+  const addMessage = db.prepare('INSERT OR IGNORE INTO insight_messages VALUES (?, ?)')
+  for (const person of p.personIds) addPerson.run(id, person)
+  for (const message of p.messageIds) addMessage.run(id, message)
+  return true
+}
