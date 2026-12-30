@@ -7,10 +7,11 @@ import { Overview } from '@/pages/overview'
 import { People } from '@/pages/people'
 import { Pipelines } from '@/pages/pipelines'
 import { Signals } from '@/pages/signals'
+import { Usage } from '@/pages/usage'
 import { World } from '@/pages/world'
 import { useBrain } from '@/store'
 
-const VIEWS: Record<string, () => React.ReactNode> = { insights: Insights, people: People, signals: Signals, world: World, pipelines: Pipelines }
+const VIEWS: Record<string, () => React.ReactNode> = { insights: Insights, people: People, signals: Signals, world: World, pipelines: Pipelines, usage: Usage }
 
 export default function App() {
   const load = useBrain((s) => s.load)

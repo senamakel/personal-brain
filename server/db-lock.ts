@@ -4,10 +4,9 @@ import { join } from 'node:path'
 import { isMainThread, Worker } from 'node:worker_threads'
 
 /**
- * SQLite's WAL mode needs shared memory between everyone who has the database open, and that
- * doesn't exist between macOS and Docker's Linux VM: both sides writing at once can corrupt it. File locks
- * don't cross that border either. So every process leaves a file next to the database that it keeps
- * changing, and refuses to open it while a file from the other side is still changing. Any number of
+ * SQLite needs file locks that everyone who has the database open can see, and those don't cross
+ * the border between macOS and Docker's Linux VM: both sides writing at once can corrupt it. So every
+ * process leaves a file next to the database that it keeps changing, and refuses to open it while a file from the other side is still changing. Any number of
  * processes on the same side is fine: SQLite handles those itself.
  */
 export type Side = 'host' | 'docker'
@@ -17,7 +16,7 @@ const BEAT_MS = 1_000
 const SILENCE_MS = 6_000
 const LOOK_MS = 250
 
-const thisSide = (): Side => (existsSync('/.dockerenv') ? 'docker' : 'host')
+export const thisSide = (): Side => (existsSync('/.dockerenv') ? 'docker' : 'host')
 const held = new Set<string>()
 
 export function lockDb(path: string, side = thisSide(), silence = SILENCE_MS) {
@@ -40,7 +39,7 @@ export function lockDb(path: string, side = thisSide(), silence = SILENCE_MS) {
 
   const others = foreign(dir, side)
   if (others.size > 0) {
-    console.error(`Checking that nothing in ${side === 'host' ? 'Docker' : 'macOS'} still uses ${path} ...`)
+    console.error(`Checking that nothing ${side === 'host' ? 'in Docker' : 'on the host'} still uses ${path} ...`)
     if (isAlive(dir, side, others, silence)) {
       release()
       process.off('exit', release)

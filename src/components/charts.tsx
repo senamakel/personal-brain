@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Activity, NameCount } from '@/lib/api'
-import { groupActivity, type Bucket } from '@/lib/activity'
+import { groupActivity } from '@/lib/activity'
 import { short } from '@/lib/format'
 import { hrefTo } from '@/lib/router'
 import { kindColor, kindName } from '@/lib/signals'
@@ -10,30 +10,46 @@ import { cn } from '@/lib/utils'
 /** What you wrote stands out; what you got is context. */
 export const SENT = '#2f6bff'
 export const RECEIVED = '#5c5c5c'
+export const COST = '#b04dff'
 
 const HEIGHT = 200
 const LEFT = 44
 const BOTTOM = 24
 const TOP = 8
-/** Narrower columns than this are hard to tell apart, so months get grouped instead. */
+/** Narrower columns than this are hard to tell apart, so they get grouped instead. */
 const MIN_SLOT = 7
 
 /** Round steps that end at or above the largest value. */
-function ticksFor(max: number) {
-  const rough = Math.max(max, 1) / 3
+function ticksFor(max: number, whole: boolean) {
+  const top = whole ? Math.max(max, 1) : max || 1
+  const rough = top / 3
   const power = 10 ** Math.floor(Math.log10(rough))
-  const step = Math.max(1, [1, 2, 5, 10].map((n) => n * power).find((n) => n >= rough)!)
-  return Array.from({ length: Math.ceil(Math.max(max, 1) / step) + 1 }, (_, i) => i * step)
+  const nice = [1, 2, 5, 10].map((n) => n * power).find((n) => n >= rough)!
+  const step = whole ? Math.max(1, nice) : nice
+  return Array.from({ length: Math.ceil(top / step - 1e-9) + 1 }, (_, i) => i * step)
 }
 
 const Key = ({ color, name }: { color: string; name: string }) => (
   <span className="flex items-center gap-1.5">
-    <span aria-hidden className="size-2.5 " style={{ background: color }} />
+    <span aria-hidden className="size-2.5" style={{ background: color }} />
     {name}
   </span>
 )
 
-export function ActivityChart({ months }: { months: Activity[] }) {
+/** `values` in the order of the series, which are stacked from the bottom up. */
+export type Column = { label: string; values: number[] }
+export type Series = { name: string; legend?: string; color: string }
+type ColumnChartProps = {
+  /** What is counted, for people who can't see the chart. */
+  title: string
+  series: Series[]
+  /** Groups the data into at most this many columns. */
+  group: (most: number) => { unit: string; columns: Column[] }
+  /** Leave it out for whole numbers. */
+  format?: (n: number) => string
+}
+
+export function ColumnChart({ title, series, group, format }: ColumnChartProps) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [table, setTable] = useState(false)
@@ -45,47 +61,48 @@ export function ActivityChart({ months }: { months: Activity[] }) {
     return () => observer.disconnect()
   }, [])
 
+  const full = format ?? ((n: number) => n.toLocaleString('en'))
   const plot = Math.max(width - LEFT, 0)
-  const { unit, buckets } = groupActivity(months, plot / MIN_SLOT)
-  const ticks = ticksFor(Math.max(...buckets.map((b) => b.sent + b.received)))
+  const { unit, columns } = group(plot / MIN_SLOT)
+  const ticks = ticksFor(Math.max(...columns.map((c) => c.values.reduce((a, b) => a + b, 0))), !format)
   const y = (n: number) => TOP + (HEIGHT - TOP - BOTTOM) * (1 - n / ticks.at(-1)!)
-  // A few months sit together at the start instead of drifting far apart.
-  const slot = Math.min(plot / buckets.length, 72)
+  // A few columns sit together at the start instead of drifting far apart.
+  const slot = Math.min(plot / columns.length, 72)
   const bar = Math.min(24, slot - Math.max(2, slot * 0.25))
   const every = Math.ceil(76 / slot)
-  const shown = active === null ? null : buckets[active]
+  // The columns can change while one is pointed at.
+  const shown = active === null ? undefined : columns[active]
 
   const onPointerMove = (e: PointerEvent) => {
     const i = Math.floor((e.clientX - box.current!.getBoundingClientRect().left - LEFT) / slot)
-    setActive(i >= 0 && i < buckets.length ? i : null)
+    setActive(i >= 0 && i < columns.length ? i : null)
   }
   const onKeyDown = (e: KeyboardEvent) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
     if (!step) return
     e.preventDefault()
-    setActive((i) => Math.min(Math.max((i ?? (step > 0 ? -1 : buckets.length)) + step, 0), buckets.length - 1))
+    setActive((i) => Math.min(Math.max((i ?? (step > 0 ? -1 : columns.length)) + step, 0), columns.length - 1))
   }
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span className="mr-auto">Per {unit}</span>
-        <Key color={SENT} name="You sent" />
-        <Key color={RECEIVED} name="You received" />
-        <button type="button"aria-pressed={table} onClick={() => setTable(!table)} className=" underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        {series.length > 1 && series.map((s) => <Key key={s.name} color={s.color} name={s.legend ?? s.name} />)}
+        <button type="button" aria-pressed={table} onClick={() => setTable(!table)} className="underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           {table ? 'Show chart' : 'Show table'}
         </button>
       </div>
       <div ref={box} style={{ height: HEIGHT }}>
         {table ? (
-          <ActivityTable unit={unit} buckets={buckets} />
+          <ColumnTable title={`${title} per ${unit}`} unit={unit} columns={columns} series={series} format={full} />
         ) : (
           width > 0 && (
             <div
               className="relative outline-none focus-visible:ring-2 focus-visible:ring-ring"
               tabIndex={0}
               role="group"
-              aria-label={`Messages per ${unit}, ${buckets[0].label} to ${buckets.at(-1)!.label}. Use the arrow keys to read it, or show the table.`}
+              aria-label={`${title} per ${unit}, ${columns[0].label} to ${columns.at(-1)!.label}. Use the arrow keys to read it, or show the table.`}
               onPointerMove={onPointerMove}
               onPointerLeave={() => setActive(null)}
               onBlur={() => setActive(null)}
@@ -96,25 +113,26 @@ export function ActivityChart({ months }: { months: Activity[] }) {
                   <g key={t}>
                     <line x1={LEFT} x2={width} y1={y(t)} y2={y(t)} stroke="#1f1f1f" />
                     <text x={LEFT - 10} y={y(t)} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
-                      {short(t)}
+                      {format ? format(t) : short(t)}
                     </text>
                   </g>
                 ))}
-                {active !== null && <rect x={LEFT + active * slot} y={TOP} width={slot} height={HEIGHT - TOP - BOTTOM} fill="#fff" opacity={0.05} />}
-                {buckets.map((b, i) => {
-                  const x = LEFT + i * slot + (slot - bar) / 2
-                  const base = y(0)
-                  const received = base - y(b.received)
-                  // The gap comes off the upper part, and only where there is something to keep apart.
-                  const gap = b.received > 0 ? 2 : 0
-                  const sent = b.sent > 0 ? Math.max(base - y(b.sent) - gap, 1.5) : 0
+                {shown && <rect x={LEFT + active! * slot} y={TOP} width={slot} height={HEIGHT - TOP - BOTTOM} fill="#fff" opacity={0.05} />}
+                {columns.map((c, i) => {
+                  let top = y(0)
                   return (
-                    <g key={b.label}>
-                      {b.received > 0 && <rect x={x} y={base - received} width={bar} height={received} fill={RECEIVED} />}
-                      {b.sent > 0 && <rect x={x} y={base - received - gap - sent} width={bar} height={sent} fill={SENT} />}
+                    <g key={c.label}>
+                      {c.values.map((value, n) => {
+                        if (value <= 0) return null
+                        // The gap comes off the upper part, and only where there is something to keep apart.
+                        const gap = top < y(0) ? 2 : 0
+                        const height = Math.max(y(0) - y(value) - gap, 1.5)
+                        top -= gap + height
+                        return <rect key={series[n].name} x={LEFT + i * slot + (slot - bar) / 2} y={top} width={bar} height={height} fill={series[n].color} />
+                      })}
                       {i % every === 0 && LEFT + i * slot + 56 < width && (
                         <text x={LEFT + i * slot + 2} y={HEIGHT - 6} className="fill-muted-foreground">
-                          {b.label}
+                          {c.label}
                         </text>
                       )}
                     </g>
@@ -129,13 +147,11 @@ export function ActivityChart({ months }: { months: Activity[] }) {
                 {shown && (
                   <>
                     <p className="mb-1 text-muted-foreground">{shown.label}</p>
-                    {[
-                      ['sent', shown.sent, SENT] as const,
-                      ['received', shown.received, RECEIVED] as const,
-                    ].map(([name, n, color]) => (
+                    {/* The same order as the stack. */}
+                    {series.map((s, n) => ({ ...s, value: shown.values[n] })).reverse().map(({ name, color, value }) => (
                       <p key={name} className="flex items-center gap-2">
-                        <span aria-hidden className="h-0.5 w-3 " style={{ background: color }} />
-                        <strong className="font-semibold tabular-nums">{n.toLocaleString('en')}</strong>
+                        <span aria-hidden className="h-0.5 w-3" style={{ background: color }} />
+                        <strong className="font-semibold tabular-nums">{full(value)}</strong>
                         <span className="text-muted-foreground">{name}</span>
                       </p>
                     ))}
@@ -150,27 +166,45 @@ export function ActivityChart({ months }: { months: Activity[] }) {
   )
 }
 
-const ActivityTable = ({ unit, buckets }: { unit: string; buckets: Bucket[] }) => (
-  <div className="h-full overflow-y-auto [scrollbar-width:thin]" tabIndex={0} role="region" aria-label={`Messages per ${unit}`}>
+type ColumnTableProps = { title: string; unit: string; columns: Column[]; series: Series[]; format: (n: number) => string }
+const ColumnTable = ({ title, unit, columns, series, format }: ColumnTableProps) => (
+  <div className="h-full overflow-y-auto [scrollbar-width:thin]" tabIndex={0} role="region" aria-label={title}>
     <table className="w-full text-sm">
       <thead className="sticky top-0 bg-card text-left text-xs text-muted-foreground">
         <tr>
           <th className="py-1.5 font-medium capitalize">{unit}</th>
-          <th className="py-1.5 text-right font-medium">Sent</th>
-          <th className="py-1.5 pr-2 text-right font-medium">Received</th>
+          {series.toReversed().map((s) => (
+            <th key={s.name} className="py-1.5 pr-2 text-right font-medium capitalize">{s.name}</th>
+          ))}
         </tr>
       </thead>
       <tbody className="tabular-nums">
-        {buckets.toReversed().map((b) => (
-          <tr key={b.label} className="border-t border-white/5">
-            <td className="py-1.5">{b.label}</td>
-            <td className="py-1.5 text-right">{b.sent.toLocaleString('en')}</td>
-            <td className="py-1.5 pr-2 text-right">{b.received.toLocaleString('en')}</td>
+        {columns.toReversed().map((c) => (
+          <tr key={c.label} className="border-t border-white/5">
+            <td className="py-1.5">{c.label}</td>
+            {c.values.toReversed().map((value, n) => (
+              <td key={n} className="py-1.5 pr-2 text-right">{format(value)}</td>
+            ))}
           </tr>
         ))}
       </tbody>
     </table>
   </div>
+)
+
+const ACTIVITY: Series[] = [
+  { name: 'received', legend: 'You received', color: RECEIVED },
+  { name: 'sent', legend: 'You sent', color: SENT },
+]
+export const ActivityChart = ({ months }: { months: Activity[] }) => (
+  <ColumnChart
+    title="Messages"
+    series={ACTIVITY}
+    group={(most) => {
+      const { unit, buckets } = groupActivity(months, most)
+      return { unit, columns: buckets.map((b) => ({ label: b.label, values: [b.received, b.sent] })) }
+    }}
+  />
 )
 
 /** Ranked bars, each a way into the facts it counts. */

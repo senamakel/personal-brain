@@ -50,7 +50,8 @@ async function main() {
   }
   const untraced = await tracingProblem()
   if (untraced) console.log(untraced)
-  if (startTracing({ quiet: true })) flushOnSignal()
+  startTracing({ quiet: true })
+  flushOnSignal()
   const llm = await runLlm(db, extractor, {
     limit,
     onProgress: (done, total) => {

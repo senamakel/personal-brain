@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { RotateCw } from 'lucide-react'
+import { CircleAlert, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Query } from '@/lib/query'
 import { kindColor } from '@/lib/signals'
@@ -105,3 +105,15 @@ export function Meter({ value, label, className }: { value: number; label: strin
     </div>
   )
 }
+
+/** One headline number, inside a <dl>. */
+export const Total = ({ name, value, extra, alert, className }: { name: string; value: string; extra?: string; alert?: boolean; className?: string }) => (
+  <div className={className}>
+    <dt className="text-xs text-muted-foreground">{name}</dt>
+    <dd className="mt-0.5 flex items-center gap-2 text-xl font-semibold">
+      {alert && <CircleAlert aria-hidden className="size-4 text-destructive" />}
+      {value}
+      {extra && <span className="text-xs font-normal text-muted-foreground">{extra}</span>}
+    </dd>
+  </div>
+)
