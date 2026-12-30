@@ -221,6 +221,17 @@ test('meetings link people of any source by their exact address, and importing t
   expect(all('SELECT count(*) AS n FROM messages')).toEqual([{ n: 0 }])
 })
 
+test('one import is enough, whatever the order of the events and wherever the name is', () => {
+  const event = (id: string, name: string | undefined, counts: boolean) => ({ source: 'calendar', id, kind: 'meeting' as const, startsAt: `2026-05-0${id}T08:00:00.000Z`, others: 1, people: [{ handle: 'new@orbit.example', name, counts }] })
+  const batch = { people: [], messages: [], skipped: {}, events: [event('1', undefined, false), event('2', undefined, true), event('3', 'New Person', false)] }
+  const links = () => all('SELECT * FROM event_people ORDER BY event_id')
+  expect(importBatch(db, batch)).toMatchObject({ people: 1, events: 3, nameless: 0 })
+  expect(links()).toHaveLength(3)
+  const before = links()
+  importBatch(db, batch)
+  expect(links()).toEqual(before)
+})
+
 test('an address that two people share, or that was only found in a message, links nobody', () => {
   db.exec(`INSERT INTO people (id, name, source, external_id, email) VALUES (10, 'A', 't', 'a', 'ada@home.example'), (11, 'B', 't', 'b', 'ada@home.example'), (12, 'C', 't', 'c', NULL);
     INSERT INTO messages (id, person_id, channel, from_me, body, sent_at) VALUES (1, 12, 't', 0, 'x', '2026-01-01T00:00:00Z');

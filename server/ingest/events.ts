@@ -58,9 +58,28 @@ export function importEvents(db: Db, { events = [], complete = [] }: Batch): Cou
   const addEmail = db.prepare("INSERT INTO facts (person_id, kind, value, origin) VALUES (?, 'email', ?, 'rule') ON CONFLICT DO NOTHING")
   const link = db.prepare('INSERT INTO event_people VALUES (?, ?, ?) ON CONFLICT (event_id, person_id) DO UPDATE SET counts = max(counts, excluded.counts)')
   const unlink = db.prepare('DELETE FROM event_people WHERE event_id = ?')
-  const known = new Set<number>()
-  const nameless = new Set<string>()
   const seen = new Map<string, Set<string>>()
+
+  // Everybody new comes first, so that they are also linked to the events before the one they were met at.
+  const met = new Map<string, { handle: string; source: string; name?: string; counts: boolean }>()
+  for (const e of events)
+    for (const p of e.people) {
+      if (e.kind !== 'meeting' || people.has(p.handle)) continue
+      const known = met.get(p.handle.toLowerCase())
+      met.set(p.handle.toLowerCase(), { handle: p.handle, source: e.source, name: known?.name ?? p.name, counts: p.counts || (known?.counts ?? false) })
+    }
+  const added = new Set<number>()
+  for (const { handle, source, name, counts } of met.values()) {
+    if (!counts) continue
+    if (!name || !handle.includes('@')) {
+      result.nameless++
+      continue
+    }
+    const { id } = addPerson.get(source, handle, name, handle) as { id: number }
+    addEmail.run(id, handle)
+    people.add({ id, source, handle: handle.toLowerCase() })
+    added.add(id)
+  }
 
   for (const e of events) {
     // Before anybody is stored: a stranger's number is not kept at all.
@@ -78,30 +97,15 @@ export function importEvents(db: Db, { events = [], complete = [] }: Batch): Cou
     seen.get(e.source)!.add(e.id)
 
     unlink.run(id)
-    for (const p of e.people) {
-      let ids = people.find(p.handle)
-      for (const person of ids) known.add(person)
-      if (!ids.length && !people.has(p.handle) && p.counts && e.kind === 'meeting') {
-        if (!p.name || !p.handle.includes('@')) {
-          nameless.add(p.handle)
-          continue
-        }
-        const added = (addPerson.get(e.source, p.handle, p.name, p.handle) as { id: number }).id
-        addEmail.run(added, p.handle)
-        people.add({ id: added, source: e.source, handle: p.handle.toLowerCase() })
-        ids = [added]
-        result.touched.add(added)
-      }
-      for (const person of ids) {
+    for (const p of e.people)
+      for (const person of people.find(p.handle)) {
         link.run(id, person, Number(p.counts))
         result.touched.add(person)
       }
-    }
   }
-  result.nameless = nameless.size
-  // Without those that were only just added, who also turn up in later meetings.
-  const before = db.prepare('SELECT count(*) AS n FROM people WHERE id IN (SELECT value FROM json_each(?)) AND source NOT IN (SELECT value FROM json_each(?))')
-  result.linked = (before.get(JSON.stringify([...known]), JSON.stringify([...seen.keys()])) as { n: number }).n
+  // Without those that an earlier import of the same events added.
+  const here = db.prepare('SELECT count(*) AS n FROM people WHERE id IN (SELECT value FROM json_each(?)) AND source NOT IN (SELECT value FROM json_each(?))')
+  result.linked = (here.get(JSON.stringify([...result.touched].filter((id) => !added.has(id))), JSON.stringify([...seen.keys()])) as { n: number }).n
 
   // What was called off since the last time. What has already happened stays, as with everything else you delete in an app.
   for (const { source, from } of complete) {
