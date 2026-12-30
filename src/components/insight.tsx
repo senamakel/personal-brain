@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Check, ChevronDown, RotateCcw, X } from 'lucide-react'
 import { Bubble } from '@/components/bubble'
+import { InsightIcon } from '@/components/kind-icon'
 import { Answer, Meter, Note } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
+import { SourceIcon } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import type { Insight, Message, PersonRef } from '@/lib/api'
 import { ago, plural } from '@/lib/format'
@@ -12,15 +14,22 @@ import { tagsOf } from '@/lib/tags'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-export const People = ({ people }: { people: PersonRef[] }) =>
-  people.map((p, i) => (
-    <span key={p.id}>
-      {i > 0 && ' and '}
-      <PersonLink id={p.id} className="text-foreground hover:underline">
-        {p.name}
-      </PersonLink>
-    </span>
-  ))
+/** Everyone in an insight, after the source they are from. */
+export const People = ({ people }: { people: Insight['people'] }) => (
+  <>
+    {[...new Set(people.map((p) => p.source))].map((source) => (
+      <SourceIcon key={source} source={source} alone className="mr-1.5" />
+    ))}
+    {people.map((p, i) => (
+      <span key={p.id}>
+        {i > 0 && ' and '}
+        <PersonLink id={p.id} className="text-foreground hover:underline">
+          {p.name}
+        </PersonLink>
+      </span>
+    ))}
+  </>
+)
 
 const typeName = (createdBy: string) => createdBy.charAt(0).toUpperCase() + createdBy.slice(1)
 
@@ -53,7 +62,7 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
           <h3 className="font-medium text-pretty break-words">{title}</h3>
           <p className="mt-0.5 max-w-3xl text-sm text-pretty break-words text-muted-foreground">{body}</p>
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="bg-white/[0.07] px-1.5 py-0.5 text-foreground">{typeName(createdBy)}</span>
+            <span className="inline-flex items-center gap-1.5 bg-white/[0.07] px-1.5 py-0.5 text-foreground"><InsightIcon createdBy={createdBy} />{typeName(createdBy)}</span>
             {people.length > 0 && (
               <span>
                 <People people={people} />

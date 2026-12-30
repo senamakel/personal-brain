@@ -9,6 +9,16 @@ export type Query<T> = {
   error: string | null
 }
 
+/** The value once it has stayed the same for a while, so that not every key press is a question. */
+export function useSettled<T>(value: T, ms: number) {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms)
+    return () => clearTimeout(timer)
+  }, [value, ms])
+  return settled
+}
+
 /** Asks again when the variables change, after any edit, and every `everyMs` if given. Null asks nothing. */
 export function useQuery<T>(query: string | null, variables: Record<string, unknown> = {}, everyMs?: number): Query<T> {
   const version = useBrain((s) => s.version)

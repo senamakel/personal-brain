@@ -35,7 +35,7 @@ export const usageTypes = /* GraphQL */ `
     failed: [ModelCall!]!
   }
   type UsageGroup {
-    "extract, agents or chat"
+    "extract, embed, search, agents or chat"
     stage: String!
     agent: String!
     model: String!

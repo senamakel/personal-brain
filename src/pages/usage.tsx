@@ -1,11 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { ColumnChart, COST, RECEIVED, SENT, type Series } from '@/components/charts'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, Chip, LINK, Note, PageHeader, Panel, Total } from '@/components/panel'
 import { PersonLink } from '@/components/person'
+import { SourceLabel } from '@/components/source-icon'
 import type { PersonRef } from '@/lib/api'
-import { ago, dollars, duration, plural, short, sourceName } from '@/lib/format'
+import { ago, dollars, duration, plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { groupBy, groupPoints, isRange, RANGES, tokensOf, totalOf, type Group, type Point, type Range } from '@/lib/usage'
@@ -50,7 +51,7 @@ export function Usage() {
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageHeader title="Usage">What the models cost{scope ? ` for ${sourceName(scope)}` : ''}, from the traces in your own Langfuse.</PageHeader>
+        <PageHeader title="Usage">What the models cost{scope && <> for <SourceLabel source={scope} /></>}, from the traces in your own Langfuse.</PageHeader>
         <div role="group" aria-label="Time range" className="flex gap-1">
           {(Object.keys(RANGES) as Range[]).map((r) => (
             <Chip key={r} on={r === range} onClick={() => setParams({ range: r }, true)}>
@@ -119,7 +120,7 @@ function Numbers({ traced, range }: { traced: Traced; range: Range }) {
         <Breakdown title="By stage" rows={groupBy(groups, 'stage')} label={nameOf} />
         <Breakdown title="By agent" rows={groupBy(groups, 'agent')} label={nameOf} />
         <Breakdown title="By model" rows={groupBy(groups, 'model')} label={(name) => name} />
-        <Breakdown title="By source" rows={groupBy(groups, 'source')} label={sourceName} />
+        <Breakdown title="By source" rows={groupBy(groups, 'source')} label={(source) => <SourceLabel source={source} />} />
       </div>
       <div className="grid gap-3 xl:grid-cols-2">
         <Calls title="Most expensive calls" calls={costliest} empty="No call had a price." langfuse={url} />
@@ -147,7 +148,7 @@ const OverTime = ({ title, points, range, series }: { title: string; points: Poi
   />
 )
 
-function Breakdown({ title, rows, label }: { title: string; rows: ReturnType<typeof groupBy>; label: (name: string) => string }) {
+function Breakdown({ title, rows, label }: { title: string; rows: ReturnType<typeof groupBy>; label: (name: string) => ReactNode }) {
   // Local models are free, and then tokens are the only way to compare.
   const paid = rows.some((r) => r.cost > 0)
   const size = (r: (typeof rows)[number]) => (paid ? r.cost : tokensOf(r))
@@ -205,7 +206,7 @@ const Calls = ({ title, calls, empty, langfuse }: { title: string; calls: Call[]
               </p>
               {c.error && <p className="text-xs break-words text-destructive">{c.error}</p>}
               <p className="text-xs break-words text-muted-foreground">
-                {c.model}, {sourceName(c.source)}, {ago(c.at)}
+                {c.model}, <SourceLabel source={c.source} />, {ago(c.at)}
               </p>
             </div>
             <p className="flex shrink-0 flex-col text-right tabular-nums">

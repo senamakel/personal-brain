@@ -1,10 +1,12 @@
 import { Component, lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
 import { ActivityChart, KindBars } from '@/components/charts'
 import { People, Score } from '@/components/insight'
+import { KindIcon } from '@/components/kind-icon'
 import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
 import { PersonLink } from '@/components/person'
+import { SourceLabel } from '@/components/source-icon'
 import { FACT, INSIGHT, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
-import { plural, short, sourceName } from '@/lib/format'
+import { plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo, useRoute } from '@/lib/router'
 import { SIGNAL_KINDS, SIGNALS } from '@/lib/signals'
@@ -63,7 +65,7 @@ export function Overview() {
             {data && !empty && (
               <p className="flex items-baseline gap-2.5 text-sm text-muted-foreground">
                 <span className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">{data.stats.people.toLocaleString('en')}</span>
-                people{scope ? ` from ${sourceName(scope)}` : ' in your network'}
+                <span>people{scope ? <> from <SourceLabel source={scope} /></> : ' in your network'}</span>
               </p>
             )}
           </div>
@@ -176,7 +178,7 @@ function Leads({ kind, leads }: { kind: (typeof SIGNAL_KINDS)[number]; leads: Fa
   return (
     <section className="min-w-0">
       <h3 className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        <Dot kind={kind} />
+        <KindIcon kind={kind} />
         {SIGNALS[kind].label}
         <a href={hrefTo('signals', { kind })} className={cn(LINK, 'ml-auto font-normal hover:text-foreground')}>
           All<span className="sr-only"> {SIGNALS[kind].label.toLowerCase()}</span>

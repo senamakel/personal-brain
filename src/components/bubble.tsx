@@ -1,5 +1,6 @@
 import type { Message } from '@/lib/api'
-import { sourceName, toDate } from '@/lib/format'
+import { SourceLabel } from '@/components/source-icon'
+import { toDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 export function Bubble({ message }: { message: Message }) {
@@ -15,7 +16,7 @@ export function Bubble({ message }: { message: Message }) {
         {message.body}
       </p>
       <p className="px-1 text-xs text-muted-foreground">
-        {toDate(message.sentAt).toLocaleDateString('en', { dateStyle: 'medium' })} on {sourceName(message.channel)}
+        {toDate(message.sentAt).toLocaleDateString('en', { dateStyle: 'medium' })} on <SourceLabel source={message.channel} />
       </p>
     </div>
   )

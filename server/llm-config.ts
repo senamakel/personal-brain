@@ -1,4 +1,4 @@
-const OPENROUTER = 'https://openrouter.ai/api/v1'
+export const OPENROUTER = 'https://openrouter.ai/api/v1'
 
 /** Whose settings to use, best first. */
 const INHERITS = { LLM: ['LLM'], AGENT: ['AGENT', 'LLM'], CHAT: ['CHAT', 'AGENT', 'LLM'] } as const

@@ -10,7 +10,7 @@ import { basicAuth, langfuseConfig } from './langfuse.ts'
 
 /** What a trace is about. Ids only: no names, so that a list of traces says nothing about anyone. */
 export type TraceInfo = {
-  stage: 'extract' | 'agents' | 'chat'
+  stage: 'extract' | 'embed' | 'search' | 'agents' | 'chat'
   source: string
   personId?: number
   jobId?: number

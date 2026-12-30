@@ -1,16 +1,17 @@
 import { useState } from 'react'
-import { Check, CircleAlert, Download, FileSearch, Sparkles, WandSparkles, X, type LucideIcon } from 'lucide-react'
+import { Check, CircleAlert, Download, FileSearch, ScanText, Sparkles, WandSparkles, X, type LucideIcon } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, LINK, Note, PageHeader, Total } from '@/components/panel'
 import { PersonLink } from '@/components/person'
+import { SourceLabel } from '@/components/source-icon'
 import type { PersonRef } from '@/lib/api'
-import { ago, dollars, plural, short, sourceName } from '@/lib/format'
+import { ago, dollars, plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type StageKey = 'import' | 'clean' | 'extract' | 'agents'
+type StageKey = 'import' | 'clean' | 'extract' | 'embed' | 'agents'
 type Tool = { name: string; kind: string; description: string; done: number | null; pending: number | null; failed: number | null; output: number | null }
 type Stage = { key: StageKey; label: string; done: number; pending: number; failed: number; tokens: number; cost: number; output: number; tools: Tool[] }
 type Pipeline = {
@@ -38,6 +39,7 @@ const STAGES: Record<StageKey, { icon: LucideIcon; unit: string; output: string;
   import: { icon: Download, unit: 'item', output: '', about: 'Reads the export and stores its people and messages. Importing the same export twice adds nothing twice.' },
   clean: { icon: WandSparkles, unit: 'message', output: 'fact', about: 'Runs on this computer only. Tidies each message and picks out what simple rules can find.', command: 'pnpm ingest --no-llm' },
   extract: { icon: FileSearch, unit: 'message', output: 'fact', about: 'A model reads the cleaned messages and writes down what they say about people.', command: 'pnpm ingest' },
+  embed: { icon: ScanText, unit: 'document', output: '', about: 'Chats, people and insights become short Markdown documents on this computer. An embedding model then makes them searchable by meaning, for you and the agents.', command: 'pnpm embed' },
   agents: { icon: Sparkles, unit: 'job', output: 'insight', about: 'Agents look at one person at a time for something worth your attention.', command: 'pnpm worker' },
 }
 
@@ -94,7 +96,7 @@ function Lanes({ pipelines }: { pipelines: Pipeline[] }) {
             {planned.map((p) => (
               <li key={p.source} className="flex flex-col gap-2 border border-dashed border-white/10 px-5 py-4 text-muted-foreground">
                 <p className="flex items-baseline justify-between text-sm">
-                  {p.label} <span className="text-xs">Planned</span>
+                  <span><SourceLabel source={p.source} name={p.label} /></span> <span className="text-xs">Planned</span>
                 </p>
                 <p className="flex flex-wrap items-center gap-2 text-xs opacity-70">
                   {p.stages.map((s, i) => (
@@ -122,7 +124,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
       <div className="flex flex-col gap-4 p-4 md:p-5 xl:flex-row xl:items-center xl:gap-6">
         <header className="xl:w-52 xl:shrink-0">
           <div className="flex items-center gap-2.5">
-            <h2 className="text-lg font-semibold tracking-tight">{label}</h2>
+            <h2 className="text-lg font-semibold tracking-tight"><SourceLabel source={source} name={label} /></h2>
             <span className={cn(' px-2 py-0.5 text-xs', active ? 'bg-foreground/15 text-foreground' : 'bg-white/[0.07] text-muted-foreground')}>
               {active ? 'Active' : 'Ready'}
             </span>
@@ -214,7 +216,7 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
                 <CircleAlert aria-hidden className="size-3" /> {short(stage.failed)} failed
               </span>
             ) : (
-              <span>{count(stage.output, output)}</span>
+              output && <span>{count(stage.output, output)}</span>
             )}
           </>
         )}
@@ -293,7 +295,7 @@ function Jobs({ source }: { source: string }) {
   return (
     <section>
       <div className="mb-2 flex items-center justify-between gap-3">
-        <h4 className="text-xs font-medium text-muted-foreground">Latest jobs for {sourceName(source)}</h4>
+        <h4 className="text-xs font-medium text-muted-foreground">Latest jobs for <SourceLabel source={source} /></h4>
         <button type="button" aria-pressed={onlyFailed} onClick={() => setOnlyFailed(!onlyFailed)} className={cn(LINK, 'text-xs text-muted-foreground')}>
           {onlyFailed ? 'Show all' : 'Only failed'}
         </button>

@@ -16,9 +16,9 @@ test('without data, sources with a reader are ready and the others planned', () 
   expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'planned'], ['google', 'planned'], ['twitter', 'planned']])
   const [linkedin, , whatsapp] = pipelines(db)
   expect(linkedin).toMatchObject({ label: 'LinkedIn', command: 'pnpm ingest path/to/linkedin-export', people: 0, lastImportAt: null })
-  expect(linkedin.stages.map((s) => s.key)).toEqual(['import', 'clean', 'extract', 'agents'])
+  expect(linkedin.stages.map((s) => s.key)).toEqual(['import', 'clean', 'extract', 'embed', 'agents'])
   expect(linkedin.stages[2].tools).toMatchObject([{ name: 'Fact extractor', output: 0 }])
-  expect(whatsapp).toMatchObject({ command: null, stages: [{ tools: [] }, {}, {}, {}] })
+  expect(whatsapp).toMatchObject({ command: null, stages: [{ tools: [] }, {}, {}, {}, {}] })
 })
 
 test('every reader is in the catalog', () => {
@@ -44,21 +44,23 @@ test('counts come from the data of that source only', async () => {
   expect(order().slice(0, 4)).toEqual([['telegram', 'active'], ['whatsapp', 'active'], ['constructor', 'active'], ['linkedin', 'ready']])
   const [telegram, whatsapp, other] = pipelines(db)
   expect(telegram).toMatchObject({ people: 2, messages: 3, lastImportAt: '2026-01-02 00:00:00' })
-  const [imported, clean, extract, agents] = telegram.stages
+  const [imported, clean, extract, embed, agents] = telegram.stages
   expect(imported).toMatchObject({ done: 5, pending: 0, output: 5, tools: [{ name: 'Telegram reader', kind: 'reader' }] })
   expect(clean).toMatchObject({ done: 2, pending: 1, output: 3 })
   expect(clean.tools.map((t) => [t.name, t.done, t.output])).toEqual([
-    ['Code stripper', 2, undefined], ['Secret and link compaction', 2, undefined],
+    ['Markdown converter', 2, undefined], ['Code stripper', 2, undefined], ['Secret and link compaction', 2, undefined],
     ['Email extractor', undefined, 1], ['Phone extractor', undefined, 0], ['Link extractor', undefined, 2],
   ])
   expect(extract).toMatchObject({ done: 1, pending: 2, tokens: 0, output: 3 })
   expect(extract.tools.map((t) => [t.name, t.output])).toEqual([['model-a', 2], ['model-b', 1]])
+  // Built from the messages by "pnpm ingest", which hasn't run here.
+  expect(embed).toMatchObject({ done: 0, pending: 0, output: 0 })
   // The match has two people from here, and counts once.
   expect(agents).toMatchObject({ done: 1, pending: 1, failed: 1, tokens: 16, cost: 0.75, output: 2 })
   // A second look is the follow-up agent's work.
   expect(agents.tools[1]).toMatchObject({ name: 'Follow-up', output: 1 })
 
-  expect(whatsapp).toMatchObject({ label: 'WhatsApp', command: 'pnpm ingest path/to/whatsapp.jsonl', stages: [{ tools: [{ name: 'JSONL reader' }] }, {}, {}, { pending: 1 }] })
+  expect(whatsapp).toMatchObject({ label: 'WhatsApp', command: 'pnpm ingest path/to/whatsapp.jsonl', stages: [{ tools: [{ name: 'JSONL reader' }] }, {}, {}, {}, { pending: 1 }] })
   expect(other).toMatchObject({ label: 'Constructor', command: 'pnpm ingest path/to/constructor.jsonl' })
 
   const query = '{ pipelines { source label status command people messages lastImportAt stages { key label done pending failed tokens cost output tools { name kind description done pending failed output } } } }'
@@ -66,7 +68,7 @@ test('counts come from the data of that source only', async () => {
   const res = await yoga.fetch(`http://test/graphql?query=${encodeURIComponent(query)}`)
   const { data, errors } = (await res.json()) as any
   expect(errors).toBeUndefined()
-  expect(data.pipelines[0].stages[3].tools).toMatchObject([
+  expect(data.pipelines[0].stages[4].tools).toMatchObject([
     { name: 'Matchmaker', done: 1, pending: 1, failed: 0, output: 1 },
     { name: 'Follow-up', done: 0, pending: 0, failed: 1, output: 1 },
     { name: 'Critic', done: null, pending: null, failed: null, output: null },

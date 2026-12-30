@@ -17,6 +17,17 @@ export type PersonRef = Pick<Person, 'id' | 'name'>
 export type Connection = { id: string; source: string; target: string; strength: number }
 export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string }
 export type MessageHit = Message & { person: PersonRef }
+/** Something found by meaning: part of a chat, a person, an insight or a note */
+export type DocumentHit = {
+  id: string
+  kind: 'CONVERSATION' | 'PROFILE' | 'INSIGHT' | 'NOTE'
+  title: string
+  snippet: string
+  byMeaning: boolean
+  lastAt: string | null
+  messageIds: string[]
+  person: (PersonRef & Pick<Person, 'source'>) | null
+}
 export type Insight = {
   id: string
   title: string
@@ -28,7 +39,7 @@ export type Insight = {
   messageIds: string[]
   props: Props
   /** Everyone involved, the main person first */
-  people: PersonRef[]
+  people: (PersonRef & Pick<Person, 'source'>)[]
 }
 export type Fact = { id: string; kind: string; value: string }
 export type FactWithPerson = Fact & { origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> }
@@ -47,7 +58,7 @@ export type Stats = {
   factKinds: NameCount[]
 }
 
-export const INSIGHT = 'id title body score createdBy createdAt messageIds props people { id name }'
+export const INSIGHT = 'id title body score createdBy createdAt messageIds props people { id name source }'
 export const FACT = 'id kind value origin person { id name company role source }'
 
 export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {

@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { ChevronRight, CircleAlert } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, LINK, Meter, Note, PageHeader } from '@/components/panel'
-import { ago, plural, sourceName, toDate } from '@/lib/format'
+import { SourceLabel } from '@/components/source-icon'
+import { ago, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -107,7 +108,7 @@ function SourceCard({ source: s, inScope }: { source: Source; inScope: boolean }
     <section aria-label={s.label} className={cn(CARD, 'min-w-0', inScope && 'border-foreground/50')}>
       <header className="flex items-baseline gap-4 px-4 pt-4 text-xs text-muted-foreground">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h2 className="min-w-0 text-base font-semibold break-words text-foreground">{s.label}</h2>
+          <h2 className="min-w-0 text-base font-semibold break-words text-foreground"><SourceLabel source={s.source} name={s.label} /></h2>
           <Freshness source={s} />
           {failed && (
             <span className="flex items-center gap-1 text-destructive">
@@ -209,7 +210,7 @@ function History({ imports, named }: { imports: Import[]; named?: boolean }) {
           </span>
           <span className="min-w-0 flex-1 basis-40 break-words">
             {i.file}
-            {named && <span className="text-muted-foreground"> {i.source ? sourceName(i.source) : 'unknown source'}</span>}
+            {named && <span className="text-muted-foreground"> {i.source ? <SourceLabel source={i.source} /> : 'unknown source'}</span>}
           </span>
           <span className={cn('min-w-0 text-xs break-words text-muted-foreground tabular-nums', i.error && 'basis-full text-destructive')}>
             {i.error
@@ -255,7 +256,7 @@ const Others = ({ sources }: { sources: Source[] }) => (
     <ul className="mt-1 text-sm text-muted-foreground">
       {sources.map((s) => (
         <li key={s.source} className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-white/5 py-1.5 first:border-t-0">
-          {s.label}
+          <span><SourceLabel source={s.source} name={s.label} /></span>
           {s.command ? <CopyCommand command={s.command} /> : <span className="text-xs">Planned</span>}
         </li>
       ))}

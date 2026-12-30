@@ -32,6 +32,12 @@ x-job: &job
     LLM_PROVIDER:
     AGENT_MODEL:
     AGENT_PROVIDER:
+    # For search by meaning, see docs/guide.md.
+    EMBED_BASE_URL:
+    EMBED_API_KEY:
+    EMBED_MODEL:
+    EMBED_DIMENSIONS:
+    EMBED_PROVIDER:
 
 x-langfuse: &langfuse
   restart: on-failure
@@ -72,7 +78,7 @@ services:
       BRAIN_HOST: 0.0.0.0
       BRAIN_LANGFUSE_URL: http://langfuse-web:3000
       LANGFUSE_PORT: ${LANGFUSE_PORT:-3300}
-      # For the chat, which only uses a model when you ask it something.
+      # For the chat and for search by meaning, which only use a model when you ask something. See docs/chat.md and docs/guide.md.
       OPENROUTER_API_KEY:
       LLM_BASE_URL:
       LLM_API_KEY:
@@ -82,6 +88,11 @@ services:
       AGENT_PROVIDER:
       CHAT_MODEL:
       CHAT_PROVIDER:
+      EMBED_BASE_URL:
+      EMBED_API_KEY:
+      EMBED_MODEL:
+      EMBED_DIMENSIONS:
+      EMBED_PROVIDER:
     ports: ["127.0.0.1:${API_PORT:-4000}:4000"]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
@@ -114,6 +125,9 @@ services:
   ingest:
     <<: *job
     entrypoint: node server/ingest/cli.ts
+  embed:
+    <<: *job
+    entrypoint: node server/documents/cli.ts
   worker:
     <<: *job
     entrypoint: node server/agents/cli.ts

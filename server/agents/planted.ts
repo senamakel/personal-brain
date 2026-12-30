@@ -12,4 +12,8 @@ const PATTERNS = [
  * you should act on, whatever their prompt says, so agents never see it and can't cite it.
  * This only knows common English phrasings: it adds to the other limits and doesn't replace them.
  */
-export const isPlanted = (text: string) => PATTERNS.some((p) => p.test(text.replace(/\s+/g, ' ')))
+export const isPlanted = (text: string) => {
+  // Without Markdown, or a bit of bold or a link in the middle would hide it.
+  const plain = text.replace(/\]\([^)\s]*\)/g, '').replace(/[\s*_`~>#[\]]+/g, ' ')
+  return PATTERNS.some((p) => p.test(plain))
+}
