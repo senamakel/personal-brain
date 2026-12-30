@@ -3,6 +3,7 @@ import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, PanelLeftClose,
 import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
+import { Brand } from '@/components/brand'
 import { GlobalSearch } from '@/components/global-search'
 import { ScopeSwitcher } from '@/components/scope-switcher'
 import { Button } from '@/components/ui/button'
@@ -43,13 +44,6 @@ function Nav({ current, compact }: { current: string; compact?: boolean }) {
     </nav>
   )
 }
-
-const Brand = () => (
-  <span className="flex items-center gap-2.5 text-sm font-semibold whitespace-nowrap">
-    <span aria-hidden className="size-2 bg-foreground" />
-    Personal Brain
-  </span>
-)
 
 function PhoneMenu({ current }: { current: string }) {
   const [open, setOpen] = useState(false)
