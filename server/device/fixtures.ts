@@ -1,0 +1,161 @@
+import { mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { gzipSync } from 'node:zlib'
+
+// Made-up people in the same tables that the apps use, for the tests. Nothing here was copied from a real database.
+
+type Row = Record<string, string | number | Uint8Array | null>
+
+/** Creates a database file with these tables. A table's columns are those of its first row. */
+export function makeDb(path: string, tables: Record<string, Row[]>, keepOpen = false) {
+  mkdirSync(dirname(path), { recursive: true })
+  const db = new DatabaseSync(path)
+  if (keepOpen) db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0')
+  for (const [table, rows] of Object.entries(tables)) {
+    const columns = Object.keys(rows[0]).filter((c) => c !== 'ROWID')
+    db.exec(`CREATE TABLE "${table}" (${columns.map((c) => `"${c}"`).join(', ')})`)
+    for (const row of rows) {
+      const keys = Object.keys(row)
+      db.prepare(`INSERT INTO "${table}" (${keys.map((k) => `"${k}"`).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...Object.values(row))
+    }
+  }
+  if (!keepOpen) db.close()
+  return db
+}
+
+/** Seconds since 2001. */
+export const apple = (iso: string) => Date.parse(iso) / 1000 - 978_307_200
+
+const WHATSAPP = 'Library/Group Containers/group.net.whatsapp.WhatsApp.shared'
+const wa = (pk: number, chat: number, text: string | null, more: Row = {}): Row => ({
+  Z_PK: pk, ZCHATSESSION: chat, ZGROUPMEMBER: null, ZISFROMME: 0, ZMESSAGETYPE: 0, ZMESSAGEDATE: apple('2026-03-01T10:00:00Z') + pk * 60, ZTEXT: text, ZSTANZAID: `S${pk}`, ZMEDIAITEM: null, ...more,
+})
+export const whatsappTables = (): Record<string, Row[]> => ({
+  ZWACHATSESSION: [
+    { Z_PK: 1, ZCONTACTJID: '14155550100@s.whatsapp.net', ZPARTNERNAME: 'Ada E', ZSESSIONTYPE: 0, ZHIDDEN: 0 },
+    { Z_PK: 2, ZCONTACTJID: '9001@lid', ZPARTNERNAME: '\u202a+1\u00a0(415)\u00a0555\u20110101\u202c', ZSESSIONTYPE: 0, ZHIDDEN: 0 },
+    { Z_PK: 3, ZCONTACTJID: '9009@lid', ZPARTNERNAME: 'Bo Sample', ZSESSIONTYPE: 0, ZHIDDEN: 0 },
+    { Z_PK: 4, ZCONTACTJID: '120363@g.us', ZPARTNERNAME: 'Book club', ZSESSIONTYPE: 1, ZHIDDEN: 0 },
+    { Z_PK: 5, ZCONTACTJID: '14155550199@s.whatsapp.net', ZPARTNERNAME: 'Hidden', ZSESSIONTYPE: 0, ZHIDDEN: 1 },
+    { Z_PK: 6, ZCONTACTJID: '55@newsletter', ZPARTNERNAME: 'News', ZSESSIONTYPE: 5, ZHIDDEN: 0 },
+  ],
+  ZWAGROUPMEMBER: [
+    { Z_PK: 1, ZMEMBERJID: '14155550100@s.whatsapp.net', ZCONTACTNAME: 'Ada' },
+    { Z_PK: 2, ZMEMBERJID: '14155550188@s.whatsapp.net', ZCONTACTNAME: 'Stranger' },
+    { Z_PK: 3, ZMEMBERJID: '9004@lid', ZCONTACTNAME: 'Cy' },
+  ],
+  ZWAMEDIAITEM: [{ Z_PK: 1, ZTITLE: 'The new office' }],
+  ZWAPROFILEPUSHNAME: [{ ZJID: 'nobody@lid', ZPUSHNAME: 'x' }],
+  ZWAMESSAGE: [
+    wa(1, 1, 'We are hiring'),
+    wa(2, 1, 'Good to know', { ZISFROMME: 1 }),
+    wa(3, 1, null, { ZMESSAGETYPE: 1, ZMEDIAITEM: 1 }),
+    wa(4, 1, null, { ZMESSAGETYPE: 3 }),
+    wa(5, 2, 'Hello from a number'),
+    wa(6, 2, 'Your verification code is 482913'),
+    wa(7, 3, 'No number known'),
+    wa(8, 4, 'Ada in the group', { ZGROUPMEMBER: 1 }),
+    wa(9, 4, 'A stranger in the group', { ZGROUPMEMBER: 2 }),
+    wa(10, 4, 'A contact in the group', { ZGROUPMEMBER: 3 }),
+    wa(11, 4, 'Me in the group', { ZISFROMME: 1 }),
+    wa(12, 5, 'In a hidden chat'),
+    wa(13, 6, 'In a channel'),
+    // The same message, sent to two people at once.
+    wa(14, 1, 'Happy new year', { ZISFROMME: 1, ZSTANZAID: 'B' }),
+    wa(15, 3, 'Happy new year', { ZISFROMME: 1, ZSTANZAID: 'B' }),
+  ],
+})
+export function makeWhatsapp(home: string, tables = whatsappTables(), numbers: Row[] = [
+  { ZIDENTIFIER: '9001@lid', ZPHONENUMBER: '14155550101' }, { ZIDENTIFIER: '9004@lid', ZPHONENUMBER: '14155550104' },
+], keepOpen = false) {
+  makeDb(join(home, WHATSAPP, 'LID.sqlite'), { ZWAZACCOUNT: numbers })
+  return makeDb(join(home, WHATSAPP, 'ChatStorage.sqlite'), tables, keepOpen)
+}
+export const whatsappPath = (home: string) => join(home, WHATSAPP, 'ChatStorage.sqlite')
+
+const card = (pk: number, more: Row): Row => ({
+  Z_PK: pk, Z_ENT: 22, ZUNIQUEID: `CARD-${pk}:ABPerson`, ZFIRSTNAME: null, ZMIDDLENAME: null, ZLASTNAME: null, ZNICKNAME: null, ZORGANIZATION: null, ZJOBTITLE: null,
+  ZCONTAINERWHERECONTACTISME: null, ZBIRTHDAY: 0, ZNOTE: 1, ...more,
+})
+export function makeContacts(home: string) {
+  const folder = join(home, 'Library/Application Support/AddressBook')
+  const entities = [{ Z_ENT: 22, Z_NAME: 'ABCDContact' }, { Z_ENT: 19, Z_NAME: 'ABCDGroup' }]
+  makeDb(join(folder, 'AddressBook-v22.abcddb'), {
+    ZABCDRECORD: [card(1, { ZFIRSTNAME: 'Ada', ZLASTNAME: 'Example' })],
+    ZABCDPHONENUMBER: [{ Z_PK: 1, ZOWNER: 1, ZFULLNUMBER: '+1 415 555 0100' }],
+    ZABCDEMAILADDRESS: [{ Z_PK: 1, ZOWNER: 1, ZADDRESS: 'ada@home.example' }],
+    Z_PRIMARYKEY: entities,
+  })
+  makeDb(join(folder, 'Sources/ACCOUNT/AddressBook-v22.abcddb'), {
+    ZABCDRECORD: [
+      card(1, { ZUNIQUEID: 'CLOUD-1:ABPerson', ZFIRSTNAME: 'Ada', ZLASTNAME: 'Example', ZORGANIZATION: 'Orbit', ZJOBTITLE: 'Founder' }),
+      card(2, { ZFIRSTNAME: 'Cy', ZLASTNAME: 'Demo' }),
+      card(3, { ZFIRSTNAME: 'Bo', ZLASTNAME: 'Sample' }),
+      card(4, { ZORGANIZATION: 'Test Bakery' }),
+      card(5, { ZFIRSTNAME: 'Me', ZCONTAINERWHERECONTACTISME: 1 }),
+      card(6, { ZFIRSTNAME: '555' }),
+      card(7, { Z_ENT: 19, ZFIRSTNAME: 'Group' }),
+    ],
+    ZABCDPHONENUMBER: [
+      { Z_PK: 1, ZOWNER: 1, ZFULLNUMBER: '001 (415) 555-0100' }, { Z_PK: 2, ZOWNER: 2, ZFULLNUMBER: '+14155550104' },
+      { Z_PK: 3, ZOWNER: 3, ZFULLNUMBER: '030 5550123' }, { Z_PK: 4, ZOWNER: 4, ZFULLNUMBER: '+14155550177' },
+    ],
+    ZABCDEMAILADDRESS: [{ Z_PK: 1, ZOWNER: 1, ZADDRESS: 'Ada@Work.example' }, { Z_PK: 2, ZOWNER: 2, ZADDRESS: 'cy@demo.example' }],
+    Z_PRIMARYKEY: entities,
+  })
+}
+
+/** The part of Apple's typedstream around the text, as an NSAttributedString has it. */
+export function typedstream(text: string) {
+  const utf8 = Buffer.from(text)
+  const length = utf8.length < 0x80 ? Buffer.from([utf8.length]) : Buffer.from([0x81, utf8.length & 255, utf8.length >> 8])
+  const head = Buffer.from('\x04\x0bstreamtyped\x81\xe8\x03\x84\x01@\x84\x84\x84\x12NSAttributedString\x00\x84\x84\x08NSObject\x00\x85\x92\x84\x84\x84\x08NSString\x01\x94\x84\x01+', 'latin1')
+  return Buffer.concat([head, length, utf8, Buffer.from('\x86\x84\x02iI\x01', 'latin1')])
+}
+const im = (id: number, handle: number, text: string | null, more: Row = {}): Row => ({
+  ROWID: id, guid: `G${id}`, text, attributedBody: null, handle_id: handle, date: BigInt(Math.round(apple('2026-04-01T10:00:00Z') + id * 60)) * 1_000_000_000n as unknown as number,
+  is_from_me: 0, item_type: 0, associated_message_type: 0, is_spam: 0, ...more,
+})
+export const messagesPath = (home: string) => join(home, 'Library/Messages/chat.db')
+export const messagesTables = (): Record<string, Row[]> => ({
+  handle: ['+14155550100', 'Cy@Demo.example', 'MYBANK', '72000', '+14155550166', '+14155550155'].map((id, i) => ({ ROWID: i + 1, id })),
+  chat: [
+    { ROWID: 1, guid: 'iMessage;-;+14155550100', style: 45, chat_identifier: '+14155550100', display_name: '', is_filtered: 0 },
+    { ROWID: 2, guid: 'SMS;-;+14155550100', style: 45, chat_identifier: '+14155550100', display_name: '', is_filtered: 0 },
+    { ROWID: 3, guid: 'iMessage;-;cy@demo.example', style: 45, chat_identifier: 'Cy@Demo.example', display_name: '', is_filtered: 0 },
+    { ROWID: 4, guid: 'SMS;-;MYBANK', style: 45, chat_identifier: 'MYBANK', display_name: '', is_filtered: 1 },
+    { ROWID: 5, guid: 'SMS;-;72000', style: 45, chat_identifier: '72000', display_name: '', is_filtered: 0 },
+    { ROWID: 6, guid: 'SMS;-;+14155550166', style: 45, chat_identifier: '+14155550166', display_name: '', is_filtered: 1 },
+    { ROWID: 7, guid: 'SMS;-;+14155550155', style: 45, chat_identifier: '+14155550155', display_name: '', is_filtered: 1 },
+  ],
+  message: [
+    im(1, 1, 'Hi there'), im(2, 1, null, { attributedBody: typedstream(`Grüße 👋 ${'long '.repeat(60)}`) }), im(3, 1, 'Loved "Hi there"', { associated_message_type: 2000 }),
+    im(4, 2, 'By email'), im(5, 3, 'Dear customer'), im(6, 4, 'STOP to end'), im(7, 5, 'Cheap loans'), im(8, 6, 'Is this the plumber?'), im(9, 6, 'Yes', { is_from_me: 1 }), im(10, 1, 'Deleted'), im(11, 1, null),
+  ],
+  chat_message_join: [[1, 1], [2, 2], [1, 2], [1, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [7, 9], [1, 11]].map(([chat_id, message_id]) => ({ chat_id, message_id })),
+})
+export const makeMessages = (home: string, tables = messagesTables()) => makeDb(messagesPath(home), tables)
+
+const lengthOf = (n: number) => (n < 128 ? [n] : [(n & 127) | 128, n >> 7])
+const pb = (field: number, content: Uint8Array) => Buffer.concat([Buffer.from([field * 8 + 2, ...lengthOf(content.length)]), content])
+/** A note as Apple stores it, with a number and some formatting around the text. */
+export const noteData = (text: string) =>
+  gzipSync(pb(2, Buffer.concat([Buffer.from([8, 0]), pb(3, Buffer.concat([pb(2, Buffer.from(text)), pb(5, Buffer.from([8, 1]))]))])))
+export const notesPath = (home: string) => join(home, 'Library/Group Containers/group.com.apple.notes/NoteStore.sqlite')
+export function notesTables(): Record<string, Row[]> {
+  const object = (pk: number, more: Row): Row => ({
+    Z_PK: pk, ZIDENTIFIER: `N${pk}`, ZTITLE1: null, ZFOLDER: 1, ZPARENT: null, ZFOLDERTYPE: null, ZNOTEDATA: pk, ZISPASSWORDPROTECTED: 0, ZMARKEDFORDELETION: 0, ZSERVERSHAREDATA: null, ZZONEOWNERNAME: null,
+    ZCREATIONDATE3: apple('2025-05-01T10:00:00Z'), ZMODIFICATIONDATE1: apple('2026-05-01T10:00:00Z'), ...more,
+  })
+  const folder = (pk: number, more: Row = {}) => object(pk, { ZFOLDER: null, ZNOTEDATA: null, ZFOLDERTYPE: 0, ...more })
+  return {
+    ZICCLOUDSYNCINGOBJECT: [
+      folder(1), folder(2, { ZFOLDERTYPE: 1 }), folder(3, { ZPARENT: 2 }),
+      object(10, {}), object(11, { ZISPASSWORDPROTECTED: 1 }), object(12, { ZFOLDER: 3 }), object(13, { ZMARKEDFORDELETION: 1 }), object(14, { ZZONEOWNERNAME: '_someone' }),
+      object(15, {}), object(16, { ZSERVERSHAREDATA: new Uint8Array(3) }),
+    ],
+    ZICNOTEDATA: [10, 11, 12, 13, 14, 15, 16].map((pk) => ({ Z_PK: pk, ZDATA: pk === 15 ? null : pk === 11 ? new Uint8Array([1, 2, 3]) : noteData(`Plan ${pk}\nAsk the bank\n\ufffcabout ${'it '.repeat(80)}`) })),
+  }
+}
+export const makeNotes = (home: string, tables = notesTables()) => makeDb(notesPath(home), tables)
