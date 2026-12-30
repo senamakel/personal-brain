@@ -78,15 +78,15 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
         <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-start">
           {status ? (
             <Button variant="outline" size="sm" onClick={() => void move(null)} aria-label={`Reopen: ${title}`}>
-              <RotateCcw /> Reopen
+              <RotateCcw className="text-again" /> Reopen
             </Button>
           ) : (
             <>
               <Button variant="outline" size="sm" onClick={() => void move('done')} aria-label={`Mark as done: ${title}`}>
-                <Check /> Done
+                <Check className="text-confirm" /> Done
               </Button>
               <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => void move('dismissed')} aria-label={`Dismiss: ${title}`}>
-                <X /> Dismiss
+                <X className="text-remove" /> Dismiss
               </Button>
             </>
           )}

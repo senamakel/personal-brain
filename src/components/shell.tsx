@@ -4,7 +4,6 @@ import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
 import { GlobalSearch } from '@/components/global-search'
-import { LangfuseStatus } from '@/components/langfuse-status'
 import { ScopeSwitcher } from '@/components/scope-switcher'
 import { Button } from '@/components/ui/button'
 import { hrefTo } from '@/lib/router'
@@ -12,21 +11,21 @@ import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
 export const PAGES = [
-  { path: '', name: 'Overview', icon: Orbit },
-  { path: 'chat', name: 'Chat', icon: MessageCircle },
-  { path: 'insights', name: 'Insights', icon: Lightbulb },
-  { path: 'people', name: 'People', icon: Users },
-  { path: 'signals', name: 'Signals', icon: Radio },
-  { path: 'world', name: 'My world', icon: Target },
-  { path: 'sources', name: 'Sources', icon: Database },
-  { path: 'pipelines', name: 'Pipelines', icon: Workflow },
-  { path: 'usage', name: 'Usage', icon: Gauge },
+  { path: '', name: 'Overview', icon: Orbit, color: '#a78bfa' },
+  { path: 'chat', name: 'Chat', icon: MessageCircle, color: '#3da5ff' },
+  { path: 'insights', name: 'Insights', icon: Lightbulb, color: '#ffd02e' },
+  { path: 'people', name: 'People', icon: Users, color: '#22d3ee' },
+  { path: 'signals', name: 'Signals', icon: Radio, color: '#00dc82' },
+  { path: 'world', name: 'My world', icon: Target, color: '#ff5c8a' },
+  { path: 'sources', name: 'Sources', icon: Database, color: '#ff8a3d' },
+  { path: 'pipelines', name: 'Pipelines', icon: Workflow, color: '#6d8bff' },
+  { path: 'usage', name: 'Usage', icon: Gauge, color: '#2dd4bf' },
 ]
 
 function Nav({ current, compact }: { current: string; compact?: boolean }) {
   return (
     <nav aria-label="Pages" className="flex flex-col gap-1">
-      {PAGES.map(({ path, name, icon: Icon }) => (
+      {PAGES.map(({ path, name, icon: Icon, color }) => (
         <a
           key={path}
           href={hrefTo(path)}
@@ -37,7 +36,7 @@ function Nav({ current, compact }: { current: string; compact?: boolean }) {
             path === current && 'bg-white/[0.08] text-foreground',
           )}
         >
-          <Icon className={cn('size-[18px] shrink-0', path === current && 'text-foreground')} />
+          <Icon color={color} className="size-[18px] shrink-0" />
           <span className={cn(compact && 'sr-only')}>{name}</span>
         </a>
       ))}
@@ -83,9 +82,6 @@ function PhoneMenu({ current }: { current: string }) {
             </Dialog.Close>
           </div>
           <Nav current={current} />
-          <div className="mt-auto">
-            <LangfuseStatus />
-          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -105,13 +101,10 @@ export function Shell({ current, children }: { current: string; children: ReactN
           {wide ? <Brand /> : <span aria-hidden className="size-2 bg-foreground" />}
         </div>
         <Nav current={current} compact={!wide} />
-        <div className="mt-auto">
-          <LangfuseStatus compact={!wide} />
-        </div>
         <Button
           variant="ghost"
           size="icon-lg"
-          className="text-muted-foreground"
+          className="mt-auto text-muted-foreground"
           aria-label={wide ? 'Collapse sidebar' : 'Expand sidebar'}
           onClick={() => useBrain.setState({ sidebarOpen: !wide })}
         >

@@ -25,6 +25,12 @@
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    /* What an icon does, see "Interface style" in AGENTS.md. */
+    --color-remove: #ff4d5e;
+    --color-confirm: #00dc82;
+    --color-edit: #3da5ff;
+    --color-again: #ffa800;
+    --color-agent: #a78bfa;
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);

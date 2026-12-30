@@ -28,12 +28,12 @@ const PIPELINES = `{ pipelines {
 } }`
 const REFRESH_MS = 5000
 
-const STAGES: Record<StageKey, { icon: LucideIcon; unit: string; output: string; about: string; command?: string }> = {
-  import: { icon: Download, unit: 'item', output: '', about: 'Reads the export and stores its people and messages. Importing the same export twice adds nothing twice.' },
-  clean: { icon: WandSparkles, unit: 'message', output: 'fact', about: 'Runs on this computer only. Tidies each message and picks out what simple rules can find.', command: 'pnpm ingest --no-llm' },
-  extract: { icon: FileSearch, unit: 'message', output: 'fact', about: 'A model reads the cleaned messages and writes down what they say about people.', command: 'pnpm ingest' },
-  embed: { icon: ScanText, unit: 'document', output: '', about: 'Chats, people and insights become short Markdown documents on this computer. An embedding model then makes them searchable by meaning, for you and the agents.', command: 'pnpm embed' },
-  agents: { icon: Sparkles, unit: 'job', output: 'insight', about: 'Agents look at one person at a time for something worth your attention.', command: 'pnpm worker' },
+const STAGES: Record<StageKey, { icon: LucideIcon; color: string; unit: string; output: string; about: string; command?: string }> = {
+  import: { icon: Download, color: '#3da5ff', unit: 'item', output: '', about: 'Reads the export and stores its people and messages. Importing the same export twice adds nothing twice.' },
+  clean: { icon: WandSparkles, color: '#22d3ee', unit: 'message', output: 'fact', about: 'Runs on this computer only. Tidies each message and picks out what simple rules can find.', command: 'pnpm ingest --no-llm' },
+  extract: { icon: FileSearch, color: '#ffa800', unit: 'message', output: 'fact', about: 'A model reads the cleaned messages and writes down what they say about people.', command: 'pnpm ingest' },
+  embed: { icon: ScanText, color: '#00dc82', unit: 'document', output: '', about: 'Chats, people and insights become short Markdown documents on this computer. An embedding model then makes them searchable by meaning, for you and the agents.', command: 'pnpm embed' },
+  agents: { icon: Sparkles, color: '#a78bfa', unit: 'job', output: 'insight', about: 'Agents look at one person at a time for something worth your attention.', command: 'pnpm worker' },
 }
 
 const count = (n: number, unit: string) => `${short(n)} ${unit}${n === 1 ? '' : 's'}`
@@ -153,7 +153,7 @@ const Pipe = ({ flowing }: { flowing: boolean }) => (
 )
 
 function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeline; open: boolean }) {
-  const { icon: Icon, unit, output } = STAGES[stage.key]
+  const { icon: Icon, color, unit, output } = STAGES[stage.key]
   const all = stage.done + stage.pending + stage.failed
   const finished = all > 0 && stage.done === all
   return (
@@ -167,9 +167,9 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
       )}
     >
       <span className="flex w-full items-center gap-2 text-sm font-medium">
-        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <Icon aria-hidden color={color} className="size-4 shrink-0" />
         <span className="truncate">{stage.label}</span>
-        {finished && <Check aria-label="Up to date" className="ml-auto size-3.5 shrink-0 text-foreground" />}
+        {finished && <Check aria-label="Up to date" className="ml-auto size-3.5 shrink-0 text-confirm" />}
       </span>
       <span aria-hidden className="flex h-1.5 w-full gap-0.5 overflow-hidden">
         {stage.done > 0 && <span className="bg-foreground" style={{ flexGrow: stage.done }} />}
@@ -202,7 +202,7 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
       <span className="flex w-full flex-col gap-0.5 border-t border-white/[0.07] pt-2 text-xs">
         {stage.tools.map((t) => (
           <span key={t.name} className="flex items-center gap-1.5">
-            {t.kind === 'agent' ? <Bot aria-label="Agent" className="size-3 shrink-0" /> : <span aria-hidden className="mx-1 size-1 shrink-0 bg-muted-foreground" />}
+            {t.kind === 'agent' ? <Bot aria-label="Agent" className="size-3 shrink-0 text-agent" /> : <span aria-hidden className="mx-1 size-1 shrink-0 bg-muted-foreground" />}
             <span className={cn('min-w-0 break-words', t.kind !== 'agent' && 'text-muted-foreground')}>{t.name}</span>
           </span>
         ))}
