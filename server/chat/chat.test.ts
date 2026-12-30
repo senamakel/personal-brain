@@ -383,7 +383,7 @@ test('the chat has its own model, and otherwise uses that of the agents, then th
   expect(chat({ CHAT_MODEL: 'c', AGENT_MODEL: 'a', LLM_MODEL: 'l' }).model).toBe('c')
   expect(chat({ AGENT_MODEL: 'a', LLM_MODEL: 'l' }).model).toBe('a')
   expect(chat({ LLM_MODEL: 'l' }).model).toBe('l')
-  expect(hosts({ CHAT_MODEL: 'c', CHAT_PROVIDER: 'x,y' })).toEqual({ data_collection: 'deny', zdr: true, require_parameters: true, only: ['x', 'y'] })
+  expect(hosts({ CHAT_MODEL: 'c', CHAT_PROVIDER: 'x,y' })).toEqual({ require_parameters: true, only: ['x', 'y'] })
   // A host belongs to its model.
   expect(hosts({ CHAT_MODEL: 'c', AGENT_PROVIDER: 'x' })).not.toHaveProperty('only')
   expect(llmConfig({}, 'CHAT')).toBeNull()

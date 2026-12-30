@@ -101,7 +101,7 @@ test('search by meaning can be added to a database that already has later migrat
   const dir = mkdtempSync(join(tmpdir(), 'brain-'))
   try {
     const path = join(dir, 'brain.db')
-    const files = readdirSync(new URL('./migrations/', import.meta.url)).filter((f) => f !== '006_vectors.sql').sort()
+    const files = readdirSync(new URL('./migrations/', import.meta.url)).filter((f) => f !== '006_vectors.sql' && f < '012').sort()
     expect(files).toContain('008_imports.sql')
     const old = new DatabaseSync(path)
     for (const file of files) old.exec(readFileSync(new URL(`./migrations/${file}`, import.meta.url), 'utf8'))

@@ -111,10 +111,11 @@ test('contact details are told apart from dates and amounts', () => {
   for (const text of ['jürgen.m+x@büro.example', 'ada (at) orbit.example']) expect(hideContacts(text)).toBe('[email]')
 })
 
-test('a private person keeps their tags and properties out of their profile', () => {
+test('a person tagged #private is in no document at all', () => {
   setProps(db, 'PERSON', 2, { tags: ['private', 'vip'], city: 'Rome' })
   buildDocuments(db)
-  expect(docs('profile')[0].body).toBe('# Ada Example, from Telegram\n\nFounder, Orbit')
+  expect(docs('profile').map((d) => d.body).join()).not.toContain('Ada')
+  expect(docs('conversation').map((d) => d.body).join()).not.toContain('Ada')
 })
 
 const addNote = (title: string, body = '', extra = '') => {

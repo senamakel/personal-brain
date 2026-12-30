@@ -45,7 +45,6 @@ CREATE VIEW ai_documents AS SELECT * FROM documents AS d
 UPDATE people SET ai_private = 1 WHERE NOT (source = 'manual' AND external_id IS 'me') AND (props LIKE '%#private%'
   OR EXISTS (SELECT 1 FROM json_each(props, '$.tags') WHERE lower(ltrim(value, '# ')) = 'private' OR lower(ltrim(value, '# ')) LIKE 'private/%'));
 DELETE FROM documents WHERE id NOT IN (SELECT id FROM ai_documents);
-DELETE FROM jobs WHERE status = 'queued' AND id NOT IN (SELECT id FROM ai_jobs);
 
 -- Triggers, so that all of it happens in the same transaction, whichever program makes the change.
 CREATE TRIGGER people_ai_private_on AFTER UPDATE OF ai_private ON people WHEN new.ai_private AND NOT old.ai_private BEGIN
