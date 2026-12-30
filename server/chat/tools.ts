@@ -40,6 +40,8 @@ const from = (source?: string) => source && `from ${source}`
 export function chatTools(ctx: ToolContext): ClientTool[] {
   const { db, today } = ctx
   let changes = 0
+  /** Suggestions whose card has yet to be shown, after the step that made it */
+  const prepared: number[] = []
 
   /**
    * `label` says in plain words what is being looked up, and `found` what came back. The model gets the result as
@@ -65,6 +67,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
         remember(here, result)
         remember(ctx.seen, result)
         ctx.onDone({ ...step, summary: says(label, spec.found(result)), people: keepPeople(here) })
+        for (const change of prepared.splice(0)) ctx.onDone({ type: 'change', id: change })
         return JSON.stringify(result)
       } catch (err) {
         if (ctx.signal.aborted) throw err
@@ -78,8 +81,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
 
   const suggest = (change: Change) => {
     if (++changes > MAX_CHANGES) throw new Error('That is enough suggestions for one answer')
-    const changeId = propose(db, ctx.answerId, change)
-    ctx.onDone({ type: 'change', id: changeId })
+    prepared.push(propose(db, ctx.answerId, change))
     return { status: 'Not done yet. The user now sees a card with exactly this change and has to confirm it there. Say so, and never say that it is done.' }
   }
 

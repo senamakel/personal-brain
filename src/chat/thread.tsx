@@ -87,7 +87,8 @@ function Empty() {
   )
 }
 
-const ACTION = 'text-muted-foreground hover:text-foreground'
+/** Big enough for a thumb on a phone */
+const ACTION = 'text-muted-foreground hover:text-foreground max-md:size-9 max-md:[&_svg]:size-4!'
 
 function Question() {
   return (
@@ -199,7 +200,7 @@ function Composer() {
           maxLength={MAX_QUESTION}
           disabled={ready === false}
           aria-label="Your question"
-          placeholder={ready === false ? 'No model is set up' : 'Ask about your people, messages and notes'}
+          placeholder={ready === false ? 'No model is set up' : 'Ask about your people and messages'}
           className={`${FIELD} py-1.5 max-md:text-base`}
         />
         <AuiIf condition={(s) => !s.thread.isRunning}>
