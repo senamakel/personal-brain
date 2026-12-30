@@ -4,6 +4,7 @@ import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { openDb } from '../db.ts'
+import { buildDocuments } from '../documents/build.ts'
 import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
 import { addressBook, type AddressBook } from './people.ts'
 import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
@@ -121,14 +122,16 @@ export function rehearse(batch: DeviceBatch) {
   try {
     const added = importBatch(db, batch)
     runRules(db)
-    return { ...added, people: added.people - 1, llm: estimateLlm(db) } // not counting you
+    buildDocuments(db)
+    const documents = db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
+    return { ...added, people: added.people - 1, llm: estimateLlm(db), documents } // not counting you
   } finally {
     db.close()
   }
 }
 
 function report(source: DeviceSource, batch: DeviceBatch) {
-  const { people, messages, notes, llm } = rehearse(batch)
+  const { people, messages, notes, llm, documents } = rehearse(batch)
   const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt)].sort()
   const mine = batch.messages.filter((m) => m.fromMe)
   console.log(`\n${source.label}`)
@@ -140,9 +143,10 @@ function report(source: DeviceSource, batch: DeviceBatch) {
   if (batch.maybeSame.length) console.log(`  ${n(batch.maybeSame.length)} may be one of your contacts: same full name, but no phone number or email in common. Not linked`)
   console.log(
     llm.requests
-      ? `  A model would later read ${n(llm.messages)} messages: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens. Nothing is sent now`
-      : '  Nothing here would be sent to a model by "pnpm ingest"',
+      ? `  Later, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
+      : '  Later, "pnpm ingest" would send nothing of this to a model',
   )
+  console.log(`  Later, "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
 }
 
 function clean(dir: string) {

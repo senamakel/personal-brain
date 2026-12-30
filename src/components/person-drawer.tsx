@@ -3,12 +3,14 @@ import { X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { Bubble } from '@/components/bubble'
 import { Score } from '@/components/insight'
-import { Answer, Dot, LINK, Note } from '@/components/panel'
+import { KindIcon } from '@/components/kind-icon'
+import { Answer, LINK, Note } from '@/components/panel'
 import { Initials } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
+import { SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { INSIGHT, type Contact, type Fact, type Insight, type Message, type Person, type Props } from '@/lib/api'
-import { ago, jobOf, plural, sourceName } from '@/lib/format'
+import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { openPerson } from '@/lib/router'
 import { isSignal } from '@/lib/signals'
@@ -88,7 +90,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
     <div className="flex flex-col gap-6 text-sm">
       {!person.isMe && (
         <p className="text-muted-foreground">
-          From {sourceName(person.source)}.{' '}
+          From <SourceLabel source={person.source} />.{' '}
           {person.messageCount === 0
             ? 'No messages yet.'
             : `${plural(person.messageCount, 'message')}. Last contact ${ago(person.lastMessageAt!)}.${person.talkedTo ? '' : " You've never written back."}`}
@@ -102,8 +104,8 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           <Title>Needs, offers and plans</Title>
           <ul className="flex flex-col gap-2">
             {signals.map((f) => (
-              <li key={f.id} className="flex items-baseline gap-2.5">
-                <Dot kind={f.kind} />
+              <li key={f.id} className="flex items-start gap-2.5">
+                <KindIcon kind={f.kind} className="mt-[0.25em]" />
                 <span className="min-w-0 break-words">
                   <span className="text-muted-foreground capitalize">{f.kind}: </span>
                   {f.value}
@@ -138,7 +140,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5">
             {[...(person.email ? [{ id: 'email', kind: 'email', value: person.email }] : []), ...details].map((f) => (
               <div key={f.id} className="contents">
-                <dt className="text-muted-foreground capitalize">{f.kind}</dt>
+                <dt className="flex items-start gap-2 text-muted-foreground capitalize"><KindIcon kind={f.kind} className="mt-[0.25em]" />{f.kind}</dt>
                 <dd className="min-w-0 break-words">{f.value}</dd>
               </div>
             ))}

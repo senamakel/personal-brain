@@ -9,7 +9,7 @@ import { basicAuth, langfuseConfig } from './langfuse.ts'
 // sent in the background, and without Langfuse all of it does nothing.
 
 /** What a trace is about. Ids only: no names, so that a list of traces says nothing about anyone. */
-export type TraceInfo = { stage: 'extract' | 'agents'; source: string; personId: number; jobId?: number }
+export type TraceInfo = { stage: 'extract' | 'embed' | 'search' | 'agents'; source: string; personId?: number; jobId?: number }
 export type CallResult = { output?: unknown; inputTokens?: number; outputTokens?: number; cost?: number }
 export type Call = {
   done: (result: CallResult) => void
@@ -113,7 +113,7 @@ export function startTrace(name: string, info: TraceInfo): Trace {
   const { stage, source, personId, jobId } = info
   // Langfuse filters and groups on these per call, so every observation carries them.
   const shared = { 'langfuse.trace.name': name, 'langfuse.trace.tags': [`source:${source}`, `stage:${stage}`] }
-  const metadata = { stage, source, personId, ...(jobId && { jobId }) }
+  const metadata = { stage, source, ...(personId && { personId }), ...(jobId && { jobId }) }
   const mark = <T extends Observation>(o: T) => {
     o.otelSpan.setAttributes(shared)
     return o

@@ -1,7 +1,7 @@
 import { enqueueFor } from '../agents/queue.ts'
 import { transaction, type Db } from '../db.ts'
 import { startTrace } from '../tracing.ts'
-import { compact, stripCode } from './clean.ts'
+import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
 import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
 import { isSensitive } from './sensitive.ts'
@@ -85,28 +85,37 @@ export function importBatch(db: Db, batch: Batch) {
   })
 }
 
-/** Stage 2: strips code and noise, and runs the rule-based extractors. */
+/**
+ * Stage 2: turns messages into clean Markdown and runs the rule-based extractors. Also redoes those cleaned
+ * by older rules. That leaves extracted_at alone, so none of them is paid for twice.
+ */
 export function runRules(db: Db) {
-  const pending = db.prepare('SELECT id, person_id, from_me, body FROM messages WHERE clean_body IS NULL ORDER BY id LIMIT ?')
-  const setClean = db.prepare('UPDATE messages SET clean_body = ? WHERE id = ?')
+  const pending = db.prepare('SELECT id, person_id, from_me, body FROM messages WHERE id > ? AND (clean_body IS NULL OR clean_version < ?) ORDER BY id LIMIT ?')
+  const setClean = db.prepare('UPDATE messages SET clean_body = ?, clean_version = ? WHERE id = ?')
   const insertFact = addFact(db)
+  // Found before the filter for one-time codes and bank messages existed.
+  const forget = db.prepare('DELETE FROM facts WHERE message_id = ?')
   let messages = 0
   let facts = 0
+  let last = 0
   for (;;) {
-    const rows = pending.all(RULES_BATCH) as { id: number; person_id: number; from_me: number; body: string }[]
+    const rows = pending.all(last, CLEAN_VERSION, RULES_BATCH) as { id: number; person_id: number; from_me: number; body: string }[]
     if (rows.length === 0) return { messages, facts }
     transaction(db, () => {
       for (const row of rows) {
-        // An empty clean_body is one that no agent, chat or search document reads.
-        const prose = isSensitive(row.body) ? '' : stripCode(row.body)
+        // An empty clean_body is one that no agent, chat, fact extractor or search document reads.
+        const sensitive = isSensitive(row.body)
+        if (sensitive) forget.run(row.id)
+        const prose = sensitive ? '' : toMarkdown(row.body)
         // My own email or links say nothing about the other person.
         if (!row.from_me)
           for (const f of extractRules(prose))
             facts += Number(insertFact.run(row.person_id, row.id, f.kind, f.value, 'rule').changes)
-        setClean.run(compact(prose), row.id)
+        setClean.run(compact(prose), CLEAN_VERSION, row.id)
       }
     })
     messages += rows.length
+    last = rows.at(-1)!.id
   }
 }
 

@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { rebuild } from '../documents/build.ts'
 import { isPlanted } from './planted.ts'
 import { worthMatching, type AgentName } from './queue.ts'
 
@@ -73,5 +74,6 @@ export function saveInsight(db: Db, p: Approved) {
   const addMessage = db.prepare('INSERT OR IGNORE INTO insight_messages VALUES (?, ?)')
   for (const person of p.personIds) addPerson.run(id, person)
   for (const message of p.messageIds) addMessage.run(id, message)
+  rebuild(db, 'INSIGHT', id)
   return true
 }

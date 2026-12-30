@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { readPerson, readWorld, searchMessages } from '../agents/read.ts'
 import { openDb, type Db } from '../db.ts'
+import { buildDocuments } from '../documents/build.ts'
 import { importBatch, runLlm, runRules } from '../ingest/pipeline.ts'
 import { importFile } from '../ingest/record.ts'
 import { detectSource } from '../ingest/sources/index.ts'
@@ -313,6 +314,36 @@ test('imported notes can never land in the world scope', () => {
   writeFileSync(path, '{"type":"note","source":"world","id":"1","title":"T","createdAt":"2026-01-01"}')
   expect(() => importFile(db, detectSource(path), path)).toThrow('world')
   expect(all('SELECT * FROM notes')).toEqual([])
+})
+
+test('imported notes never become documents for embedding, with or without the tag', () => {
+  fixture.makeNotes(home)
+  load(notes)
+  buildDocuments(db)
+  expect(all('SELECT * FROM documents')).toEqual([])
+  setProps(db, 'NOTE', 1, { tags: null })
+  buildDocuments(db)
+  expect(all('SELECT * FROM documents')).toEqual([])
+  expect(readWorld(db)).toEqual([])
+})
+
+test('one-time codes and bank messages stay out of documents, also those cleaned before the filter existed', () => {
+  const bodies = ['Your login code is 48213', 'INR 1,250.00 debited from A/c XX1234. See https://bank.example/x', 'We want to hire a baker in Lisbon']
+  importBatch(db, {
+    people: [{ source: 't', id: 'p', name: 'P' }], skipped: {},
+    messages: bodies.map((body, i) => ({ source: 't', id: `${i}`, personId: 'p', fromMe: false, body, sentAt: `2026-01-0${i + 1}T00:00:00Z` })),
+  })
+  db.exec(`UPDATE messages SET clean_body = body, clean_version = 1, extracted_at = '2026-01-05';
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 2, 'plan', 'paid 1,250', 'model'), (2, 3, 'need', 'a baker', 'model')`)
+  buildDocuments(db)
+  runRules(db)
+  buildDocuments(db)
+  const text = JSON.stringify(all('SELECT * FROM documents'))
+  expect(text).toContain('Lisbon')
+  expect(text).not.toMatch(/48213|1,250|XX1234/)
+  expect(all('SELECT value FROM facts')).toEqual([{ value: 'a baker' }])
+  // And nothing is paid for twice.
+  expect(all('SELECT count(*) AS n FROM messages WHERE extracted_at IS NULL')).toEqual([{ n: 0 }])
 })
 
 // Telegram and the command
