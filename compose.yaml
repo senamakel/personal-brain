@@ -1,8 +1,8 @@
 # The whole app plus a private Langfuse. Start it with "pnpm stack", which first creates
 # .env.langfuse.local with random passwords and keys. After that, "docker compose up" works too.
 #
-# Everything is published on 127.0.0.1 only. Langfuse and its databases hold private chats, so
-# their networks have no way out to the internet.
+# Everything is published on 127.0.0.1 only. The databases and the Langfuse worker hold private chats,
+# so they are on a network without a way out to the internet.
 
 x-app: &app
   build: .
@@ -45,6 +45,7 @@ x-langfuse: &langfuse
 
 x-langfuse-env: &langfuse-env
   NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3300}
+  HOSTNAME: 0.0.0.0 # all networks and loopback, not just the first network
   TELEMETRY_ENABLED: "false"
   CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
   CLICKHOUSE_URL: http://clickhouse:8123
@@ -110,11 +111,10 @@ services:
   langfuse-web:
     <<: *langfuse
     image: docker.langfuse.com/langfuse/langfuse:4.106.0
-    networks: [langfuse, published]
+    networks: [langfuse, app]
     ports: ["127.0.0.1:${LANGFUSE_PORT:-3300}:3000"]
     environment:
       <<: *langfuse-env
-      HOSTNAME: 0.0.0.0 # all its networks, not just the first
       AUTH_DISABLE_SIGNUP: "true"
       LANGFUSE_DISABLE_SIGNUP_ONBOARDING: "true"
       LANGFUSE_INIT_ORG_ID: brain
@@ -217,12 +217,10 @@ configs:
       </clickhouse>
 
 networks:
+  # Needed to publish a port. This one does reach the internet, for the models.
   app:
   langfuse:
     internal: true
-  # Lets your browser in to Langfuse, and nothing out.
-  published:
-    driver_opts: { com.docker.network.bridge.enable_ip_masquerade: "false" }
 
 volumes:
   postgres:
