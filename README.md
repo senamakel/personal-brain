@@ -2,10 +2,10 @@
 
 # Superbrain
 
-**Your network is a galaxy. There is gold hidden in it.**
-
-Superbrain reads the messages you forgot about and maps everyone you know.<br />
-Then it tells you who is worth talking to this week, and answers whatever you ask about them.
+Superbrain reads everything about your life and lets agents take over. <br />
+It knows everything about you, runs locally and keeps everything private.  <br />
+And it's incredibly data efficient. You can process years of data for less than 10$. 
+It reads data straight off your machine. No third parties. 100% local and private.
 
 <img src="docs/assets/logos/linkedin.svg" alt="LinkedIn" title="LinkedIn" width="34" height="34" />&nbsp;&nbsp;
 <img src="docs/assets/logos/whatsapp.svg" alt="WhatsApp" title="WhatsApp" width="34" height="34" />&nbsp;&nbsp;
