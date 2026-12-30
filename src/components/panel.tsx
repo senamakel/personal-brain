@@ -36,7 +36,7 @@ export function PageHeader({ title, children }: { title: string; children: React
 export const Note = ({ children }: { children: ReactNode }) => <p className="text-sm text-pretty text-muted-foreground">{children}</p>
 
 export const Command = ({ children }: { children: string }) => (
-  <code className="w-fit max-w-full rounded-lg bg-white/5 px-3 py-2 font-mono text-xs break-all">{children}</code>
+  <code className="w-fit max-w-full rounded-lg bg-white/5 px-3 py-2 font-mono text-xs break-words">{children}</code>
 )
 
 export function Dot({ kind }: { kind: string }) {

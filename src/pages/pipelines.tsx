@@ -375,7 +375,7 @@ function CopyCommand({ command }: { command: string }) {
   }
   return (
     <span className="flex w-fit max-w-full items-center gap-1 rounded-lg bg-white/5 py-1 pr-1 pl-3">
-      <code className="min-w-0 font-mono text-xs break-all">{command}</code>
+      <code className="min-w-0 font-mono text-xs break-words">{command}</code>
       <Button variant="ghost" size="icon-xs" aria-label={copied ? 'Copied' : `Copy ${command}`} onClick={() => void copy()}>
         {copied ? <Check /> : <Copy />}
       </Button>
