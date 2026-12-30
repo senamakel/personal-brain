@@ -215,7 +215,9 @@ test('a query is sent once, as a query, and without contact details', async () =
 test('snippets show the part that fits', () => {
   const body = `# Chat with Ada\n\n**Ada** 2026-01-01\n> Hello there\n\n**Me** 2026-01-02\n> ${'filler '.repeat(60)}we need designers now`
   expect(snippetOf(body, ['designer'])).toMatch(/^….*we need designers now$/)
-  expect(snippetOf(body, ['nothing'])).toBe('Ada: Hello there')
+  expect(snippetOf(body, ['hello'])).toBe('Ada: Hello there')
+  // A greeting says less than what comes after it.
+  expect(snippetOf(body, ['nothing'])).toMatch(/^Me: filler/)
   expect(searchDocuments(db, { query: '  ' })).toEqual([])
 })
 

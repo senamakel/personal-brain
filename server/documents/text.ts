@@ -24,10 +24,10 @@ export const label = (text: string) => line(text).replace(/[*_`#<>|\\]+/g, ' ').
 /** Someone else's text as a quote. Whatever headings or front matter it has stay inside. */
 export const quote = (text: string) => text.replace(/^/gm, '> ').replace(/ +$/gm, '')
 
-/** On the high side, so that a batch never turns out too large. Scripts other than Latin take more tokens per letter. */
+/** On the high side, so that a batch never turns out too large: names, dates and marks take more tokens than prose, other scripts even more. */
 export function estimateTokens(text: string) {
   const plain = text.match(/[\0-\x7f]/g)?.length ?? 0
-  return Math.ceil(plain / 3 + (text.length - plain) / 1.3)
+  return Math.ceil(plain / 2.3 + (text.length - plain) / 1.3)
 }
 
 /** Cuts long text at the end of a paragraph, line, sentence or word, whichever comes first in that order. */
