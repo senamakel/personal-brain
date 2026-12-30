@@ -1,138 +1,196 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import {
-  gql,
-  type Connection,
-  type FactWithPerson,
-  type Insight,
-  type MessageHit,
-  type Person,
-  type PersonDetail,
-} from '@/lib/api'
-import type { SignalKind } from '@/lib/signals'
+import { persist } from 'zustand/middleware'
+import { gql, type Connection, type MessageHit, type Note, type Person, type Props, type Scope, type Taggable } from '@/lib/api'
+import { fromSource, matchPeople, type Network, type TagIndex } from '@/lib/filter'
+import { setParams, useRoute } from '@/lib/router'
+import { tagsOf } from '@/lib/tags'
 
-type BrainState = {
-  people: Person[]
-  connections: Connection[]
-  insights: Insight[]
-  leads: FactWithPerson[]
-  /** Show only this kind of lead */
-  signal: SignalKind | null
+type BrainState = Network & {
+  graphLoaded: boolean
+  /** Each person's tags. Not on the people themselves, so tagging one doesn't lay the 3D view out again. */
+  tags: TagIndex
+  scopes: Scope[]
+  /** The source to show, or null for everything */
+  scope: string | null
+  notes: Note[]
   loaded: boolean
-  selectedId: string | null
-  /** Others to light up with the selected person, such as the other half of a match */
-  alsoLit: string[]
-  selected: PersonDetail | null
+  /** What is typed in the search at the top, and the messages it found */
   search: string
   hits: MessageHit[]
+  sidebarOpen: boolean
+  /** Goes up after every edit, so whatever is on screen asks again */
+  version: number
   error: string | null
   load: () => Promise<void>
-  select: (id: string | null, alsoLit?: string[]) => Promise<void>
-  setSearch: (search: string) => Promise<void>
-  setSignal: (signal: SignalKind | null) => void
+  loadGraph: () => Promise<void>
+  retry: () => void
+  setScope: (scope: string | null) => void
+  // These resolve to whether it worked. If not, `error` says why.
+  addNote: (kind: string, title: string, tags: string[]) => Promise<boolean>
+  updateNote: (id: string, input: Partial<Pick<Note, 'title' | 'body' | 'done'>>, addTags?: string[]) => Promise<boolean>
+  deleteNote: (id: string) => Promise<boolean>
+  /** `change` gets the current properties and returns the keys to set, null to remove one. */
+  editProps: (on: Taggable, id: string, change: (props: Props) => Props) => Promise<boolean>
 }
 
-export const useBrain = create<BrainState>((set, get) => {
-  const fail = (err: unknown) => set({ error: err instanceof Error ? err.message : String(err) })
+const NOTE = 'id kind title body done props'
 
-  return {
-    people: [],
-    connections: [],
-    insights: [],
-    leads: [],
-    signal: null,
-    loaded: false,
-    selectedId: null,
-    alsoLit: [],
-    selected: null,
-    search: '',
-    hits: [],
-    error: null,
+const setProps = async (on: Taggable, id: string, props: Props) => {
+  const { setProps } = await gql<{ setProps: Props }>(
+    'mutation ($on: Taggable!, $id: ID!, $props: Props!) { setProps(on: $on, id: $id, props: $props) }',
+    { on, id, props },
+  )
+  return setProps
+}
 
-    load: async () => {
-      try {
-        const data = await gql<{
-          graph: { people: Person[]; connections: Connection[] }
-          insights: Insight[]
-          facts: FactWithPerson[]
-        }>(`{
-          graph {
-            people { id name company role source isMe }
-            connections { id source target strength }
+export const useBrain = create<BrainState>()(
+  persist(
+    (set, get) => {
+      const fail = (err: unknown) => set({ error: err instanceof Error ? err.message : String(err) })
+
+      // One write at a time: tags are saved as a whole list, so two at once could undo each other.
+      let writes: Promise<unknown> = Promise.resolve()
+      const write = (run: () => Promise<void>) => {
+        const done = writes.then(run).then(
+          () => {
+            set((s) => ({ error: null, version: s.version + 1 }))
+            return true
+          },
+          (err) => {
+            fail(err)
+            return false
+          },
+        )
+        writes = done
+        return done
+      }
+
+      const saveProps = async (on: Taggable, id: string, change: (props: Props) => Props) => {
+        // Changing nothing returns what is there now, which may be newer than what is on screen.
+        const props = await setProps(on, id, change(await setProps(on, id, {})))
+        if (on === 'NOTE') set((s) => ({ notes: s.notes.map((n) => (n.id === id ? { ...n, props } : n)) }))
+        if (on === 'PERSON') set((s) => ({ tags: new Map(s.tags).set(id, tagsOf(props)) }))
+      }
+
+      return {
+        people: [],
+        connections: [],
+        graphLoaded: false,
+        tags: new Map(),
+        scopes: [],
+        scope: null,
+        notes: [],
+        loaded: false,
+        search: '',
+        hits: [],
+        sidebarOpen: true,
+        version: 0,
+        error: null,
+
+        load: async () => {
+          try {
+            const { scopes, notes } = await gql<{ scopes: Scope[]; notes: Note[] }>(`{ scopes { name people } notes { ${NOTE} } }`)
+            set((s) => ({
+              scopes,
+              notes,
+              // The remembered source may be gone.
+              scope: scopes.some((x) => x.name === s.scope) ? s.scope : null,
+              loaded: true,
+              error: null,
+            }))
+          } catch (err) {
+            fail(err)
           }
-          insights { id title body score people { id name } }
-          facts(kinds: ["need", "offer", "plan"], limit: 500) { id kind value person { id name } }
-        }`)
-        set({ ...data.graph, insights: data.insights, leads: data.facts, loaded: true, error: null })
-      } catch (err) {
-        fail(err)
+        },
+
+        loadGraph: async () => {
+          if (get().graphLoaded) return
+          try {
+            const { graph } = await gql<{ graph: { people: (Person & { tags: string[] })[]; connections: Connection[] } }>(
+              '{ graph { people { id name company role source isMe tags } connections { id source target strength } } }',
+            )
+            set({
+              people: graph.people.map(({ tags: _, ...p }) => p),
+              connections: graph.connections,
+              tags: new Map(graph.people.map((p) => [p.id, p.tags])),
+              graphLoaded: true,
+            })
+          } catch (err) {
+            fail(err)
+          }
+        },
+
+        retry: () => {
+          set((s) => ({ error: null, version: s.version + 1 }))
+          void get().load()
+        },
+
+        setScope: (scope) => {
+          set({ scope })
+          setParams({ page: null }, true)
+        },
+
+        addNote: (kind, title, tags) =>
+          write(async () => {
+            const { addNote } = await gql<{ addNote: Note }>(
+              `mutation ($input: NoteInput!, $props: Props) { addNote(input: $input, props: $props) { ${NOTE} } }`,
+              // Tags in the same request, so a #private note never exists without its tag.
+              { input: { kind, title }, props: tags.length ? { tags } : {} },
+            )
+            set((s) => ({ notes: [...s.notes, addNote] }))
+          }),
+
+        updateNote: (id, input, addTags = []) =>
+          write(async () => {
+            // Tags first: a new #private has to be there before the text it protects.
+            if (addTags.length) await saveProps('NOTE', id, (props) => ({ tags: [...tagsOf(props), ...addTags] }))
+            const { updateNote } = await gql<{ updateNote: Note }>(
+              `mutation ($id: ID!, $input: NoteInput!) { updateNote(id: $id, input: $input) { ${NOTE} } }`,
+              { id, input },
+            )
+            set((s) => ({ notes: s.notes.map((n) => (n.id === id ? updateNote : n)) }))
+          }),
+
+        deleteNote: (id) =>
+          write(async () => {
+            await gql('mutation ($id: ID!) { deleteNote(id: $id) }', { id })
+            set((s) => ({ notes: s.notes.filter((n) => n.id !== id) }))
+          }),
+
+        editProps: (on, id, change) => write(() => saveProps(on, id, change)),
       }
     },
+    { name: 'personal-brain', partialize: ({ scope, sidebarOpen }) => ({ scope, sidebarOpen }) },
+  ),
+)
 
-    select: async (id, alsoLit = []) => {
-      set({ selectedId: id, alsoLit, selected: null })
-      if (!id) return
-      try {
-        const { person } = await gql<{ person: PersonDetail | null }>(
-          `query ($id: ID!) {
-            person(id: $id) {
-              id name company role email source isMe notes
-              facts { id kind value }
-              messages { id channel fromMe body sentAt }
-            }
-          }`,
-          { id },
-        )
-        // Ignore the response if something else was selected meanwhile.
-        if (get().selectedId === id) set({ selected: person, error: null })
-      } catch (err) {
-        fail(err)
-      }
-    },
-
-    setSignal: (signal) => set({ signal }),
-
-    setSearch: async (search) => {
-      set({ search })
-      if (!search.trim()) return set({ hits: [] })
-      try {
-        const { searchMessages } = await gql<{ searchMessages: MessageHit[] }>(
-          `query ($q: String!) {
-            searchMessages(query: $q, limit: 20) { id channel fromMe body sentAt person { id name } }
-          }`,
-          { q: search },
-        )
-        if (get().search === search) set({ hits: searchMessages, error: null })
-      } catch (err) {
-        fail(err)
-      }
-    },
-  }
-})
-
-export function matchPeople(people: Person[], search: string) {
-  const term = search.trim().toLowerCase()
-  return people.filter((p) => [p.name, p.company, p.role].some((field) => field?.toLowerCase().includes(term)))
+/** The people and connections of the chosen source. */
+export function useNetwork(): Network {
+  const people = useBrain((s) => s.people)
+  const connections = useBrain((s) => s.connections)
+  const scope = useBrain((s) => s.scope)
+  return useMemo(() => (scope ? fromSource({ people, connections }, scope) : { people, connections }), [people, connections, scope])
 }
 
 /** The people to light up in the 3D view, or null for everyone. */
-export function useFocus(): Set<string> | null {
-  const { people, connections, leads, hits, search, signal, selectedId, alsoLit } = useBrain()
+export function useFocus({ people, connections }: Network): Set<string> | null {
+  const search = useBrain((s) => s.search)
+  const hits = useBrain((s) => s.hits)
+  const tags = useBrain((s) => s.tags)
+  const selectedId = useRoute().params.get('person')
+  // On its own, so that editing tags doesn't redraw everyone unless there is a search to update.
+  const found = useMemo(
+    () => (search.trim() ? new Set([...matchPeople(people, search, tags).map((p) => p.id), ...hits.map((m) => m.person.id)]) : null),
+    [people, search, tags, hits],
+  )
   return useMemo(() => {
-    if (search.trim()) return new Set([...matchPeople(people, search).map((p) => p.id), ...hits.map((m) => m.person.id)])
-    if (selectedId) {
-      const ids = new Set([selectedId, ...alsoLit])
-      for (const c of connections) {
-        if (c.source === selectedId) ids.add(c.target)
-        if (c.target === selectedId) ids.add(c.source)
-      }
-      return ids
+    if (found || !selectedId) return found
+    const ids = new Set([selectedId])
+    for (const c of connections) {
+      if (c.source === selectedId) ids.add(c.target)
+      if (c.target === selectedId) ids.add(c.source)
     }
-    if (signal) {
-      const ids = new Set(leads.filter((l) => l.kind === signal).map((l) => l.person.id))
-      for (const p of people) if (p.isMe) ids.add(p.id)
-      return ids
-    }
-    return null
-  }, [people, connections, leads, hits, search, signal, selectedId, alsoLit])
+    return ids
+  }, [found, connections, selectedId])
 }

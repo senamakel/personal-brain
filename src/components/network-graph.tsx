@@ -14,9 +14,10 @@ import {
   Vector3,
 } from 'three'
 import { createBrainShell } from '@/components/brain-shell'
-import type { Connection, Person } from '@/lib/api'
-import { SIGNALS, type SignalKind } from '@/lib/signals'
-import { useBrain, useFocus } from '@/store'
+import type { Connection, FactWithPerson, Person } from '@/lib/api'
+import { openPerson, useRoute } from '@/lib/router'
+import { isSignal, SIGNALS, type SignalKind } from '@/lib/signals'
+import { useFocus, useNetwork } from '@/store'
 
 type Node = Person & { x?: number; y?: number; z?: number; vx?: number; vy?: number; vz?: number; fx?: number; fy?: number; fz?: number }
 type Link = Connection
@@ -89,13 +90,11 @@ function insideBrain(radius: number) {
   return force
 }
 
-export default function NetworkGraph() {
-  const people = useBrain((s) => s.people)
-  const connections = useBrain((s) => s.connections)
-  const leads = useBrain((s) => s.leads)
-  const selectedId = useBrain((s) => s.selectedId)
-  const select = useBrain((s) => s.select)
-  const focus = useFocus()
+export default function NetworkGraph({ leads }: { leads: FactWithPerson[] }) {
+  const network = useNetwork()
+  const { people, connections } = network
+  const selectedId = useRoute().params.get('person')
+  const focus = useFocus(network)
   const container = useRef<HTMLDivElement>(null)
   const graph = useRef<ForceGraphMethods<Node, Link> | undefined>(undefined)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -111,6 +110,24 @@ export default function NetworkGraph() {
     observer.observe(container.current!)
     return () => observer.disconnect()
   }, [])
+
+  // Nothing to draw while it is scrolled out of sight.
+  useEffect(() => {
+    if (!ready) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) graph.current?.resumeAnimation()
+      else graph.current?.pauseAnimation()
+    })
+    observer.observe(container.current!)
+    return () => observer.disconnect()
+  }, [ready])
+
+  // The wheel scrolls the page until the brain is clicked.
+  const setZoom = (on: boolean) => {
+    const controls = graph.current?.controls() as { enableZoom: boolean } | undefined
+    if (controls) controls.enableZoom = on
+  }
+  useEffect(() => void (ready && setZoom(false)), [ready])
 
   // Where the camera rests. Narrow screens need to stand further back to fit the brain.
   const distance = radius * Math.max(1, 1.1 / (size.width / size.height || 1))
@@ -139,7 +156,7 @@ export default function NetworkGraph() {
   // Newest lead first, so each person takes the colour of their latest one.
   const signalOf = useMemo(() => {
     const map = new Map<string, SignalKind>()
-    for (const lead of leads) if (!map.has(lead.person.id)) map.set(lead.person.id, lead.kind)
+    for (const lead of leads) if (isSignal(lead.kind) && !map.has(lead.person.id)) map.set(lead.person.id, lead.kind)
     return map
   }, [leads])
 
@@ -247,15 +264,15 @@ export default function NetworkGraph() {
   }, [ready, selectedId, graphData, radius])
 
   return (
-    // Runs past the right edge so its centre sits in the space beside the side panel.
-    <div ref={container} className="absolute inset-x-0 top-0 bottom-[42dvh] md:-right-[360px] md:bottom-0">
+    // Dragging sideways turns the brain; up and down still scrolls the page on a phone.
+    <div ref={container} className="absolute inset-0 [&_canvas]:touch-pan-y!" onPointerLeave={() => setZoom(false)} onPointerDown={() => setZoom(true)}>
       {ready && (
         <ForceGraph3D<Node, Link>
           ref={graph}
           {...size}
           graphData={graphData}
           controlType="orbit"
-          backgroundColor="#05080d"
+          backgroundColor="#070c13"
           showNavInfo={false}
           enableNodeDrag={false}
           warmupTicks={60}
@@ -284,8 +301,8 @@ export default function NetworkGraph() {
             const kind = signalEnd(l)
             return kind ? SIGNALS[kind].color : '#d7f1ff'
           }}
-          onNodeClick={(node) => void select(node.id)}
-          onBackgroundClick={() => void select(null)}
+          onNodeClick={(node) => openPerson(node.id)}
+          onBackgroundClick={() => openPerson(null)}
         />
       )}
     </div>

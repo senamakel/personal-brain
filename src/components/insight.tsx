@@ -1,0 +1,131 @@
+import { useState } from 'react'
+import { Check, ChevronDown, RotateCcw, X } from 'lucide-react'
+import { Bubble } from '@/components/bubble'
+import { Answer, Meter, Note } from '@/components/panel'
+import { PersonLink } from '@/components/person'
+import { PropsEditor } from '@/components/props-editor'
+import { Button } from '@/components/ui/button'
+import type { Insight, Message, PersonRef } from '@/lib/api'
+import { ago, plural } from '@/lib/format'
+import { useQuery } from '@/lib/query'
+import { tagsOf } from '@/lib/tags'
+import { cn } from '@/lib/utils'
+import { useBrain } from '@/store'
+
+export const People = ({ people }: { people: PersonRef[] }) =>
+  people.map((p, i) => (
+    <span key={p.id}>
+      {i > 0 && ' and '}
+      <PersonLink id={p.id} className="text-[#8cc4ff] hover:underline">
+        {p.name}
+      </PersonLink>
+    </span>
+  ))
+
+const typeName = (createdBy: string) => createdBy.charAt(0).toUpperCase() + createdBy.slice(1)
+
+export function Score({ value }: { value: number }) {
+  return (
+    <span className="flex w-10 shrink-0 flex-col gap-1.5 pt-0.5">
+      <span className="text-sm leading-none font-semibold tabular-nums">
+        <span className="sr-only">Score </span>
+        {Math.round(value * 100)}
+      </span>
+      <Meter value={value} label="Score" className="h-1" />
+    </span>
+  )
+}
+
+export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (insight: Insight, status: string | null) => void }) {
+  const editProps = useBrain((s) => s.editProps)
+  const [open, setOpen] = useState(false)
+  const { id, title, body, score, createdBy, createdAt, messageIds, people, props } = insight
+  const status = typeof props.status === 'string' ? props.status : null
+  const move = async (to: string | null) => {
+    if (await editProps('INSIGHT', id, () => ({ status: to }))) onMoved(insight, to)
+  }
+
+  return (
+    <li className="flex flex-col gap-3 border-t border-white/[0.07] py-4 first:border-t-0">
+      <div className="flex gap-3 md:gap-4">
+        <Score value={score} />
+        <div className="min-w-0 flex-1">
+          <h3 className="font-medium text-pretty break-words">{title}</h3>
+          <p className="mt-0.5 max-w-3xl text-sm text-pretty break-words text-muted-foreground">{body}</p>
+          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span className="rounded-md bg-white/[0.07] px-1.5 py-0.5 text-foreground">{typeName(createdBy)}</span>
+            {people.length > 0 && (
+              <span>
+                <People people={people} />
+              </span>
+            )}
+            <span>{ago(createdAt)}</span>
+            {tagsOf(props).map((t) => (
+              <span key={t}>#{t}</span>
+            ))}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-start">
+          {status ? (
+            <Button variant="outline" size="sm" onClick={() => void move(null)} aria-label={`Reopen: ${title}`}>
+              <RotateCcw /> Reopen
+            </Button>
+          ) : (
+            <>
+              <Button variant="outline" size="sm" onClick={() => void move('done')} aria-label={`Mark as done: ${title}`}>
+                <Check /> Done
+              </Button>
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => void move('dismissed')} aria-label={`Dismiss: ${title}`}>
+                <X /> Dismiss
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="md:pl-14">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <ChevronDown className={cn('size-3.5 transition-transform', !open && '-rotate-90')} />
+          {messageIds.length ? `${plural(messageIds.length, 'message')} behind this` : 'Tags and properties'}
+        </button>
+        {open && (
+          <div className="mt-3 grid gap-5 rounded-xl bg-white/[0.03] p-4 lg:grid-cols-[1fr_18rem]">
+            <div className="flex min-w-0 flex-col gap-4">
+              {messageIds.length === 0 && <Note>No messages are linked to this one.</Note>}
+              {messageIds.length > 0 && people.map((p) => <Evidence key={p.id} person={p} ids={messageIds} />)}
+            </div>
+            <PropsEditor on="INSIGHT" id={id} props={props} name={title} />
+          </div>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function Evidence({ person, ids }: { person: PersonRef; ids: string[] }) {
+  // The API has no way to ask for messages by id, so pick them out of the latest ones.
+  const query = useQuery<{ person: { messages: Message[] } | null }>(
+    'query ($id: ID!) { person(id: $id) { messages(limit: 500) { id channel fromMe body sentAt } } }',
+    { id: person.id },
+  )
+  return (
+    <Answer query={query}>
+      {(data) => {
+        const messages = data.person?.messages.filter((m) => ids.includes(m.id)).toReversed() ?? []
+        if (messages.length === 0) return null
+        return (
+          <div className="flex flex-col">
+            <p className="mb-2 text-xs text-muted-foreground">With {person.name}</p>
+            {messages.map((m) => (
+              <Bubble key={m.id} message={m} />
+            ))}
+          </div>
+        )
+      }}
+    </Answer>
+  )
+}

@@ -1,0 +1,44 @@
+import { GraphQLError } from 'graphql'
+import type { Db } from './db.ts'
+
+/** What can carry tags and properties, and the table it lives in. */
+const TABLES = { PERSON: 'people', INSIGHT: 'insights', NOTE: 'notes' } as const
+export type Taggable = keyof typeof TABLES
+export type Props = Record<string, unknown>
+
+export const parseProps = (json: string) => JSON.parse(json) as Props
+
+/** "#Seed Round" -> "seed-round" */
+export const toTag = (tag: string) => tag.replace(/^[#\s]+/, '').trim().toLowerCase().replace(/\s+/g, '-')
+
+/** Splits "#private #health" and "private, health", which would otherwise become one odd tag. */
+function toTags(value: unknown) {
+  if (!Array.isArray(value) || !value.every((t) => typeof t === 'string')) throw new GraphQLError('"tags" must be a list of strings')
+  return [...new Set(value.flatMap((t) => t.split(/,|\s+(?=#)/)).map(toTag).filter(Boolean))]
+}
+
+export function tagsOf(props: Props): string[] {
+  return Array.isArray(props.tags) ? props.tags.map(String) : []
+}
+
+/** Not "private-equity", but "private/health" is, as nested tags are in Obsidian. */
+const PRIVATE = String.raw`private(?![\p{L}\p{N}_-])`
+const PRIVATE_TAG = new RegExp(`^${PRIVATE}`, 'u')
+const PRIVATE_TEXT = new RegExp(`#${PRIVATE}`, 'iu')
+
+/** Errs on the side of private: also when "#private" is in the text, or a tag was stored in another spelling. */
+export const isPrivate = (note: { title: string; body: string; props: Props }) =>
+  PRIVATE_TEXT.test(`${note.title}\n${note.body}`) || [note.props.tags].flat().some((t) => PRIVATE_TAG.test(toTag(String(t))))
+
+/** Replaces the given keys and leaves the rest alone. null removes a key. Returns all of them. */
+export function setProps(db: Db, type: Taggable, id: unknown, change: Props) {
+  // A "Tags" next to "tags" would look like a tag and not work like one, which matters for "private".
+  if (Object.keys(change).some((k) => k !== 'tags' && k.trim().toLowerCase() === 'tags')) throw new GraphQLError('Write "tags" in lower case')
+  const patch = change.tags == null ? change : { ...change, tags: toTags(change.tags) }
+  const row = db.prepare(`SELECT props FROM ${TABLES[type]} WHERE id = ?`).get(id as string) as { props: string } | undefined
+  if (!row) throw new GraphQLError(`No ${type.toLowerCase()} with id ${id}`)
+  // Not json_patch: it merges nested objects, so you could never take something out of one.
+  const props = Object.fromEntries(Object.entries({ ...parseProps(row.props), ...patch }).filter(([, value]) => value !== null))
+  db.prepare(`UPDATE ${TABLES[type]} SET props = ? WHERE id = ?`).run(JSON.stringify(props), id as string)
+  return props
+}

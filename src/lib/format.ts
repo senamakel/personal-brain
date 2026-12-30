@@ -1,0 +1,31 @@
+import type { Person } from '@/lib/api'
+
+const NAMES: Record<string, string> = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', manual: 'Added by hand' }
+export const sourceName = (source: string) => NAMES[source] ?? source.charAt(0).toUpperCase() + source.slice(1)
+
+export const jobOf = (p: Pick<Person, 'role' | 'company'>) => [p.role, p.company].filter(Boolean).join(', ')
+
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+/** 1,284 in full, 12,900 as 12.9K. */
+export const short = (n: number) => (Math.abs(n) < 10_000 ? n.toLocaleString('en') : compact.format(n))
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
+
+/** SQLite writes UTC as "2026-12-30 10:00:00", which browsers would read as local time. */
+export const toDate = (at: string) => new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(at) ? `${at.replace(' ', 'T')}Z` : at)
+
+const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 31_557_600],
+  ['month', 2_629_800],
+  ['week', 604_800],
+  ['day', 86_400],
+  ['hour', 3600],
+  ['minute', 60],
+]
+export function ago(at: string) {
+  const seconds = (toDate(at).getTime() - Date.now()) / 1000
+  if (Number.isNaN(seconds)) return at
+  const [unit, size] = UNITS.find(([, s]) => Math.abs(seconds) >= s) ?? ['second', 0]
+  return size ? relative.format(Math.trunc(seconds / size), unit) : 'just now'
+}

@@ -1,0 +1,227 @@
+import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { ActivityChart, KindBars } from '@/components/charts'
+import { People, Score } from '@/components/insight'
+import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
+import { PersonLink } from '@/components/person'
+import { FACT, INSIGHT, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
+import { plural, short, sourceName } from '@/lib/format'
+import { useQuery } from '@/lib/query'
+import { hrefTo } from '@/lib/router'
+import { SIGNAL_KINDS, SIGNALS } from '@/lib/signals'
+import { cn } from '@/lib/utils'
+import { useBrain } from '@/store'
+
+const NetworkGraph = lazy(() => import('@/components/network-graph'))
+
+type Data = { stats: Stats; insights: Insight[]; leads: FactWithPerson[] }
+const QUERY = `query ($scope: String) {
+  stats(scope: $scope) { people talkedTo messages facts insights activity { month sent received } factKinds { name count } }
+  insights(scope: $scope, status: "open", limit: 5) { ${INSIGHT} }
+  leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { ${FACT} }
+}`
+
+/** Keeps the rest of the page usable if the 3D view can't start (no WebGL). */
+class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <p className="absolute right-5 bottom-5 text-sm text-muted-foreground">The 3D view needs WebGL, which this browser has turned off.</p>
+  }
+}
+
+const NO_LEADS: FactWithPerson[] = []
+
+const More = ({ to, params, children }: { to: string; params?: Record<string, string>; children: string }) => (
+  <a href={hrefTo(to, params)} className={cn(LINK, 'text-xs hover:text-foreground')}>
+    {children}
+  </a>
+)
+
+export function Overview() {
+  const scope = useBrain((s) => s.scope)
+  const loadGraph = useBrain((s) => s.loadGraph)
+  const graphLoaded = useBrain((s) => s.graphLoaded)
+  const query = useQuery<Data>(QUERY, { scope })
+  const { data } = query
+  const empty = data?.stats.people === 0 && !scope
+
+  useEffect(() => void loadGraph(), [loadGraph])
+
+  return (
+    <>
+      <div className="grid gap-4 md:gap-5 xl:grid-cols-3">
+        <section className={cn(CARD, 'relative flex flex-col overflow-hidden bg-[#070c13] xl:col-span-2')}>
+          <div className="relative h-[320px] md:h-[440px]">
+            {graphLoaded && (
+              <SceneBoundary>
+                <Suspense>
+                  <NetworkGraph leads={data?.leads ?? NO_LEADS} />
+                </Suspense>
+              </SceneBoundary>
+            )}
+            <div className="pointer-events-none absolute top-4 left-5 md:top-6 md:left-7">
+              <h1 className="sr-only">Overview</h1>
+              {data && !empty && (
+                <>
+                  <p className="text-5xl font-semibold tracking-tight md:text-6xl">{data.stats.people.toLocaleString('en')}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">people{scope ? ` from ${sourceName(scope)}` : ' in your network'}</p>
+                </>
+              )}
+            </div>
+            {empty && <Welcome />}
+            {!empty && (
+              <ul aria-label="Colours in the brain" className="pointer-events-none absolute bottom-4 left-5 flex gap-4 text-xs text-muted-foreground md:left-7">
+                {SIGNAL_KINDS.map((kind) => (
+                  <li key={kind} className="flex items-center gap-2">
+                    <Dot kind={kind} />
+                    {SIGNALS[kind].label}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {data && !empty && (
+            <dl className="grid grid-cols-2 border-t border-white/[0.07] md:grid-cols-4">
+              <Tile label="You've written to" value={data.stats.talkedTo}>
+                <Meter value={data.stats.talkedTo / Math.max(data.stats.people, 1)} label="Share of people you have written to" className="mt-2 max-w-28" />
+              </Tile>
+              <Tile label="Messages" value={data.stats.messages} />
+              <Tile label="Facts learned" value={data.stats.facts} />
+              <Tile label="Insights found" value={data.stats.insights} />
+            </dl>
+          )}
+        </section>
+
+        <Panel title="Worth your time" action={<More to="insights">All insights</More>}>
+          <Answer query={query}>
+            {({ insights }) =>
+              insights.length === 0 ? (
+                <Note>No open insights. The agents add them as they read your messages.</Note>
+              ) : (
+                <ul className="flex flex-col">
+                  {insights.map((i) => (
+                    <li key={i.id} className="flex gap-3 border-t border-white/[0.07] py-3 text-sm first:border-t-0 first:pt-0">
+                      <Score value={i.score} />
+                      <div className="min-w-0">
+                        <p className="font-medium text-pretty break-words">{i.title}</p>
+                        <p className="mt-0.5 line-clamp-2 text-pretty break-words text-muted-foreground">{i.body}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          <People people={i.people} />
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </Answer>
+        </Panel>
+      </div>
+
+      <div className="grid gap-4 md:gap-5 xl:grid-cols-3">
+        <Panel title="Messages over time" className="xl:col-span-2">
+          <Answer query={query}>
+            {({ stats }) => (stats.activity.length ? <ActivityChart months={stats.activity} /> : <Note>No messages yet{scope ? ' from this source' : ''}.</Note>)}
+          </Answer>
+        </Panel>
+        <Panel title="What the brain knows" action={<More to="signals">All facts</More>}>
+          <Answer query={query}>
+            {({ stats }) => (stats.factKinds.length ? <KindBars kinds={stats.factKinds.slice(0, 8)} /> : <Note>Facts show up here once messages have been read.</Note>)}
+          </Answer>
+        </Panel>
+      </div>
+
+      <div className="grid gap-4 md:gap-5 xl:grid-cols-3">
+        <Panel title="Latest from people you talk to" className="xl:col-span-2">
+          <Answer query={query}>
+            {({ leads }) => (
+              <div className="grid gap-5 md:grid-cols-3 md:gap-4">
+                {SIGNAL_KINDS.map((kind) => (
+                  <Leads key={kind} kind={kind} leads={leads.filter((l) => l.kind === kind).slice(0, 5)} />
+                ))}
+              </div>
+            )}
+          </Answer>
+        </Panel>
+        <WorldPanel />
+      </div>
+    </>
+  )
+}
+
+const Tile = ({ label, value, children }: { label: string; value: number; children?: ReactNode }) => (
+  <div className="border-white/[0.07] px-5 py-3.5 odd:border-r md:border-r md:px-7 md:last:border-r-0 max-md:nth-[n+3]:border-t">
+    <dt className="text-xs text-muted-foreground">{label}</dt>
+    <dd className="mt-0.5 text-xl font-semibold">
+      {short(value)}
+      {children}
+    </dd>
+  </div>
+)
+
+function Leads({ kind, leads }: { kind: (typeof SIGNAL_KINDS)[number]; leads: FactWithPerson[] }) {
+  return (
+    <section className="min-w-0">
+      <h3 className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        <Dot kind={kind} />
+        {SIGNALS[kind].label}
+        <a href={hrefTo('signals', { kind })} className={cn(LINK, 'ml-auto font-normal hover:text-foreground')}>
+          All<span className="sr-only"> {SIGNALS[kind].label.toLowerCase()}</span>
+        </a>
+      </h3>
+      {leads.length === 0 && <p className="py-2 text-sm text-muted-foreground">None yet.</p>}
+      <ul className="-mx-2">
+        {leads.map((l) => (
+          <li key={l.id}>
+            <PersonLink id={l.person.id} className={cn(ROW, 'block px-2 py-2 text-sm')}>
+              <span className="line-clamp-2 break-words">{l.value}</span>
+              <span className="block truncate text-xs text-muted-foreground">{l.person.name}</span>
+            </PersonLink>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function WorldPanel() {
+  const notes = useBrain((s) => s.notes)
+  const updateNote = useBrain((s) => s.updateNote)
+  const open = notes.filter((n) => !n.done && (n.kind === 'task' || n.kind === 'goal'))
+  const groups = [
+    { name: 'Goals', notes: open.filter((n) => n.kind === 'goal') },
+    { name: 'Tasks', notes: open.filter((n) => n.kind === 'task') },
+  ].filter((g) => g.notes.length)
+  return (
+    <Panel title="My world" action={<More to="world">Edit</More>}>
+      {groups.length === 0 && <Note>Write down your goals and tasks in My world. The agents use them to judge what matters.</Note>}
+      {groups.map((g) => (
+        <section key={g.name}>
+          <h3 className="mb-1 text-xs font-medium text-muted-foreground">{g.name}</h3>
+          <ul>
+            {g.notes.slice(0, 5).map((n) => (
+              <li key={n.id}>
+                <label className="flex items-start gap-3 py-1.5 text-sm">
+                  <input type="checkbox" checked={false} onChange={() => void updateNote(n.id, { done: true })} className="mt-0.5 size-4 shrink-0 accent-[#4aa3ff]" />
+                  <span className="min-w-0 break-words">{n.title}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {g.notes.length > 5 && <p className="text-xs text-muted-foreground">and {plural(g.notes.length - 5, 'more', 'more')}</p>}
+        </section>
+      ))}
+    </Panel>
+  )
+}
+
+const Welcome = () => (
+  <div className="absolute inset-x-4 bottom-4 flex max-w-sm flex-col gap-2 rounded-2xl border border-white/10 bg-[#0a121b]/80 p-5 backdrop-blur-xl md:bottom-7 md:left-7">
+    <p className="text-lg font-semibold">Nothing in here yet</p>
+    <Note>Import a LinkedIn or Telegram export and the people in it appear inside the brain.</Note>
+    <Command>pnpm ingest path/to/export</Command>
+    <Note>Or look around a made-up network first.</Note>
+    <Command>pnpm demo</Command>
+  </div>
+)

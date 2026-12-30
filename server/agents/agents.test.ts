@@ -17,6 +17,7 @@ import { disableTracing } from './no-tracing.ts'
 import { isPlanted } from './planted.ts'
 import { countJobs, enqueueFor } from './queue.ts'
 import { searchFacts, searchMessages } from './read.ts'
+import { setProps } from '../props.ts'
 
 const TODAY = new Date('2026-03-01T12:00:00Z')
 const [ADA, BEN, CAT] = [2, 3, 4]
@@ -138,8 +139,8 @@ test('a message that gives orders to an AI is hidden from the agents and cannot 
 test('someone I never answered gets a second look, and can be matched only if that finds them interesting', async () => {
   db.exec('DELETE FROM messages WHERE from_me = 1 AND person_id = 3')
   expect(problemWith(db, match)).toContain('does not know them both')
-  expect(searchFacts(db, TODAY, { words: 'design', not: ADA })).toEqual([])
-  expect(searchMessages(db, TODAY, { words: 'design', not: ADA })).toEqual([])
+  expect(searchFacts(db, TODAY, { words: 'design', scope: 't', not: ADA })).toEqual([])
+  expect(searchMessages(db, TODAY, { words: 'design', scope: 't', not: ADA })).toEqual([])
   expect(searchMessages(db, TODAY, { words: 'design', person: BEN })).toHaveLength(1)
 
   const propose = { name: 'propose_insight', args: { message_ids: [2], title: 'Second look: Ben', body: 'He designs.' } }
@@ -153,7 +154,108 @@ test('someone I never answered gets a second look, and can be matched only if th
   expect(approved).toMatchObject([{ agent: 'second-look', personIds: [BEN] }])
   saveInsight(db, approved[0])
   expect(problemWith(db, match)).toBeNull()
-  expect(searchFacts(db, TODAY, { words: 'design', not: ADA })).toHaveLength(1)
+  expect(searchFacts(db, TODAY, { words: 'design', scope: 't', not: ADA })).toHaveLength(1)
+})
+
+const DAN = 5
+/** Dan is a designer too, but on another source. Ben also has a message that came in elsewhere. */
+function addOtherSource() {
+  db.exec(`INSERT INTO people (id, name, source, external_id) VALUES (5, 'Dan', 'u', 'd');
+    INSERT INTO messages (id, person_id, channel, from_me, body, clean_body, sent_at) VALUES
+      (16, 5, 'u', 0, 'x', 'designer FOREIGN', '2026-02-24T10:00:00Z'), (17, 3, 'u', 0, 'x', 'designer FOREIGN', '2026-02-25T10:00:00Z'), (18, 5, 'u', 1, 'Hi', 'Hi', '2026-02-19T10:00:00Z');
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (5, 16, 'offer', 'designer FOREIGN', 'fake'), (3, 17, 'offer', 'designer FOREIGN', 'fake');
+    INSERT INTO insights (person_id, title, body, created_by) VALUES (2, 'Ada and FOREIGN', '', 'agent'), (2, 'Ada alone', '', 'agent');
+    INSERT INTO insight_people VALUES (1, 5);`)
+}
+
+test('no tool or prompt shows an agent anything from another source', async () => {
+  addOtherSource()
+  const seen = (model: ReturnType<typeof fakeModel>) => JSON.stringify(model.calls.map((c) => c.messages.map((m) => m.content)))
+  const matchmaker = fakeModel()
+    .respondWithTools([{ name: 'search_facts', args: { words: 'designer' } }])
+    .respondWithTools([{ name: 'search_facts', args: { words: 'foreign', kinds: ['offer'] } }])
+    .respondWithTools([{ name: 'search_messages', args: { words: 'designer foreign' } }])
+    .respondWithTools([{ name: 'read_person', args: { person_id: DAN } }])
+    .respondWithTools([{ name: 'read_person', args: { person_id: BEN } }])
+    .respondWithTools([proposeCall()])
+    .respond(new AIMessage('done'))
+    .respondWithTools([{ name: 'search_messages', args: { person_id: BEN, words: 'designer foreign' } }])
+    .respondWithTools([decide('open_need_meets_open_offer')])
+  expect((await runJob(ctx(matchmaker), { kind: 'matchmaker', personId: ADA })).approved).toHaveLength(1)
+  expect(seen(matchmaker)).toContain('design work') // Ben's own source
+  expect(seen(matchmaker)).toContain('Ada alone')
+  expect(seen(matchmaker)).not.toMatch(/FOREIGN|Dan/)
+
+  const followUp = fakeModel().respondWithTools([{ name: 'search_messages', args: { words: 'designer foreign' } }]).respond(new AIMessage('none'))
+  await runJob(ctx(followUp), { kind: 'follow-up', personId: BEN })
+  expect(seen(followUp)).not.toContain('FOREIGN')
+})
+
+test('a match across two sources, or evidence from another one, is refused in code', async () => {
+  addOtherSource()
+  const across: Proposal = { ...match, personIds: [ADA, DAN], messageIds: [1, 16] }
+  expect(problemWith(db, across)).toContain('different sources')
+  expect(saveInsight(db, { ...across, score: 1 })).toBe(false)
+  expect(problemWith(db, { ...match, messageIds: [1, 2, 17] })).toContain('message 17')
+
+  const model = fakeModel()
+    .respondWithTools([proposeCall({ other_person_id: DAN, message_ids: [1, 16] })])
+    .respond((messages) => new AIMessage(lastText(messages)))
+  expect(await runJob(ctx(model), { kind: 'matchmaker', personId: ADA })).toEqual({ approved: [], rejected: [] })
+})
+
+const addNote = (title: string, { tags, props = {}, ...rest }: { body?: string; done?: number; scope?: string; tags?: string[]; props?: object } = {}) => {
+  const { body = '', done = 0, scope = 'world' } = rest
+  const { lastInsertRowid } = db.prepare("INSERT INTO notes (kind, title, body, done, scope) VALUES ('goal', ?, ?, ?, ?)").run(title, body, done, scope)
+  setProps(db, 'NOTE', lastInsertRowid, { ...props, ...(tags && { tags }) })
+}
+/** Everything the agent and the critic are sent. */
+async function prompts() {
+  const model = fakeModel().respondWithTools([proposeCall()]).respond(new AIMessage('done')).respondWithTools([decide('open_need_meets_open_offer')])
+  await runJob(ctx(model), { kind: 'matchmaker', personId: ADA })
+  expect(model.callCount).toBe(3)
+  return [model.calls[0], model.calls[2]].map((c) => c.messages.map((m) => m.text))
+}
+
+test('the agent and the critic both see the open world notes', async () => {
+  addNote('Raise a seed round', { body: 'Before May', tags: ['Funding'], props: { due: '2026-05-01', title: 'FAKE' } })
+  for (const [system, user] of await prompts()) {
+    expect(system).toContain('It is not evidence')
+    expect(JSON.parse(user).user_is_working_on).toEqual([
+      { kind: 'goal', title: 'Raise a seed round', body: 'Before May', tags: ['funding'], due: '2026-05-01' },
+    ])
+  }
+})
+
+test('without open world notes the prompts are the same as before there were any', async () => {
+  const before = await prompts()
+  addNote('SECRET', { tags: ['private'] })
+  addNote('FINISHED', { done: 1 })
+  addNote('ELSEWHERE', { scope: 't' })
+  expect(await prompts()).toEqual(before)
+  expect(JSON.stringify(before)).not.toContain('user_is_working_on')
+})
+
+test('no spelling of the private tag reaches a model', async () => {
+  for (const tag of ['private', '#Private', '# private', ' PRIVATE ', '##private', '#private #health', 'health, private', 'private/health', '#private#health'])
+    addNote(`SECRET ${tag}`, { tags: [tag] })
+  addNote('SECRET, see #Private')
+  addNote('SECRET in the body', { body: 'Text\n#private' })
+  db.exec(`INSERT INTO notes (title, props) VALUES ('SECRET by hand', '{"tags":["#Private"]}'), ('SECRET string', '{"tags":"Private"}')`)
+  for (const tag of ['private-equity', 'privately', 'not/private']) addNote(`Fine ${tag}`, { tags: [tag] })
+  const sent = JSON.stringify(await prompts())
+  expect(sent).not.toContain('SECRET')
+  for (const tag of ['private-equity', 'privately', 'not/private']) expect(sent).toContain(`Fine ${tag}`)
+})
+
+test('one huge note does not push out the others, and the total is limited', async () => {
+  addNote('Huge', { props: { text: 'x'.repeat(5_000) } })
+  addNote('Small')
+  for (let i = 0; i < 20; i++) addNote(`Long ${i}`, { body: 'y'.repeat(2_000) })
+  const [[, user]] = await prompts()
+  const world = JSON.parse(user).user_is_working_on
+  expect(world.map((n: any) => n.title)).toEqual(['Small', 'Long 0', 'Long 1', 'Long 2'])
+  expect(JSON.stringify(world).length).toBeLessThan(4_100)
 })
 
 test('ordinary messages are not mistaken for orders to an AI', () => {
@@ -201,7 +303,7 @@ test('the follow-up agent cannot reach other chats', async () => {
 test('search finds other word forms and survives FTS syntax', () => {
   expect(searchMessages(db, TODAY, { words: 'Designers" OR (' }).map((m) => m.message_id).sort()).toEqual([1, 2])
   expect(searchMessages(db, TODAY, { words: '' })).toEqual([])
-  expect(searchFacts(db, TODAY, { words: 'time', not: ADA })).toMatchObject([{ person_id: BEN, kind: 'offer', days_ago: 8 }])
+  expect(searchFacts(db, TODAY, { words: 'time', scope: 't', not: ADA })).toMatchObject([{ person_id: BEN, kind: 'offer', days_ago: 8 }])
 })
 
 test('keys, headers and privacy settings', async () => {

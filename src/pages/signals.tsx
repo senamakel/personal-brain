@@ -1,0 +1,121 @@
+import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
+import { Answer, CARD, Chip, Dot, Note, PageHeader } from '@/components/panel'
+import { PersonLink } from '@/components/person'
+import { FACT, type FactWithPerson } from '@/lib/api'
+import { jobOf, plural, sourceName } from '@/lib/format'
+import { useQuery } from '@/lib/query'
+import { setParams, useRoute } from '@/lib/router'
+import { kindName, OTHER_KINDS, SIGNAL_KINDS } from '@/lib/signals'
+import { cn } from '@/lib/utils'
+import { useBrain } from '@/store'
+
+type Data = { facts: FactWithPerson[]; total: number } & Record<string, number>
+const FILTER = 'search: $search, scope: $scope, talkedTo: $talkedTo'
+const QUERY = `query ($kinds: [String!], $search: String, $scope: String, $talkedTo: Boolean, $offset: Int, $limit: Int) {
+  facts(kinds: $kinds, ${FILTER}, offset: $offset, limit: $limit) { ${FACT} }
+  total: factCount(kinds: $kinds, ${FILTER})
+  ${SIGNAL_KINDS.map((k) => `${k}: factCount(kinds: ["${k}"], ${FILTER})`).join('\n')}
+}`
+const KINDS = [...SIGNAL_KINDS, ...OTHER_KINDS]
+
+export function Signals() {
+  const scope = useBrain((s) => s.scope)
+  const { params } = useRoute()
+  const page = usePage()
+  const asked = params.get('kind') ?? ''
+  const kind = KINDS.includes(asked) ? asked : null
+  const everyone = params.has('all')
+  const query = useQuery<Data>(QUERY, {
+    kinds: kind ? [kind] : SIGNAL_KINDS,
+    search: params.get('q'),
+    scope,
+    talkedTo: everyone ? null : true,
+    offset: (page - 1) * PAGE_SIZE,
+    limit: PAGE_SIZE,
+  })
+  const show = (kind: string | null) => setParams({ kind, page: null })
+
+  return (
+    <>
+      <PageHeader title="Signals">What people need, offer and plan, and everything else the brain picked up from their messages.</PageHeader>
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Kind" className="flex flex-wrap gap-2">
+          <Chip on={!kind} onClick={() => show(null)}>
+            All three
+          </Chip>
+          {SIGNAL_KINDS.map((k) => (
+            <Chip key={k} on={kind === k} onClick={() => show(k)}>
+              <Dot kind={k} />
+              {kindName(k)}
+              {query.data && <span className="font-normal tabular-nums">{query.data[k].toLocaleString('en')}</span>}
+            </Chip>
+          ))}
+        </div>
+        <select aria-label="Other kinds" className={cn(SELECT, OTHER_KINDS.includes(kind ?? '') && 'border-[#4aa3ff]/60')} value={OTHER_KINDS.includes(kind ?? '') ? kind! : ''} onChange={(e) => show(e.target.value || null)}>
+          <option value="">Other facts</option>
+          {OTHER_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {kindName(k)}
+            </option>
+          ))}
+        </select>
+        <FilterInput label="Search facts" />
+        <label className="flex h-8 items-center gap-2 text-sm text-muted-foreground lg:ml-auto">
+          <input type="checkbox" checked={everyone} onChange={() => setParams({ all: everyone ? null : 1, page: null })} className="size-4 accent-[#4aa3ff]" />
+          Include people I never wrote to
+        </label>
+      </div>
+      <div className={cn(CARD, 'overflow-hidden')}>
+        <Answer query={query}>
+          {({ facts, total }) => (
+            <>
+              {total === 0 ? (
+                <div className="flex flex-col items-start gap-1 p-8">
+                  <Note>Nothing found{everyone ? '' : ' from people you have written to'}.</Note>
+                  {!everyone && <Note>Tick "Include people I never wrote to" to see the rest. It is mostly sales pitches.</Note>}
+                </div>
+              ) : (
+                <table className="w-full table-fixed text-left text-sm">
+                  <caption className="px-4 pt-3 text-left text-xs text-muted-foreground md:px-5">
+                    {plural(total, 'fact')}, newest first
+                  </caption>
+                  <thead className="border-b border-white/[0.07] text-xs text-muted-foreground">
+                    <tr>
+                      <th scope="col" className="w-[5.5rem] py-2.5 pr-2 pl-4 font-medium md:w-36 md:pl-5">Kind</th>
+                      <th scope="col" className="px-2 py-2.5 font-medium">What</th>
+                      <th scope="col" className="w-28 px-2 py-2.5 font-medium max-md:pr-4 md:w-60">Who</th>
+                      <th scope="col" className="hidden w-32 px-2 py-2.5 font-medium lg:table-cell">Source</th>
+                      <th scope="col" className="hidden w-40 px-2 py-2.5 font-medium xl:table-cell">Found by</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {facts.map((f) => (
+                      <tr key={f.id} className="relative border-t border-white/[0.05] align-top transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
+                        <td className="py-2.5 pr-2 pl-4 md:pl-5">
+                          <span className="flex items-center gap-2 text-muted-foreground capitalize">
+                            <Dot kind={f.kind} />
+                            <span className="truncate">{f.kind}</span>
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5 break-words">{f.value}</td>
+                        <td className="px-2 py-2.5 max-md:pr-4">
+                          <PersonLink id={f.person.id} className="after:absolute after:inset-0">
+                            <span className="block truncate font-medium">{f.person.name}</span>
+                          </PersonLink>
+                          <span className="block truncate text-xs text-muted-foreground">{jobOf(f.person)}</span>
+                        </td>
+                        <td className="hidden truncate px-2 py-2.5 text-muted-foreground lg:table-cell">{sourceName(f.person.source)}</td>
+                        <td className="hidden truncate px-2 py-2.5 text-muted-foreground xl:table-cell">{f.origin === 'rule' ? 'A rule' : f.origin}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <Pager page={page} total={total} />
+            </>
+          )}
+        </Answer>
+      </div>
+    </>
+  )
+}

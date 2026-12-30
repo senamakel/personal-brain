@@ -1,13 +1,14 @@
 import type { Db } from '../db.ts'
+import { isPrivate, parseProps } from '../props.ts'
 import { isPlanted } from './planted.ts'
 import { iWroteTo, worthMatching, type AgentName } from './queue.ts'
 
-/** What the agents may read. Always clean_body, never the raw body, and never contact details. */
+/** What the agents may read. Always clean_body, never the raw body, never contact details, and nothing from another source than the person's. */
 const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
   FROM messages m JOIN people p ON p.id = m.person_id`
-const READABLE = `m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
-const FACTS = `SELECT f.person_id AS personId, p.name, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt, m.clean_body AS text
-  FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id
+const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
+const FACTS = `SELECT f.person_id AS personId, p.name, p.source, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt, m.clean_body AS text
+  FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id AND m.channel = p.source
   WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 
 type MessageRow = { id: number; personId: number; name: string; fromMe: number; sentAt: string; text: string }
@@ -48,31 +49,32 @@ export function stems(query: string) {
  * Facts whose value or original message contains the most of these words, then the newest others:
  * people rarely word a need and an offer the same way.
  */
-export function searchFacts(db: Db, today: Date, options: { words: string; kinds?: string[]; not?: number; limit?: number }) {
-  const { words, kinds, not, limit = 20 } = options
+export function searchFacts(db: Db, today: Date, options: { words: string; scope: string; kinds?: string[]; not?: number; limit?: number }) {
+  const { words, scope, kinds, not, limit = 20 } = options
   const rows = db
     .prepare(
       `SELECT *, (SELECT count(*) FROM json_each(?1) AS word WHERE instr(haystack, word.value)) AS hits
        FROM (SELECT f.*, lower(f.value || ' ' || coalesce(f.text, '')) AS haystack FROM (${FACTS}) f)
-       WHERE (?2 IS NULL OR kind IN (SELECT value FROM json_each(?2))) AND personId IS NOT ?3 AND ${worthMatching('personId')}
+       WHERE (?2 IS NULL OR kind IN (SELECT value FROM json_each(?2))) AND personId IS NOT ?3 AND source = ?5 AND ${worthMatching('personId')}
        ORDER BY hits DESC, sentAt DESC LIMIT ?4`,
     )
-    .all(JSON.stringify(stems(words)), kinds?.length ? JSON.stringify(kinds) : null, not ?? null, limit)
+    .all(JSON.stringify(stems(words)), kinds?.length ? JSON.stringify(kinds) : null, not ?? null, limit, scope)
   return (rows as FactRow[]).filter(trusted).map((f) => ({ ...showFact(f, today), message: cut(f.text ?? '', 300) }))
 }
 
 /** Messages matching any of the words, best matches first. */
-export function searchMessages(db: Db, today: Date, options: { words: string; person?: number; not?: number; limit?: number }) {
-  const { words, person, not, limit = 15 } = options
+export function searchMessages(db: Db, today: Date, options: { words: string; scope?: string; person?: number; not?: number; limit?: number }) {
+  const { words, scope, person, not, limit = 15 } = options
   const query = stems(words).map((w) => `"${w}"*`).join(' OR ')
   if (!query) return []
   const rows = db
     .prepare(
       `${MESSAGES} JOIN messages_fts ON messages_fts.rowid = m.id
-       WHERE messages_fts MATCH ?1 AND ${READABLE} AND (?2 IS NULL OR m.person_id = ?2) AND m.person_id IS NOT ?3 AND (?2 IS NOT NULL OR ${worthMatching('p.id')})
+       WHERE messages_fts MATCH ?1 AND ${READABLE} AND (?2 IS NULL OR m.person_id = ?2) AND m.person_id IS NOT ?3 AND (?5 IS NULL OR p.source = ?5)
+         AND (?2 IS NOT NULL OR ${worthMatching('p.id')})
        ORDER BY messages_fts.rank LIMIT ?4`,
     )
-    .all(query, person ?? null, not ?? null, limit)
+    .all(query, person ?? null, not ?? null, limit, scope ?? null)
   return (rows as MessageRow[]).map((m) => showMessage(m, today, 400))
 }
 
@@ -111,16 +113,50 @@ export function readPerson(db: Db, today: Date, id: number, maxMessages = PROFIL
 
 /**
  * Insights that already exist for any of these people. Leaves out the other agents': "tell Bo if you
- * hear of a tenant" must not make an actual tenant for Bo look like old news.
+ * hear of a tenant" must not make an actual tenant for Bo look like old news. Also leaves out those
+ * that involve someone from another source.
  */
 export const readInsights = (db: Db, personIds: number[], agent: AgentName) =>
   db
     .prepare(
       `SELECT title, body, substr(created_at, 1, 10) AS created FROM insights WHERE id IN
-         (SELECT insight_id FROM insight_people WHERE person_id IN (SELECT value FROM json_each(?)))
-         AND (created_by = ? OR created_by NOT IN ('matchmaker', 'follow-up', 'second-look')) ORDER BY id DESC LIMIT 20`,
+         (SELECT insight_id FROM insight_people WHERE person_id IN (SELECT value FROM json_each(?1)))
+         AND (created_by = ?2 OR created_by NOT IN ('matchmaker', 'follow-up', 'second-look')) AND NOT EXISTS (
+           SELECT 1 FROM insight_people i JOIN people p ON p.id = i.person_id WHERE i.insight_id = insights.id
+             AND p.source NOT IN (SELECT source FROM people WHERE id IN (SELECT value FROM json_each(?1))))
+       ORDER BY id DESC LIMIT 20`,
     )
     .all(JSON.stringify(personIds), agent)
 
 export const haveIWrittenTo = (db: Db, person: number) =>
   Boolean((db.prepare(`SELECT ${iWroteTo('?1')} AS yes`).get(person) as { yes: number }).yes)
+
+const WORLD_CHARS = 4_000
+
+/**
+ * What you are working on now, so the agents know what is worth your time. Notes tagged "private"
+ * stay on this computer, and finished ones no longer matter.
+ */
+export function readWorld(db: Db) {
+  const rows = db
+    .prepare("SELECT kind, title, body, props FROM notes WHERE scope = 'world' AND NOT done ORDER BY kind, id")
+    .all() as { kind: string; title: string; body: string; props: string }[]
+  const world = []
+  let size = 0
+  for (const { kind, title, body, ...row } of rows) {
+    const props = parseProps(row.props)
+    if (isPrivate({ title, body, props })) continue
+    // The note's own fields last, so a property called "title" can't replace them.
+    const note = { ...props, kind, title, ...(body && { body: cut(body, 1_000) }) }
+    const length = JSON.stringify(note).length
+    // One huge note shouldn't push out the others.
+    if (size + length > WORLD_CHARS) continue
+    size += length
+    world.push(note)
+  }
+  return world
+}
+
+/** The source a person came from. Agents only look at people from the same one. */
+export const scopeOf = (db: Db, person: number) =>
+  (db.prepare('SELECT source FROM people WHERE id = ?').get(person) as { source: string } | undefined)?.source

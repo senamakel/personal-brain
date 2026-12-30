@@ -1,0 +1,227 @@
+import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
+import { Plus, X } from 'lucide-react'
+import { CARD, Note, PageHeader, Panel, ROW } from '@/components/panel'
+import { PropsEditor } from '@/components/props-editor'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import type { Note as NoteType } from '@/lib/api'
+import { splitTags, tagsOf } from '@/lib/tags'
+import { cn } from '@/lib/utils'
+import { useBrain } from '@/store'
+
+const KINDS = [
+  { kind: 'job', name: 'Job', group: 'Job', hint: 'What you do, and what you are responsible for.' },
+  { kind: 'goal', name: 'Goal', group: 'Goals', hint: 'What you want to be true in a few months.' },
+  { kind: 'task', name: 'Task', group: 'Tasks', hint: 'What you have to get done now.' },
+]
+const isMainKind = (kind: string) => KINDS.some((k) => k.kind === kind)
+
+/** What you are working on now. */
+export function World() {
+  const notes = useBrain((s) => s.notes)
+  const [kind, setKind] = useState('task')
+  const field = useRef<HTMLInputElement>(null)
+  const open = notes.filter((n) => !n.done)
+  const others = open.filter((n) => !isMainKind(n.kind))
+  const done = notes.filter((n) => n.done)
+  const start = (kind: string) => {
+    setKind(kind)
+    field.current?.focus()
+  }
+
+  return (
+    <>
+      <PageHeader title="My world">
+        The agents read these notes to judge what matters to you. A note tagged #private is never sent to a model.
+      </PageHeader>
+      <AddNote kind={kind} setKind={setKind} field={field} />
+      <div className="grid items-start gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
+        {KINDS.map((k) => (
+          <Panel
+            key={k.kind}
+            title={k.group}
+            action={
+              <Button variant="ghost" size="icon-sm" aria-label={`Add a ${k.kind}`} onClick={() => start(k.kind)}>
+                <Plus />
+              </Button>
+            }
+          >
+            <NoteList notes={open.filter((n) => n.kind === k.kind)} hint={k.hint} />
+          </Panel>
+        ))}
+        {others.length > 0 && (
+          <Panel title="Other notes">
+            <NoteList notes={others} />
+          </Panel>
+        )}
+        {done.length > 0 && (
+          <Panel title="Finished">
+            <NoteList notes={done} />
+          </Panel>
+        )}
+      </div>
+    </>
+  )
+}
+
+const NoteList = ({ notes, hint }: { notes: NoteType[]; hint?: string }) =>
+  notes.length === 0 ? (
+    <Note>{hint}</Note>
+  ) : (
+    <ul className="-mx-2">
+      {notes.map((note) => (
+        <NoteRow key={note.id} note={note} />
+      ))}
+    </ul>
+  )
+
+type AddProps = { kind: string; setKind: (kind: string) => void; field: RefObject<HTMLInputElement | null> }
+
+function AddNote({ kind, setKind, field }: AddProps) {
+  const addNote = useBrain((s) => s.addNote)
+  const [text, setText] = useState('')
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!text.trim()) return
+    const { title, tags } = splitTags(text)
+    // Keep anything typed while it was saving.
+    if (await addNote(kind, title, tags)) setText((now) => (now === text ? '' : now))
+  }
+
+  return (
+    <form className={cn(CARD, 'flex max-w-3xl gap-2 p-2')} onSubmit={(e) => void add(e)}>
+      <select
+        aria-label="Kind of note"
+        value={kind}
+        onChange={(e) => setKind(e.target.value)}
+        className="h-10 shrink-0 rounded-xl border border-input bg-[#0f1a25] px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {[...KINDS, { kind: 'note', name: 'Note' }].map((k) => (
+          <option key={k.kind} value={k.kind}>
+            {k.name}
+          </option>
+        ))}
+      </select>
+      <Input
+        ref={field}
+        aria-label="New note"
+        placeholder="What are you working on? #tags work here"
+        enterKeyHint="done"
+        className="h-10 rounded-xl"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <Button type="submit" size="lg" className="h-10 rounded-xl px-3" aria-label="Add note">
+        <Plus /> <span className="hidden sm:block">Add</span>
+      </Button>
+    </form>
+  )
+}
+
+function NoteRow({ note }: { note: NoteType }) {
+  const updateNote = useBrain((s) => s.updateNote)
+  const [editing, setEditing] = useState(false)
+  const row = useRef<HTMLLIElement>(null)
+  const tags = tagsOf(note.props)
+
+  const close = () => {
+    setEditing(false)
+    // Closing removes the focused field, so hand the keyboard back to the row.
+    requestAnimationFrame(() => row.current?.querySelector<HTMLElement>('[data-open]')?.focus())
+  }
+
+  return (
+    <li
+      ref={row}
+      className={cn('flex items-start gap-2.5 rounded-xl px-2', editing && 'my-1 bg-white/5 py-2', note.done && !editing && 'opacity-50')}
+    >
+      <input
+        type="checkbox"
+        aria-label={`Finished: ${note.title}`}
+        checked={note.done}
+        onChange={(e) => void updateNote(note.id, { done: e.target.checked })}
+        className={cn('mt-2.5 size-4 shrink-0 accent-[#4aa3ff] focus-visible:outline-2 focus-visible:outline-ring', editing && 'mt-2')}
+      />
+      {editing ? (
+        <NoteEditor note={note} onClose={close} />
+      ) : (
+        <button data-open type="button" aria-expanded={false} className={cn(ROW, 'min-w-0 flex-1 px-1.5 py-2 text-left text-sm')} onClick={() => setEditing(true)}>
+          <span className={cn('block break-words', note.done && 'line-through')}>{note.title}</span>
+          {note.body && <span className="line-clamp-2 break-words whitespace-pre-line text-muted-foreground">{note.body}</span>}
+          {(tags.length > 0 || !(isMainKind(note.kind) || note.kind === 'note')) && (
+            <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs break-all text-muted-foreground">
+              {!isMainKind(note.kind) && note.kind !== 'note' && <span>{note.kind}</span>}
+              {tags.map((tag) => (
+                <span key={tag}>#{tag}</span>
+              ))}
+            </span>
+          )}
+        </button>
+      )}
+    </li>
+  )
+}
+
+/** Saves when you leave a field, so closing or switching away never loses text. */
+function NoteEditor({ note, onClose }: { note: NoteType; onClose: () => void }) {
+  const updateNote = useBrain((s) => s.updateNote)
+  const deleteNote = useBrain((s) => s.deleteNote)
+  const [title, setTitle] = useState(note.title)
+  const [body, setBody] = useState(note.body)
+  const [sure, setSure] = useState(false)
+
+  const save = async () => {
+    const split = title === note.title || !title.trim() ? { title: note.title, tags: [] } : splitTags(title)
+    setTitle(split.title)
+    if (split.title === note.title && body === note.body && !split.tags.length) return true
+    const saved = await updateNote(note.id, { title: split.title, body }, split.tags)
+    if (!saved) setTitle(title)
+    return saved
+  }
+  const saveAndClose = async () => {
+    if (await save()) onClose()
+  }
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') void saveAndClose()
+  }
+
+  return (
+    <div role="group" aria-label={`Edit ${note.title}`} className="flex min-w-0 flex-1 flex-col gap-2" onKeyDown={onKeyDown}>
+      <form
+        className="flex gap-1"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void saveAndClose()
+        }}
+      >
+        <Input autoFocus aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => void save()} />
+        <Button type="submit" variant="ghost" size="icon" aria-label="Save and close">
+          <X />
+        </Button>
+      </form>
+      <textarea
+        aria-label="Details"
+        placeholder="Details"
+        rows={3}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        onBlur={() => void save()}
+        className="field-sizing-content max-h-60 min-h-16 w-full rounded-lg border border-input bg-input/30 px-2.5 py-1.5 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+      />
+      <PropsEditor on="NOTE" id={note.id} props={note.props} name={note.title} />
+      <Button
+        variant={sure ? 'destructive' : 'ghost'}
+        size="sm"
+        className="self-start"
+        onBlur={() => setSure(false)}
+        onClick={async () => {
+          if (!sure) return setSure(true)
+          await deleteNote(note.id)
+        }}
+      >
+        {sure ? 'Delete for good?' : 'Delete'}
+      </Button>
+    </div>
+  )
+}

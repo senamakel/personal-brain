@@ -8,3 +8,14 @@ export const SIGNALS = {
 export type SignalKind = keyof typeof SIGNALS
 export const SIGNAL_KINDS = Object.keys(SIGNALS) as SignalKind[]
 export const isSignal = (kind: string): kind is SignalKind => Object.hasOwn(SIGNALS, kind)
+
+/** Every other kind of fact, in the order they are offered as filters. */
+export const OTHER_KINDS = ['relationship', 'interest', 'skill', 'location', 'role', 'company', 'link', 'email', 'phone']
+
+const PLURALS: Record<string, string> = { company: 'Companies' }
+export const kindName = (kind: string) =>
+  isSignal(kind) ? SIGNALS[kind].label : (PLURALS[kind] ?? `${kind.charAt(0).toUpperCase()}${kind.slice(1)}s`)
+
+/** People and facts that carry no signal. */
+export const NEUTRAL = '#6d8ba5'
+export const kindColor = (kind: string) => (isSignal(kind) ? SIGNALS[kind].color : NEUTRAL)

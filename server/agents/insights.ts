@@ -24,10 +24,11 @@ export function problemWith(db: Db, p: Proposal): string | null {
   const people = JSON.stringify(p.personIds)
   const found = db
     .prepare(
-      `SELECT count(*) AS n FROM people WHERE id IN (SELECT value FROM json_each(?)) AND NOT (source = 'manual' AND external_id IS 'me')`,
+      `SELECT count(*) AS n, count(DISTINCT source) AS scopes FROM people WHERE id IN (SELECT value FROM json_each(?)) AND NOT (source = 'manual' AND external_id IS 'me')`,
     )
-    .get(people) as { n: number }
+    .get(people) as { n: number; scopes: number }
   if (found.n !== new Set(p.personIds).size) return 'no such person'
+  if (found.scopes > 1) return 'the two people are from different sources'
 
   if (p.agent === 'matchmaker') {
     const known = db.prepare(`SELECT count(*) AS n FROM people p WHERE id IN (SELECT value FROM json_each(?)) AND ${worthMatching('p.id')}`)
@@ -35,7 +36,10 @@ export function problemWith(db: Db, p: Proposal): string | null {
   }
 
   if (p.messageIds.length === 0) return 'cite the message ids that prove it'
-  const cite = db.prepare('SELECT person_id AS personId, from_me AS fromMe, clean_body AS text FROM messages WHERE id = ? AND clean_body IS NOT NULL')
+  const cite = db.prepare(
+    `SELECT m.person_id AS personId, m.from_me AS fromMe, m.clean_body AS text FROM messages m JOIN people p ON p.id = m.person_id
+     WHERE m.id = ? AND m.clean_body IS NOT NULL AND m.channel = p.source`,
+  )
   const spoke = new Set<number>()
   for (const id of p.messageIds) {
     const message = cite.get(id) as { personId: number; fromMe: number; text: string } | undefined
