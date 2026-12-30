@@ -2,12 +2,13 @@
 
 # Superbrain
 
-**Everything you ever wrote, in one place, with agents working on it.**
+**The person you need is already in your phone. You just never wrote back.**
 
-Superbrain reads your chats, mail, meetings and notes straight off your machine and gets to know your whole life.<br />
-Its agents then find who to talk to, what you promised and what you missed, and you can ask it anything.<br />
-Your data stays in one file on your computer. Years of it cost less than $10 to go through.<br />
-Use a model on your own computer, and not a word ever leaves it.
+Superbrain reads your whole life: your chats, your mail, your meetings, the notes you never opened again.<br />
+It remembers the deck you promised in June and the old friend who is hiring. Then its agents tell you who to write to today.
+
+It lives on your computer and reads straight off it. Going through years of your life costs less than $10.<br />
+Run the AI model at home too, and not a word ever leaves the house.
 
 <img src="docs/assets/logos/linkedin.svg" alt="LinkedIn" title="LinkedIn" width="34" height="34" />&nbsp;&nbsp;
 <img src="docs/assets/logos/whatsapp.svg" alt="WhatsApp" title="WhatsApp" width="34" height="34" />&nbsp;&nbsp;
@@ -41,7 +42,7 @@ Use a model on your own computer, and not a word ever leaves it.
 
 </div>
 
-## You already know the right person
+## You can't remember everyone
 
 The investor you need might be sitting in a LinkedIn message you never answered. An old colleague may be hiring for exactly the job your friend is
 looking for. You just can't remember ten years of conversations, and they are scattered over a dozen apps that don't talk to each other.
