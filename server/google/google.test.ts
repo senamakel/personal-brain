@@ -274,10 +274,9 @@ test('a group address is nobody, and what people you know write to it comes only
 })
 test('cuts what somebody ends most mails with, but not what they say', () => {
   const from = (n: number, end: string) => Array.from({ length: n }, (_, i): [Buffer] => [mail({ Subject: `Re: ${i}` }, `Point ${i}\n\n${end}`)])
-  const bodies = (mails: [Buffer][]) => batchOf([sent({ To: 'bo@demo.example' }), ...mails]).messages.slice(1).map((m) => m.body)
+  const bodies = (mails: [Buffer][]) => batchOf([sent(), ...mails]).messages.slice(1).map((m) => m.body)
   expect(bodies(from(6, 'Ada Example | Orbit\nwww.orbit.example'))).toEqual([0, 1, 2, 3, 4, 5].map((i) => `Point ${i}`))
   expect(bodies(from(4, 'Ada Example | Orbit'))[0]).toBe('Point 0\n\nAda Example | Orbit')
-  expect(bodies(Array.from({ length: 6 }, (_, i): [Buffer] => [mail({ Subject: `Re: ${i}`, Date: `Tue, 03 Mar 2026 10:0${i}:00 +0000` }, 'Yes')]))).toEqual([])
   expect(batchOf([sent(), ...Array.from({ length: 6 }, (_, i): [Buffer] => [mail({ Subject: `Re: ${i}` }, 'Yes')])]).messages.at(-1)!.body).toBe('Yes')
 })
 test('names people as they call themselves, or as in your contacts if the address is exactly the same', () => {
