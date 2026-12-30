@@ -32,3 +32,8 @@ and never commit them.
 
 Importers (LinkedIn, Telegram, WhatsApp, etc.) and a built-in agent runner. For now, point
 any coding agent at this repo; `AGENTS.md` tells it how to use the data.
+
+## License
+
+[GPL-3.0](LICENSE). Use it, change it, share it; if you distribute a modified version, it
+has to stay open under the same license.
