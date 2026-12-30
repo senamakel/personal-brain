@@ -16,13 +16,10 @@ import { flushTraces, startTracing } from '../tracing.ts'
 import { LIMITS } from './agent.ts'
 import { decide } from './changes.ts'
 import { checkCitations, CitationFilter, nothingSeen, remember } from './cite.ts'
+import { fakeModel, type Request, type Turn } from './fixtures.ts'
 import { chatHandler } from './http.ts'
 import { deleteChat, knownLinks, listChats, markChatTraced, readMessages, renameChat } from './store.ts'
 import { runSql } from './sql.ts'
-
-/** What the fake model does next: say something, or call tools. */
-type Turn = { say?: string; call?: [name: string, args: object][]; tokens?: number; status?: number; forever?: boolean }
-type Request = { messages: { role: string; content: string; tool_calls?: { function: { name: string } }[] }[]; tool_choice?: string }
 
 let dir: string
 let db: Db
@@ -62,30 +59,7 @@ beforeEach(async () => {
   turns = []
   asked = []
   hungUp = false
-  modelUrl = await listen(
-    createServer(async (req, res) => {
-      let body = ''
-      for await (const chunk of req) body += chunk
-      asked.push(JSON.parse(body))
-      const turn = turns.shift() ?? { say: 'Nothing left to say.' }
-      if (turn.status) return void res.writeHead(turn.status, { 'content-type': 'application/json' }).end('{"error":{"message":"SECRET DETAIL"}}')
-      res.on('close', () => (hungUp ||= !res.writableFinished))
-      res.writeHead(200, { 'content-type': 'text/event-stream' })
-      const send = (more: object) => void res.write(`data: ${JSON.stringify({ id: `m${asked.length}`, object: 'chat.completion.chunk', model: 'fake', ...more })}\n\n`)
-      const delta = (d: object) => send({ choices: [{ index: 0, delta: d, finish_reason: null }] })
-      while (turn.forever && !res.destroyed) {
-        delta({ content: 'on and on ' })
-        await wait(10)
-      }
-      // In small pieces, so that citations arrive cut in two.
-      for (const piece of turn.say?.match(/[^]{1,5}/g) ?? []) delta({ content: piece })
-      turn.call?.forEach(([name, args], index) => delta({ tool_calls: [{ index, id: `call-${asked.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }))
-      send({ choices: [{ index: 0, delta: {}, finish_reason: turn.call ? 'tool_calls' : 'stop' }] })
-      const tokens = turn.tokens ?? 100
-      send({ choices: [], usage: { prompt_tokens: tokens - 10, completion_tokens: 10, total_tokens: tokens, cost: 0.001 } })
-      res.end('data: [DONE]\n\n')
-    }),
-  )
+  modelUrl = await listen(fakeModel({ next: () => turns.shift(), onAsked: (request) => asked.push(request), hungUp: () => (hungUp = true) }))
   api = await serve()
 })
 afterEach(() => {

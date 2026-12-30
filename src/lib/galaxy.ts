@@ -8,9 +8,10 @@ import { toDate } from '@/lib/format'
  * form the halo. Everyone in a topic shares one spiral arm, which is their constellation.
  */
 export type Star = { id: string; index: number; x: number; y: number; z: number; place: 'me' | 'talked' | 'heard' | 'quiet'; topic: string | null }
-/** Which part of the circle it has, and its hue. */
-export type Arm = { angle: number; width: number; color: string }
-export type Constellation = { name: string; people: string[]; lines: [Star, Star][]; label: Point } & Arm
+export type Constellation = { name: string; people: string[]; lines: [Star, Star][]; label: Point; color: string }
+/** A source, with people or else only notes */
+export type Network = { source: string; count: number; notes: boolean }
+export type Planet = Network & { at: Point }
 export type Ring = { radius: number; label: string }
 export type Galaxy = { stars: Star[]; byId: Map<string, Star>; constellations: Constellation[]; rings: Ring[] }
 type Point = { x: number; y: number; z: number }
@@ -24,8 +25,8 @@ const BRIGHTEST = 11
 const DAY = 86_400_000
 const RINGS: [number, string][] = [[30, '1 month ago'], [182, '6 months ago'], [365, '1 year ago'], [3 * 365, '3 years ago'], [6 * 365, '6 years ago']]
 
-/** One for each constellation. None is close to the orange, green and pink of needs, offers and plans. */
-const HUES = ['#4f9bff', '#a978ff', '#2fc9ea', '#d97bff', '#6a7bff', '#8ad4ff', '#c4a0ff', '#38a3c9']
+/** The colour of the people in each constellation. None is close to the orange, green and pink of needs, offers and plans. */
+const HUES = ['#3d9bff', '#b45cff', '#22d3ee', '#f08cff', '#6366ff', '#e8e05a', '#8ad4ff', '#d0a8ff', '#1fa2c4']
 export const armColor = (i: number) => HUES[i % HUES.length]
 
 /** Between 0 and 1, always the same for the same person, so nobody jumps around between visits. */
@@ -40,6 +41,11 @@ export function chance(id: string, salt: number) {
 export const twist = (radius: number) => 1.25 * Math.log(radius / TALKED[0])
 const at = (radius: number, angle: number, y = 0): Point => ({ x: Math.cos(angle) * radius, y, z: Math.sin(angle) * radius })
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+
+const ORBIT = 50
+/** The sources go around you like planets, a little above the stars, biggest first. */
+export const orbit = (networks: Network[]): Planet[] =>
+  networks.map((n, i) => ({ ...n, at: at(ORBIT, ((i + 0.5) / networks.length) * Math.PI * 2, 6) }))
 
 /** Joins the stars with the shortest lines that connect them all. */
 function join(stars: Star[]) {
@@ -105,7 +111,7 @@ export function layOut(people: GraphPerson[], topics: Topic[], now = Date.now())
     const members = t.people.map((id) => byId.get(id)!).filter((s) => s.place === 'talked')
     members.sort((a, b) => people[b.index].messageCount - people[a.index].messageCount)
     for (const s of members) if (picked.length < BRIGHTEST && picked.every((o) => distance(o, s) > 8)) picked.push(s)
-    return { ...t, angle: angles[i], width: (share[i] / total) * Math.PI * 2, color: armColor(i), lines: join(picked), label: at(EDGE * 0.88, angles[i] + twist(EDGE * 0.88), 5) }
+    return { ...t, color: armColor(i), lines: join(picked), label: at(EDGE * 0.88, angles[i] + twist(EDGE * 0.88), 5) }
   })
 
   const rings: Ring[] = []

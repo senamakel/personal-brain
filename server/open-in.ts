@@ -1,3 +1,5 @@
+import type { Db } from './db.ts'
+
 export type OpenIn = { app: string; label: string; url: string }
 type Someone = { source: string; external_id: string | null; email: string | null; phone?: string | null; /** Your own address, for Gmail */ account?: string | null }
 
@@ -26,4 +28,19 @@ export function openIn({ source, external_id: id, email, phone, account }: Someo
     if (known && PHONE.test(known)) return text(known)
   }
   return null
+}
+
+/** The account of yours the latest mail with somebody came through, or else one that knows them. On a connection from forAi no account has an address. */
+export const mailboxOf = (db: Db, person: number) =>
+  db.prepare(`SELECT handle FROM accounts WHERE id = coalesce((SELECT account_id FROM direct_messages WHERE person_id = ?1 AND account_id IS NOT NULL ORDER BY sent_at DESC LIMIT 1),
+    (SELECT min(account_id) FROM person_accounts WHERE person_id = ?1))`).get(person)?.handle as string | null | undefined
+
+/**
+ * The same for a row of "people". The number from their address book is only looked for if nothing else fits. The link holds your own address if you
+ * give it as `account`, so never do that for anything a model reads.
+ */
+export function openInOf(db: Db, { id, source, external_id, email }: Omit<Someone, 'phone' | 'account'> & { id: number }, account?: string | null) {
+  const known = { source, external_id, email, account }
+  return openIn(known)
+    ?? openIn({ ...known, phone: db.prepare("SELECT value FROM facts WHERE person_id = ? AND kind = 'phone' AND message_id IS NULL ORDER BY id LIMIT 1").get(id)?.value as string | undefined })
 }

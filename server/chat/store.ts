@@ -87,6 +87,10 @@ export const showParts = (db: Db, parts: Part[]): ShownPart[] =>
     return change ? [{ type: 'change', change }] : []
   })
 
+/** What an answer costs has a row of its own, also one that belongs to no conversation, see mcp/ask.ts. */
+export const addUsage = (db: Db, model: string) => Number(db.prepare('INSERT INTO chat_usage (model) VALUES (?)').run(model).lastInsertRowid)
+export const saveUsage = (db: Db, id: number, { tokens, cost }: { tokens: number; cost: number }) => void db.prepare('UPDATE chat_usage SET tokens = ?, cost = ? WHERE id = ?').run(tokens, cost, id)
+
 /**
  * Stores a question and an empty answer to it. With `replaceFrom`, that message and everything after it goes
  * first: that is how editing and trying again work.
@@ -100,7 +104,7 @@ export function startAnswer(db: Db, question: { chatId: number | null; text: str
     db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(now, chatId)
     const add = db.prepare('INSERT INTO chat_messages (chat_id, role, parts, status, usage_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     const questionId = Number(add.run(chatId, 'user', JSON.stringify([{ type: 'text', text }]), 'done', null, now).lastInsertRowid)
-    const usageId = Number(db.prepare('INSERT INTO chat_usage (model) VALUES (?)').run(model).lastInsertRowid)
+    const usageId = addUsage(db, model)
     const answerId = Number(add.run(chatId, 'assistant', '[]', 'running', usageId, now).lastInsertRowid)
     return { chatId, questionId, answerId, usageId }
   })
@@ -108,7 +112,7 @@ export function startAnswer(db: Db, question: { chatId: number | null; text: str
 
 export function saveAnswer(db: Db, ids: { answerId: number; usageId: number }, answer: { parts: Part[]; status: Status; note: string | null; tokens: number; cost: number }) {
   transaction(db, () => {
-    db.prepare('UPDATE chat_usage SET tokens = ?, cost = ? WHERE id = ?').run(answer.tokens, answer.cost, ids.usageId)
+    saveUsage(db, ids.usageId, answer)
     // Does nothing if the conversation was deleted meanwhile.
     db.prepare('UPDATE chat_messages SET parts = ?, status = ?, note = ? WHERE id = ?').run(JSON.stringify(answer.parts), answer.status, answer.note, ids.answerId)
   })

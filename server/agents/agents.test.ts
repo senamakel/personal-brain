@@ -253,13 +253,13 @@ test('no spelling of the private tag reaches a model', async () => {
 })
 
 test('one huge note does not push out the others, and the total is limited', async () => {
-  addNote('Huge', { props: { text: 'x'.repeat(5_000) } })
+  addNote('Huge', { props: { text: 'x'.repeat(6_000) } })
   addNote('Small')
   for (let i = 0; i < 20; i++) addNote(`Long ${i}`, { body: 'y'.repeat(2_000) })
   const [[, user]] = await prompts()
   const world = JSON.parse(user).user_is_working_on
-  expect(world.map((n: any) => n.title)).toEqual(['Small', 'Long 0', 'Long 1', 'Long 2'])
-  expect(JSON.stringify(world).length).toBeLessThan(4_100)
+  expect(world.map((n: any) => n.title)).toEqual(['Small', 'Long 0', 'Long 1', 'Long 2', 'Long 3'])
+  expect(JSON.stringify(world).length).toBeLessThan(5_100)
 })
 
 test('ordinary messages are not mistaken for orders to an AI', () => {

@@ -75,6 +75,7 @@ function main() {
   console.log(`
 Dashboard  http://localhost:${process.env.WEB_PORT ?? 5173}
 GraphQL    http://localhost:${process.env.API_PORT ?? 4000}/graphql
+MCP        http://localhost:4100/mcp (for Claude and others: turn it on and make a key on the MCP page)
 Langfuse   http://localhost:${process.env.LANGFUSE_PORT ?? 3300} (me@brain.local, password in .env.langfuse.local)
 
 docker compose logs -f api web          what the app is doing

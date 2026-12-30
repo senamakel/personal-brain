@@ -16,7 +16,7 @@ and sends small AI agents to find the intros, promises and people worth your tim
 
 <br />
 
-<img src="docs/assets/galaxy.webp" alt="A turning spiral galaxy where every star is a person. Named constellations such as Investors and AI light up one after the other." width="940" />
+<img src="docs/assets/galaxy.webp" alt="A turning spiral galaxy where every star is a person. The logos of LinkedIn, WhatsApp, Gmail, Slack, Telegram, Notion and more go around the middle. Named constellations such as Investors and AI light up one after the other." width="940" />
 
 <sub>Every star is someone you know, and you are the one in the middle. Everybody in these pictures is made up.</sub>
 
@@ -156,7 +156,7 @@ under **My world**, and they use it to judge what is worth your time.
 
 ## Your data stays yours
 
-- Your messages live in one SQLite file on your computer. The app only listens on localhost.
+- Your messages live in one SQLite file on your computer. The app only listens on localhost. Only the [MCP server](docs/mcp.md), which needs a key, can be opened to a network, if you choose to.
 - Cleaned messages do go to a model when you run the AI steps. On OpenRouter, only to hosts that don't keep them or
   train on them. Use a local model and they never leave your computer.
 - You decide what AI may read, per source and per person. A new source is off until you switch it on. [How it works](docs/guide.md#keep-people-and-sources-away-from-ai)
@@ -165,6 +165,12 @@ under **My world**, and they use it to judge what is worth your time.
 
 Passwords, API keys, private keys, wallet recovery phrases and card numbers are cut out before anything is stored. A password that looks like a normal word, and isn't called one, can still slip through.
 The [guide](docs/guide.md) has the details.
+
+## Connect Claude to it
+
+Let Claude Code, Claude Desktop or another assistant look things up in your brain over MCP. It can only read, sees nothing you keep away from AI, and
+needs a key that you make on the **MCP** page. By default only this computer can reach it. Your other devices can too, through Tailscale. What the assistant
+reads goes to the company behind it. [How to set it up](docs/mcp.md)
 
 ## Point your own agent at it
 

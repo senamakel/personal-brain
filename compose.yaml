@@ -1,7 +1,7 @@
 # The whole app plus a private Langfuse. Start it with "pnpm stack", which first creates
 # .env.langfuse.local with random passwords and keys. After that, "docker compose up" works too.
 #
-# Everything is published on 127.0.0.1 only. The databases and the Langfuse worker hold private chats,
+# Everything is published on 127.0.0.1 only, except the MCP server if you set MCP_BIND: it asks for a key, and nothing else does. The databases and the Langfuse worker hold private chats,
 # so they are on a network without a way out to the internet.
 
 x-app: &app
@@ -15,6 +15,23 @@ x-app: &app
     - ./vite.config.ts:/app/vite.config.ts:ro
     - ./tsconfig.json:/app/tsconfig.json:ro
     - ${BRAIN_DATA:-./data}:/app/data
+
+# For the chat and for search by meaning, which only use a model when you ask something. See docs/chat.md and docs/guide.md.
+x-models: &models
+  OPENROUTER_API_KEY:
+  LLM_BASE_URL:
+  LLM_API_KEY:
+  LLM_MODEL:
+  LLM_PROVIDER:
+  AGENT_MODEL:
+  AGENT_PROVIDER:
+  CHAT_MODEL:
+  CHAT_PROVIDER:
+  EMBED_BASE_URL:
+  EMBED_API_KEY:
+  EMBED_MODEL:
+  EMBED_DIMENSIONS:
+  EMBED_PROVIDER:
 
 # These spend money, so they only run when you ask: docker compose run --rm worker --once
 x-job: &job
@@ -75,28 +92,40 @@ services:
     networks: [app, langfuse]
     env_file: .env.langfuse.local
     environment:
+      <<: *models
       BRAIN_HOST: 0.0.0.0
       BRAIN_LANGFUSE_URL: http://langfuse-web:3000
       LANGFUSE_PORT: ${LANGFUSE_PORT:-3300}
-      # For the chat and for search by meaning, which only use a model when you ask something. See docs/chat.md and docs/guide.md.
-      OPENROUTER_API_KEY:
-      LLM_BASE_URL:
-      LLM_API_KEY:
-      LLM_MODEL:
-      LLM_PROVIDER:
-      AGENT_MODEL:
-      AGENT_PROVIDER:
-      CHAT_MODEL:
-      CHAT_PROVIDER:
-      EMBED_BASE_URL:
-      EMBED_API_KEY:
-      EMBED_MODEL:
-      EMBED_DIMENSIONS:
-      EMBED_PROVIDER:
     ports: ["127.0.0.1:${API_PORT:-4000}:4000"]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  # What an assistant such as Claude connects to, see docs/mcp.md. A process and a port of its own, because it is the only
+  # part that may be opened to a network. Without a key from the dashboard it answers nothing.
+  mcp:
+    <<: *app
+    command: node --watch server/mcp/index.ts
+    volumes:
+      - ./server:/app/server:ro
+      - ${BRAIN_DATA:-./data}:/app/data
+    networks: [app, langfuse]
+    env_file: .env.langfuse.local
+    environment:
+      <<: *models
+      BRAIN_HOST: 0.0.0.0 # inside the container. MCP_BIND decides who can reach it.
+      BRAIN_LANGFUSE_URL: http://langfuse-web:3000
+      LANGFUSE_PORT: ${LANGFUSE_PORT:-3300}
+      # So that the dashboard can show how it is published
+      MCP_BIND: ${MCP_BIND:-127.0.0.1}
+      MCP_HOSTS:
+    ports: ["${MCP_BIND:-127.0.0.1}:4100:4100"]
+    healthcheck:
+      # Refusing a request is what it should do: without a key, or with any while it is switched off.
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4100/mcp').then((r) => process.exit([401, 503].includes(r.status) ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
       start_period: 30s
       start_interval: 1s
 

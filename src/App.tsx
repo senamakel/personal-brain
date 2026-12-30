@@ -6,6 +6,7 @@ import { PAGES, Shell } from '@/components/shell'
 import { useRoute } from '@/lib/router'
 import { Groups } from '@/pages/groups'
 import { Insights } from '@/pages/insights'
+import { Mcp } from '@/pages/mcp'
 import { Notes } from '@/pages/notes'
 import { Overview } from '@/pages/overview'
 import { People } from '@/pages/people'
@@ -16,7 +17,7 @@ import { Usage } from '@/pages/usage'
 import { World } from '@/pages/world'
 import { useBrain } from '@/store'
 
-const VIEWS: Record<string, () => React.ReactNode> = { chat: ChatPage, insights: Insights, people: People, groups: Groups, signals: Signals, world: World, sources: Sources, pipelines: Pipelines, usage: Usage }
+const VIEWS: Record<string, () => React.ReactNode> = { chat: ChatPage, insights: Insights, people: People, groups: Groups, signals: Signals, world: World, sources: Sources, pipelines: Pipelines, usage: Usage, mcp: Mcp }
 
 /** Pages that other pages link to, but that aren't in the menu. */
 const UNLISTED = [{ path: 'notes', name: 'Notes from other apps', view: Notes }]

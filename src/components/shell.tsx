@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, Radio, Target, Users, UsersRound, Workflow, X } from 'lucide-react'
+import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, Plug, Radio, Target, Users, UsersRound, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
@@ -23,6 +23,7 @@ export const PAGES = [
   { path: 'sources', name: 'Sources', icon: Database, color: '#ff8a3d' },
   { path: 'pipelines', name: 'Pipelines', icon: Workflow, color: '#6d8bff' },
   { path: 'usage', name: 'Usage', icon: Gauge, color: '#2dd4bf' },
+  { path: 'mcp', name: 'MCP', icon: Plug, color: '#a3e635' },
 ]
 
 function Nav({ current }: { current: string }) {

@@ -179,15 +179,18 @@ export const readInsights = (db: Db, personIds: number[], agent: AgentName) =>
 export const haveIWrittenTo = (db: Db, person: number) =>
   Boolean((db.prepare(`SELECT ${iWroteTo('?1')} AS yes`).get(person) as { yes: number }).yes)
 
-const WORLD_CHARS = 4_000
+const WORLD_CHARS = 5_000
 
 /**
  * What you are working on now, so the agents know what is worth your time. Notes tagged "private"
- * stay on this computer, and finished ones no longer matter.
+ * stay on this computer, and finished ones no longer matter. Goals and tasks come first, in case there isn't room for all.
  */
 export function readWorld(db: Db) {
   const rows = db
-    .prepare("SELECT kind, title, body, props FROM notes WHERE scope = 'world' AND NOT done ORDER BY kind, id")
+    .prepare(
+      `SELECT kind, title, body, props FROM notes WHERE scope = 'world' AND NOT done
+       ORDER BY CASE kind WHEN 'goal' THEN 0 WHEN 'task' THEN 1 WHEN 'job' THEN 2 ELSE 3 END, kind, id`,
+    )
     .all() as { kind: string; title: string; body: string; props: string }[]
   const world = []
   let size = 0
@@ -195,7 +198,9 @@ export function readWorld(db: Db) {
     const props = parseProps(row.props)
     if (isPrivate({ title, body, props })) continue
     // The note's own fields last, so a property called "title" can't replace them.
-    const note = { ...props, kind, title, ...(body && { body: cut(body, 1_000) }) }
+    // Links are for you: a model can't open them, and they would take the place of other notes.
+    const told = Object.fromEntries(Object.entries(props).filter(([, value]) => !(typeof value === 'string' && /^https?:\/\/\S+$/.test(value))))
+    const note = { ...told, kind, title, ...(body && { body: cut(body, 1_000) }) }
     const length = JSON.stringify(note).length
     // One huge note shouldn't push out the others.
     if (size + length > WORLD_CHARS) continue

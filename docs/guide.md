@@ -9,10 +9,12 @@ Needs Node 24+ and pnpm.
 ```sh
 pnpm install
 pnpm dev    # UI on http://localhost:5173, GraphQL on http://localhost:4000/graphql
+pnpm mcp    # lets Claude and others read it, see mcp.md
 pnpm demo   # the same with a made-up network, on http://localhost:5174 (separate database)
 ```
 
-In the galaxy, you are the star in the middle and the sooner you last talked to someone, the closer
+The logos around you in the galaxy are your sources: click one to see only its people, or its notes if it has no people.
+You are the star in the middle and the sooner you last talked to someone, the closer
 they are. People with something in common share an arm, joined as a constellation: click its name to
 light it up. Give someone a `topic: Climate` property to put them in a constellation of your own.
 Orange people need something, green ones offer something and pink ones have plans. Arcs are introductions
@@ -50,7 +52,7 @@ while Docker is running. To switch:
 # to Docker: stop "pnpm dev" with Ctrl-C, then
 pnpm stack
 # and back
-docker compose stop api web
+docker compose stop api web mcp
 pnpm dev
 ```
 
@@ -271,7 +273,7 @@ evidence. Finished notes are left out, and so is any note tagged `#private` (or 
 
 ## Privacy
 
-The API has no authentication, so it only listens on localhost. So does Langfuse, with its telemetry and sign-up off. Keep exports in `data/`
+The API has no authentication, so it only listens on localhost. Only the MCP server can be opened to a network, and it needs a key, see [mcp.md](mcp.md). Langfuse also only listens on localhost, with its telemetry and sign-up off. Keep exports in `data/`
 and never commit them.
 
 ## Not built yet

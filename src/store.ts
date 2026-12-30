@@ -121,7 +121,9 @@ export const useBrain = create<BrainState>()(
           if (get().graphLoaded) return
           try {
             const { graph } = await gql<{ graph: { people: (GraphPerson & { tags: string[] })[]; connections: Connection[]; topics: Topic[] } }>(
-              `{ graph { people { id name: displayName company role source isMe tags messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt } connections { id source target strength } ${TOPICS} } }`,
+              `{ graph { people { id name: displayName company role source isMe tags messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt } connections { source target } ${TOPICS} } }`,
+              undefined,
+              true,
             )
             set({
               people: graph.people.map(({ tags: _, ...p }) => p),

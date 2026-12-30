@@ -1,5 +1,5 @@
 import { accountResolvers, accountTypes, withAccounts } from './account-schema.ts'
-import { openIn } from './open-in.ts'
+import { mailboxOf, openInOf } from './open-in.ts'
 import { hideSecrets } from './ingest/secrets.ts'
 import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.ts'
 import { GraphQLError, GraphQLScalarType } from 'graphql'
@@ -7,11 +7,12 @@ import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
 import { inheritPrivate } from './ai/access.ts'
 import { aiResolvers, aiTypes } from './ai/schema.ts'
-import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
+import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, PEOPLE_WITH_CONTACT, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { chatResolvers, chatTypes } from './chat/schema.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
-import { eventResolvers, eventTypes, MET } from './events.ts'
+import { eventResolvers, eventTypes } from './events.ts'
+import { mcpResolvers, mcpTypes } from './mcp/schema.ts'
 import { noteResolvers, noteTypes } from './notes.ts'
 import { rebuild } from './documents/build.ts'
 import { documentResolvers, documentTypes } from './documents/schema.ts'
@@ -273,27 +274,20 @@ const withProps = {
 const toFtsQuery = (q: string) =>
   q.split(/\s+/).filter(Boolean).map((w) => `"${w.replaceAll('"', '""')}"`).join(' ')
 
-export function buildSchema(db: Db) {
+/** `dashboard` adds what only the user may do there: the keys of the MCP server. Never for a schema that a model can reach. */
+export function buildSchema(db: Db, { dashboard = false } = {}) {
   const all = (sql: string, ...args: any[]) => db.prepare(sql).all(...args) as Row[]
   const get = (sql: string, ...args: any[]) => db.prepare(sql).get(...args) as Row | undefined
   const run = (sql: string, ...args: any[]) => db.prepare(sql).run(...args)
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
-  const phoneOf = (id: unknown) => get("SELECT value FROM facts WHERE person_id = ? AND kind = 'phone' AND message_id IS NULL ORDER BY id LIMIT 1", id)?.value as string | undefined
-  /** In the account of yours the latest mail with them came through, or else one that knows them. On a connection from forAi no account has an address. */
-  const mailbox = (person: unknown) =>
-    get(`SELECT handle FROM accounts WHERE id = coalesce((SELECT account_id FROM direct_messages WHERE person_id = ?1 AND account_id IS NOT NULL ORDER BY sent_at DESC LIMIT 1),
-      (SELECT min(account_id) FROM person_accounts WHERE person_id = ?1))`, person)?.handle as string | null | undefined
-  const openPerson = ({ id, source, external_id, email }: Row, account = source === 'gmail' ? mailbox(id) : null) => {
-    const someone = { source, external_id, email, account }
-    return openIn(someone) ?? openIn({ ...someone, phone: phoneOf(id) })
-  }
+  const openPerson = (p: Row, account = p.source === 'gmail' ? mailboxOf(db, p.id) : null) => openInOf(db, p as Parameters<typeof openInOf>[1], account)
 
   const { rename, ...groups } = groupResolvers(db, MESSAGES)
 
   return createSchema({
-    typeDefs: [typeDefs, accountTypes, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), accountResolvers(db), groups, {
+    typeDefs: [typeDefs, accountTypes, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes, ...(dashboard ? [mcpTypes] : [])],
+    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), accountResolvers(db), groups, ...(dashboard ? [mcpResolvers(db)] : []), {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -305,7 +299,11 @@ export function buildSchema(db: Db) {
           all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope ?? 'world').filter(
             (n) => wanted == null || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }) === wanted,
           ),
-        graph: () => ({ people: all(`SELECT people.*, coalesce(meetingCount, 0) AS meetingCount, coalesce(callCount, 0) AS callCount, lastMetAt FROM people LEFT JOIN ${MET}`), connections: all(CONNECTIONS), topics: () => topics(db) }),
+        graph: () => ({
+          get people() { return all(PEOPLE_WITH_CONTACT) },
+          get connections() { return all(CONNECTIONS) },
+          topics: () => topics(db),
+        }),
         people: (_: unknown, args: Row) => all(`${PEOPLE} WHERE ${PEOPLE_FILTER} ORDER BY name`, ...peopleArgs(args)),
         person: (_: unknown, { id }: Row) => personById(id),
         searchMessages: (_: unknown, { query, scope, limit }: Row) => {
