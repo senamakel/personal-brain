@@ -70,7 +70,7 @@ function stripBoilerplate(text: string) {
 export function toMarkdown(text: string) {
   const unfenced = text
     .replace(/\r\n?/g, '\n')
-    .replace(/```[\s\S]*?(?:```|$)/g, '\n[code]\n')
+    .replace(/\n?```[\s\S]*?(?:```\n?|$)/g, '\n[code]\n')
     .replace(/`[^`\n]{40,}`/g, '[code]')
   const markdown = isHtml(unfenced) ? stripCodeLines(htmlToMarkdown(unfenced)) : decodeEntities(stripCodeLines(unfenced))
   return stripBoilerplate(stripInvisible(markdown))

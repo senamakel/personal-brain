@@ -2,7 +2,7 @@
 const TAGS =
   'html|head|body|meta|link|title|style|script|noscript|svg|path|template|p|div|section|article|header|footer|main|span|font|center|a|b|strong|i|em|u|s|del|strike|ins|mark|small|sub|sup|br|hr|wbr|img|picture|video|audio|iframe|button|label|h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|blockquote|q|pre|code|kbd|samp|tt|o:p'
 // Limited in length and never past the next "<", so broken markup can't make this slow.
-const TAG = new RegExp(String.raw`<(\/?)(${TAGS})(\s+[\w:@-]+(?:\s*=)?(?:[^<>"']|"[^"<>]{0,4000}"|'[^'<>]{0,4000}'){0,4000})?\s*\/?>`, 'gi')
+const TAG = new RegExp(String.raw`<(\/?)(${TAGS})(\s(?=\s*[\w:@-])(?:[^<>"']|"[^"<>]{0,4000}"|'[^'<>]{0,4000}'){0,4000})?\s*\/?>`, 'gi')
 const ANY_TAG = new RegExp(TAG.source, 'i')
 
 export const isHtml = (text: string) => ANY_TAG.test(text)
