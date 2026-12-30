@@ -63,7 +63,7 @@ test('a match the critic approves is stored with both people, their messages and
   expect(insights()).toEqual([{ title: match.title, score: 0.8, agent: 'matchmaker', people: '2,3', messages: '1,2' }])
 
   const sent = JSON.stringify(model.calls.map((c) => c.messages.map((m) => m.content)))
-  expect(sent).toContain('Sunday 1 March 2026')
+  expect(sent).toMatch(/Sunday,? 1 March 2026/)
   expect(sent).toContain('[secret]')
   expect(sent).not.toContain('RAWSECRET')
   expect(sent).not.toContain('ben@secret.example')

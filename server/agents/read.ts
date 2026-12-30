@@ -39,7 +39,7 @@ const showFact = (f: FactRow, today: Date) => ({
 /** Search words with their endings cut off, so "designers" also finds "design". */
 export function stems(query: string) {
   const words = query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
-  return [...new Set(words.map((w) => w.slice(0, Math.max(4, w.length - 2))))].slice(0, 20)
+  return [...new Set(words.map((w) => w.slice(0, Math.max(4, Math.floor(w.length * 0.7)))))].slice(0, 20)
 }
 
 /**
