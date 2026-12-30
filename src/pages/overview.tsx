@@ -86,7 +86,7 @@ export function Overview() {
                 ))}
                 {intros.length > 0 && (
                   <li className="flex items-center gap-2">
-                    <span className="h-2 w-4 border border-b-0 border-foreground" />
+                    <span aria-hidden className="h-px w-4 bg-foreground" />
                     Suggested introductions
                   </li>
                 )}

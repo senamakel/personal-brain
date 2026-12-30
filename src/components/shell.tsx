@@ -104,7 +104,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
         </Button>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative z-30 flex h-12 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-background px-3 md:justify-between md:px-3">
+        <div className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-background px-3 md:justify-between md:px-3">
           <PhoneMenu current={current} />
           <GlobalSearch />
           <ScopeSwitcher />

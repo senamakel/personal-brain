@@ -257,7 +257,7 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
       if (haze) (haze.material as ShaderMaterial).uniforms.uFade.value = selected ? 0.25 : lit ? 0.6 : 1
       setLines(lines, [
         ...galaxy.constellations.flatMap((c) => {
-          const strength = topic === c.name ? 0.9 : lit ? 0.07 : 0.34
+          const strength = topic === c.name ? 0.9 : selected ? 0.015 : lit ? 0.05 : 0.3
           return c.lines.map(([a, b]): Segment => ({ a, b, color: LINE, from: strength, to: strength }))
         }),
         ...friends.flatMap((id): Segment[] => {
@@ -270,7 +270,7 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
         intros.flatMap(({ a, b }): Segment[] => {
           const [from, to] = [galaxy.byId.get(a), galaxy.byId.get(b)]
           if (!from || !to) return []
-          const strength = !lit ? 0.24 : a === selected || b === selected || (lit.has(a) && lit.has(b)) ? 1 : 0.05
+          const strength = !lit ? 0.24 : a === selected || b === selected || (lit.has(a) && lit.has(b)) ? 1 : 0.02
           const rise = 5 + Math.hypot(from.x - to.x, from.z - to.z) * 0.14
           const point = (t: number) => new Vector3(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t + rise * 4 * t * (1 - t), from.z + (to.z - from.z) * t)
           return Array.from({ length: 28 }, (_, i) => ({ a: point(i / 28), b: point((i + 1) / 28), color: ARC, from: strength, to: strength }))

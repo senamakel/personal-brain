@@ -130,7 +130,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
   const selected = stages.find((s) => s.key === open)
   const active = status === 'active'
   return (
-    <section aria-label={label} className={cn(CARD, 'overflow-hidden', inScope && 'border-foreground/50 shadow-[0_0_40px_-12px_#4aa3ff80]')}>
+    <section aria-label={label} className={cn(CARD, 'overflow-hidden', inScope && 'border-foreground/50')}>
       <div className="flex flex-col gap-4 p-4 md:p-5 xl:flex-row xl:items-center xl:gap-6">
         <header className="xl:w-52 xl:shrink-0">
           <div className="flex items-center gap-2.5">
@@ -178,7 +178,7 @@ const Pipe = ({ flowing }: { flowing: boolean }) => (
         <span
           key={delay}
           style={{ animationDelay: `${delay}s` }}
-          className="absolute -top-0.5 -left-0.5 size-1.5 bg-foreground opacity-0 shadow-[0_0_8px_2px_#4aa3ff] [--from:0_0] [--to:0_16px] motion-safe:animate-[flow_1.6s_linear_infinite] md:[--to:20px_0] lg:[--to:32px_0]"
+          className="absolute -top-0.5 -left-0.5 size-1.5 bg-foreground opacity-0 [--from:0_0] [--to:0_16px] motion-safe:animate-[flow_1.6s_linear_infinite] md:[--to:20px_0] lg:[--to:32px_0]"
         />
       ))}
   </span>
@@ -348,7 +348,7 @@ function Jobs({ source }: { source: string }) {
                         <td className="hidden px-2 py-2 text-right tabular-nums md:table-cell">{j.attempts}</td>
                         <td className="hidden px-2 py-2 text-right tabular-nums md:table-cell">{j.tokens.toLocaleString('en')}</td>
                         <td className="hidden px-2 py-2 text-right tabular-nums md:table-cell">{dollars(j.cost)}</td>
-                        <td className="py-2 pr-4 pl-2 text-right text-muted-foreground">{ago(j.updatedAt)}</td>
+                        <td className="py-2 pr-4 pl-2 text-right text-muted-foreground whitespace-nowrap">{ago(j.updatedAt)}</td>
                       </tr>
                     )
                   })}
