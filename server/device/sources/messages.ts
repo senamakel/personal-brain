@@ -71,7 +71,7 @@ function* messages(db: Copy['db'], options: ReadOptions, skipped: Record<string,
         continue
       }
       if (!chats.has(id)) chats.set(id, { id, group, handle, name: r.name || null })
-      yield { id: r.guid, chat: chats.get(id)!, fromMe: r.fromMe === 1, sender: { handle: r.sender ? toHandle(r.sender, options.country) : undefined }, body, sentAt: fromApple(r.at) }
+      yield { id: r.guid, chat: chats.get(id)!, fromMe: r.fromMe === 1, sender: r.sender ? toHandle(r.sender, options.country) : undefined, body, sentAt: fromApple(r.at) }
     }
   }
   if (unreadable > (read + unreadable) / 20) throw new DeviceError(`The text of ${unreadable} of ${read + unreadable} messages could not be read. Messages probably stores it in a new way that this version doesn't know yet, so nothing was read.`)
@@ -98,7 +98,7 @@ export const imessage: DeviceSource = {
       requireColumns(db, 'Messages', TABLES)
       const skipped = {}
       const found = [...messages(db, options, skipped)]
-      return toBatch('Messages', 'imessage', found, options, skipped)
+      return toBatch({ app: 'Messages', source: 'imessage', groups: 'none', skipped }, found, options)
     } finally {
       close()
     }

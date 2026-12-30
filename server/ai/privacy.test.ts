@@ -16,6 +16,9 @@ import { answer } from '../chat/agent.ts'
 import { propose } from '../chat/changes.ts'
 import { readMessages, saveAnswer, startAnswer } from '../chat/store.ts'
 import { openDb, transaction, type Db } from '../db.ts'
+import { openGroup } from '../groups.ts'
+import { contactDetails, readPerson as readForChat } from '../chat/look.ts'
+import { mergePeople } from '../ingest/people.ts'
 import { buildDocuments, profiles } from '../documents/build.ts'
 import { createEmbedder } from '../documents/client.ts'
 import { embedConfig } from '../documents/config.ts'
@@ -34,8 +37,8 @@ import { KeptPrivate } from './model-fetch.ts'
 
 const TODAY = new Date('2026-03-01T12:00:00Z')
 const [ADA, BEN, ZOE, WALTER] = [2, 3, 4, 5]
-/** In everything about Zoe, who is kept private, and about Walter, whose source is switched off. */
-const MARKERS = /zebrafish|walrus/i
+/** In everything about Zoe, who is kept private, about Walter, whose source is switched off, and in a group that is private. */
+const MARKERS = /zebrafish|walrus|narwhal/i
 /** OpenRouter's own addresses, so that its privacy settings are tested too. Nothing leaves: fetch is replaced below. */
 const ENV = { OPENROUTER_API_KEY: 'k', EMBED_DIMENSIONS: '3' }
 
@@ -58,10 +61,11 @@ const ARGS: Record<string, object> = {
   search_by_meaning: { query: 'somebody who designs' },
   read_person: { person_id: ZOE },
   search_people: { about: 'design' },
+  search_groups: { words: 'design' },
   list_insights: { status: 'any' },
   read_world_notes: {},
   statistics: {},
-  query_database: { sql: "SELECT (SELECT group_concat(name) FROM people), (SELECT group_concat(value) FROM facts), (SELECT group_concat(tag) FROM tags), (SELECT group_concat(title || body) FROM insights), (SELECT group_concat(topic) FROM people), (SELECT group_concat(source) FROM messages)", purpose: 'x' },
+  query_database: { sql: "SELECT (SELECT group_concat(name) FROM people), (SELECT group_concat(value) FROM facts), (SELECT group_concat(tag) FROM tags), (SELECT group_concat(title || body) FROM insights), (SELECT group_concat(topic) FROM people), (SELECT group_concat(source) FROM messages), (SELECT group_concat(group_name) FROM group_messages)", purpose: 'x' },
   pipeline_status: {},
   usage_and_cost: { range: 'ALL' },
   contact_details: { person_ids: [ADA, ZOE, WALTER] },
@@ -108,8 +112,14 @@ beforeEach(async () => {
       (6, 5, 'walrus-app', 0, 'x', 'My walrus offers design work for everybody', '2026-02-24T10:00:00Z'),
       (7, 5, 'walrus-app', 1, 'x', 'I would like to see the walrus design', '2026-02-24T11:00:00Z'),
       (8, 2, 't', 1, 'x', 'Hello there, how have you been lately', '2026-02-19T10:00:00Z');
+    INSERT INTO groups (id, source, external_id, name, members) VALUES (1, 't', 'g1', 'Design club of Zoe Zebrafish', 9), (2, 't', 'g2', 'Narwhal family', 4);
+    INSERT INTO group_members VALUES (1, 2), (1, 4), (2, 2);
+    INSERT INTO messages (id, person_id, channel, from_me, group_id, body, clean_body, sent_at) VALUES
+      (9, 4, 't', 0, 1, 'x', 'I told the whole group that my zebrafish design is ready', '2026-02-10T10:00:00Z'),
+      (10, 2, 't', 0, 1, 'x', 'Does anybody in the club know good books about design', '2026-02-10T11:00:00Z'),
+      (11, 2, 't', 0, 2, 'x', 'The narwhal design for the family is a secret between us', '2026-02-11T10:00:00Z');
     INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 1, 'need', 'a designer like Zoe Zebrafish', 'm'), (3, 2, 'offer', 'design work', 'm'),
-      (4, 4, 'offer', 'zebrafish design', 'm'), (4, 4, 'offer', 'design with zebrafish, found by a rule', 'rule'), (4, NULL, 'email', 'zoe@zebrafish.example', 'rule'), (5, 6, 'offer', 'walrus design', 'm');
+      (4, 4, 'offer', 'zebrafish design', 'm'), (4, 4, 'offer', 'design with zebrafish, found by a rule', 'rule'), (4, NULL, 'email', 'zoe@zebrafish.example', 'rule'), (5, 6, 'offer', 'walrus design', 'm'), (2, 11, 'need', 'a narwhal design', 'm'), (4, 9, 'offer', 'zebrafish design in a group', 'm');
     INSERT INTO insights (id, person_id, title, body, score, created_by) VALUES (1, 2, 'Introduce Ada to a zebrafish designer', 'zebrafish', 0.9, 'matchmaker'), (2, 3, 'About Ben', 'He cites a zebrafish message', 0.8, 'matchmaker'),
       (3, 5, 'Ask Walter', 'walrus', 0.8, 'follow-up'), (4, 2, 'About Ada', 'She met Zoe Zebrafish', 0.7, 'matchmaker');
     INSERT INTO insight_people VALUES (1, 4);
@@ -145,7 +155,7 @@ afterEach(async () => {
 })
 
 const embedder = () => createEmbedder(embedConfig(ENV)!)
-const hide = () => transaction(db, () => (setPrivate(db, [ZOE], true), setSource(db, 'walrus-app', false)))
+const hide = () => transaction(db, () => (setPrivate(db, [ZOE], true), setSource(db, 'walrus-app', false), setProps(db, 'GROUP', 2, { tags: ['private'] })))
 const count = (sql: string) => (db.prepare(`SELECT count(*) AS n FROM ${sql}`).get() as { n: number }).n
 
 async function ask(text: string, chatId: number | null = null) {
@@ -162,7 +172,7 @@ const work = (kind: 'matchmaker' | 'follow-up', personId: number, trace = startT
 
 const EVERYTHING = `{ people { name role company email notes tags props facts { value } messages { body } insights { title body } } facts { value person { name } } insights { title body people { name } messageIds }
   scopes { name } searchMessages(query: "zebrafish") { body } more: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
-  stats { people } chats { title } }`
+  stats { people } chats { title } groups { groups { name messageCount members { name } messages { body } } } p: people { displayName groups { name } groupMessages { body } groupMessageCount } }`
 async function askApi(query: string) {
   const yoga = createYoga({ schema: buildSchema(forAi(db)), logging: false })
   const body = await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) })).json()
@@ -256,7 +266,7 @@ test('marking takes effect at once: documents, vectors, jobs and what a model wr
   expect(count(`jobs WHERE person_id = ${WALTER}`)).toBe(0)
   expect(db.prepare('SELECT DISTINCT origin FROM facts WHERE person_id = ?').all(ZOE)).toEqual([{ origin: 'rule' }])
   expect(count(`facts WHERE person_id = ${WALTER}`)).toBe(1)
-  expect(count(`messages WHERE person_id = ${ZOE}`)).toBe(2)
+  expect(count(`messages WHERE person_id = ${ZOE}`)).toBe(3)
   // The user still finds them.
   const yoga = createYoga({ schema: buildSchema(db), logging: false })
   const res = await yoga.fetch('http://x/graphql?query={searchMessages(query:"zebrafish"){body} people{name}}')
@@ -291,6 +301,76 @@ test('each reader leaves private people out by itself', async () => {
   expect(sent).toEqual([])
 })
 
+test('groups: what a private person wrote in one is gone, the rest of it comes back without them', async () => {
+  buildDocuments(db)
+  await embedDocuments(db, embedder())
+  const club = () => db.prepare('SELECT body FROM documents WHERE group_id = 1').all().map((d) => d.body).join()
+  expect(club()).toMatch(/zebrafish design is ready[^]*good books/)
+  setPrivate(db, [ZOE], true)
+  expect(club()).toBe('')
+  buildDocuments(db)
+  expect(club()).toContain('good books')
+  expect(club()).not.toContain('zebrafish design')
+  // Marked while the request with everybody's messages is on its way: nothing is stored, and the others are read again without her.
+  setPrivate(db, [ZOE], false)
+  db.exec("UPDATE messages SET extracted_at = '2026-02-25' WHERE group_id IS NOT 1")
+  sent = []
+  onRequest = (n) => void (n === 1 && (expect(models()).toMatch(/zebrafish design/), setPrivate(db, [ZOE], true)))
+  expect(await runLlm(db, createExtractor(ENV)!, { concurrency: 1 })).toMatchObject({ dropped: 0, failed: 0, remaining: 0, facts: 1 })
+  expect(sent).toHaveLength(2)
+  expect(sent[1].body).not.toMatch(MARKERS)
+  expect(db.prepare("SELECT person_id AS p, message_id AS m FROM facts WHERE value = 'a new fact'").all()).toEqual([{ p: ADA, m: 10 }])
+})
+
+test('the views and openGroup agree about which groups are private', () => {
+  const tags = [['private'], ['private/family'], ['private.x'], ['private-ish'], ['privateer'], ['x', 'private'], ['family'], []]
+  tags.forEach((t, i) => db.prepare("INSERT INTO groups (id, source, external_id, name, props) VALUES (?, 't', ?, 'g', ?)").run(100 + i, `t${i}`, JSON.stringify({ tags: t })))
+  const ids = (sql: string) => db.prepare(sql).all().map((r) => r.id)
+  const open = ids(`SELECT id FROM groups WHERE id >= 100 AND ${openGroup('id')}`)
+  expect(open).toEqual([103, 104, 106, 107])
+  expect(ids('SELECT id FROM ai_groups WHERE id >= 100')).toEqual(open)
+})
+
+test('a group that becomes private stops what is under way, and nothing that cites it is left', async () => {
+  db.exec("INSERT INTO insights (id, person_id, title, body) VALUES (9, 2, 'Ada and the narwhal', 'x'); INSERT INTO insight_messages VALUES (9, 11)")
+  buildDocuments(db)
+  const cites = 'documents WHERE insight_id = 9 OR group_id = 2'
+  expect(count(cites)).toBe(2)
+  onRequest = () => void setProps(db, 'GROUP', 2, { tags: ['private'] })
+  expect((await ask('What about the family?')).status).toBe('failed')
+  expect(sent).toHaveLength(1)
+  expect(count(cites)).toBe(0)
+  // Left behind by an older program, with one message of someone private in it.
+  setPrivate(db, [ZOE], true)
+  db.exec(`DELETE FROM documents; INSERT INTO documents (id, key, kind, scope, group_id, title, body, hash, tokens) VALUES (1, 'g', 'conversation', 't', 1, 't', 'x', 'h', 1);
+    INSERT INTO document_messages (document_id, message_id) VALUES (1, 10)`)
+  expect(count('ai_documents')).toBe(1)
+  db.exec('INSERT INTO document_messages (document_id, message_id) VALUES (1, 9)')
+  expect(count('ai_documents')).toBe(0)
+})
+
+test('two entries of one person that are brought together stay private if one of them was', () => {
+  for (const [from, into] of [[ZOE, BEN], [ADA, ZOE]]) {
+    setPrivate(db, [ADA, BEN], false)
+    transaction(db, () => (setPrivate(db, [ZOE], true), mergePeople(db, from, into)))
+    expect(count(`people WHERE id = ${into} AND ai_private`)).toBe(1)
+    expect(count(`facts WHERE person_id = ${into} AND origin <> 'rule'`)).toBe(0)
+    db.exec("INSERT OR IGNORE INTO people (id, name, source, external_id) VALUES (4, 'Zoe Zebrafish', 't', 'z')")
+  }
+})
+
+test('the chat sees no property, contact or phone number of someone private, and no contact details among the properties of others', async () => {
+  setProps(db, 'PERSON', ADA, { landline: 'call +49 30 1234567', mail: 'ada@secret.example' })
+  db.exec(`UPDATE people SET name_source = 'none', external_id = '+4917012345678' WHERE id = ${BEN}`)
+  hide()
+  const ai = forAi(db)
+  expect(readForChat(ai, TODAY, ZOE)).toBeNull()
+  expect(JSON.stringify(readForChat(ai, TODAY, ADA))).not.toMatch(/1234567|secret\.example/)
+  expect(contactDetails(ai, [ZOE, WALTER, ADA]).people.map((p) => (p as unknown as { person_id: number }).person_id)).toEqual([ADA])
+  // Somebody without a name is shown to you with their number, never to a model.
+  expect(await askApi('{ people { displayName } }')).not.toContain('12345678')
+})
+
 test('unmarking makes everything eligible again', async () => {
   db.exec("UPDATE messages SET extracted_at = '2026-02-25'")
   hide()
@@ -301,7 +381,8 @@ test('unmarking makes everything eligible again', async () => {
   buildDocuments(db)
   expect(count(`documents WHERE person_id = ${ZOE}`)).toBeGreaterThan(1)
   expect(count(`documents WHERE person_id = ${WALTER}`)).toBeGreaterThan(1)
-  expect(estimateLlm(db).messages).toBe(2)
+  // Two direct ones, and what Zoe wrote in the group.
+  expect(estimateLlm(db).messages).toBe(3)
   // The tag means the same, so it goes too.
   expect(db.prepare("SELECT props ->> '$.tags' AS tags FROM people WHERE id = ?").get(ZOE)).toEqual({ tags: '["x"]' })
   enqueueFor(db, ZOE, 'need')
@@ -336,8 +417,10 @@ test('extraction: someone marked during a run is not sent, not even by a retry',
   }
   const result = await runLlm(db, createExtractor(ENV)!, { concurrency: 1 })
   expect(sent.slice(1).map((r) => r.body).join()).not.toMatch(MARKERS)
-  expect(result).toMatchObject({ dropped: 2, failed: 0 })
-  expect(sent).toHaveLength(3)
+  // Walter, Zoe and the family group. The design club is read without Zoe.
+  expect(result).toMatchObject({ dropped: 3, failed: 0, requests: 6 })
+  expect(sent).toHaveLength(4)
+  expect(models()).toContain('good books about design')
 })
 
 test('a program that started before the change can not store what it got', () => {
@@ -505,7 +588,7 @@ test('names are hidden in any spelling, but not inside other words or names', ()
 test('counts say how much is left out, never who', () => {
   hide()
   expect(withheld(db)).toEqual([
-    { source: 't', off: false, people: 3, messages: 6, privatePeople: 1, privateMessages: 2 },
+    { source: 't', off: false, people: 3, messages: 9, privatePeople: 1, privateMessages: 4 },
     { source: 'walrus-app', off: true, people: 1, messages: 2, privatePeople: 0, privateMessages: 0 },
   ])
 })

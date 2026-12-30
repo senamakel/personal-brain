@@ -13,6 +13,7 @@ export const dashboardTypes = /* GraphQL */ `
     "Without you"
     people: Int!
     talkedTo: Int!
+    "In chats with one person. Groups are not in here, nor in the activity."
     messages: Int!
     facts: Int!
     insights: Int!
@@ -75,7 +76,7 @@ export const toOffset = (n: number | null) => Math.max(n ?? 0, 0)
 export const toFlag = (b: boolean | null | undefined) => (b == null ? null : Number(b))
 
 /** Takes ?1 search, ?2 scope and ?3 tag. */
-export const PEOPLE_FILTER = `(?1 IS NULL OR instr(lower(concat_ws(' ', name, company, role, notes)), lower(?1)) > 0)
+export const PEOPLE_FILTER = `(?1 IS NULL OR instr(lower(concat_ws(' ', name, company, role, notes, iif(name_source = 'none', external_id, NULL))), lower(?1)) > 0)
   AND (?2 IS NULL OR source = ?2)
   AND (?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(props, '$.tags') WHERE value = ?3))`
 export const peopleArgs = ({ search, scope, tag }: Row) => [search || null, scope ?? null, toTag(tag ?? '') || null]
@@ -85,9 +86,9 @@ export const INSIGHT_IN_SCOPE = `(?1 IS NULL OR id IN
   (SELECT insight_id FROM insight_people JOIN people p ON p.id = person_id WHERE p.source = ?1))`
 
 const NOT_ME = `NOT (source = 'manual' AND external_id IS 'me')`
-const TALKED_TO = 'SELECT person_id FROM messages WHERE from_me = 1'
+const TALKED_TO = 'SELECT person_id FROM direct_messages WHERE from_me = 1'
 const PAGE = `FROM people LEFT JOIN
-    (SELECT person_id, count(*) AS messageCount, max(sent_at) AS lastMessageAt, max(from_me) AS talkedTo FROM messages GROUP BY person_id)
+    (SELECT person_id, count(*) AS messageCount, max(sent_at) AS lastMessageAt, max(from_me) AS talkedTo FROM direct_messages GROUP BY person_id)
     ON person_id = people.id
   WHERE ${NOT_ME} AND ${PEOPLE_FILTER} AND (?4 IS NULL OR coalesce(talkedTo, 0) = ?4) AND (?5 IS NULL OR ai_private = ?5)`
 // The id last, so that nobody shows up on two pages. NULL sorts below any date.
@@ -117,21 +118,21 @@ function fillMonths(rows: Row[]) {
 export function dashboardResolvers(db: Db) {
   const all = (sql: string, ...args: any[]) => db.prepare(sql).all(...args) as Row[]
   const count = (sql: string, ...args: any[]) => (db.prepare(`SELECT count(*) AS n ${sql}`).get(...args) as { n: number }).n
-  const messageCount = db.prepare('SELECT count(*) AS n FROM messages WHERE person_id = ?')
-  const lastMessage = db.prepare('SELECT max(sent_at) AS at FROM messages WHERE person_id = ?')
-  const talkedTo = db.prepare('SELECT EXISTS (SELECT 1 FROM messages WHERE person_id = ? AND from_me = 1) AS yes')
+  const messageCount = db.prepare('SELECT count(*) AS n FROM direct_messages WHERE person_id = ?')
+  const lastMessage = db.prepare('SELECT max(sent_at) AS at FROM direct_messages WHERE person_id = ?')
+  const talkedTo = db.prepare('SELECT EXISTS (SELECT 1 FROM direct_messages WHERE person_id = ? AND from_me = 1) AS yes')
 
   return {
     Query: {
       stats: (_: unknown, { scope = null }: Row) => ({
         people: count(`FROM people WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1)`, scope),
         talkedTo: count(`FROM people WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1) AND id IN (${TALKED_TO})`, scope),
-        messages: count('FROM messages WHERE ?1 IS NULL OR channel = ?1', scope),
+        messages: count('FROM direct_messages WHERE ?1 IS NULL OR channel = ?1', scope),
         facts: count('FROM facts JOIN people p ON p.id = person_id WHERE ?1 IS NULL OR p.source = ?1', scope),
         insights: count(`FROM insights WHERE ${INSIGHT_IN_SCOPE}`, scope),
         activity: fillMonths(
           all(
-            `SELECT strftime('%Y-%m', sent_at) AS month, sum(from_me) AS sent, sum(NOT from_me) AS received FROM messages
+            `SELECT strftime('%Y-%m', sent_at) AS month, sum(from_me) AS sent, sum(NOT from_me) AS received FROM direct_messages
              WHERE (?1 IS NULL OR channel = ?1) GROUP BY 1 HAVING month GLOB '[12][0-9][0-9][0-9]-*' ORDER BY 1`,
             scope,
           ),

@@ -1,17 +1,18 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Db } from '../db.ts'
+import { openGroup } from '../groups.ts'
 import { SOURCES } from '../ingest/catalog.ts'
 import { isPrivate, isPrivateTag, parseProps, setProps, tagsOf } from '../props.ts'
 import { KeptPrivate } from './model-fetch.ts'
 
-// "May a model see this?" is answered by the ai_ views in migrations/012_ai_privacy.sql. Whatever reads for a model
+// "May a model see this?" is answered by the ai_ views in migrations/012_ai_privacy.sql and 015_ai_groups.sql. Whatever reads for a model
 // uses ai_people, ai_messages, ai_facts and so on instead of the tables, or a connection from forAi, which can't see anything else.
 // Here is the rest: changing the rule, noticing a change halfway, and names in what other people wrote.
 
 const NOT_ME = "NOT (p.source = 'manual' AND p.external_id IS 'me')"
 
-/** Everybody's messages except of people kept private, as if every source were switched on. Only for estimates. */
-export const AS_IF_ON = '(SELECT m.* FROM messages m JOIN people p ON p.id = m.person_id WHERE NOT p.ai_private)'
+/** Everybody's messages except of people and groups kept private, as if every source were switched on. Only for estimates. */
+export const AS_IF_ON = `(SELECT m.* FROM messages m JOIN people p ON p.id = m.person_id WHERE NOT p.ai_private AND ${openGroup('m.group_id')})`
 
 export const isSourceOn = (db: Db, source: string) => db.prepare('SELECT 1 FROM ai_sources WHERE source = ? AND allowed').get(source) !== undefined
 export const maySeePerson = (db: Db, id: number | string) => db.prepare('SELECT 1 FROM main.ai_people WHERE id = ?').get(id) !== undefined
@@ -118,7 +119,7 @@ export function deep<T>(value: T, change: (text: string) => string): T {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [change(k), deep(v, change)])) as T
 }
 
-const SHADOWED = ['people', 'messages', 'facts', 'insights', 'insight_people', 'insight_messages', 'connections', 'jobs', 'documents']
+const SHADOWED = ['people', 'messages', 'facts', 'insights', 'insight_people', 'insight_messages', 'connections', 'jobs', 'documents', 'direct_messages', 'groups', 'group_members']
 const connections = new WeakMap<Db, Db>()
 
 /**
@@ -132,7 +133,11 @@ export function forAi(db: Db): Db {
   if (!path) throw new Error('This only works with a database file')
   const ai = new DatabaseSync(path, { readOnly: true })
   ai.exec('PRAGMA busy_timeout = 30000')
-  for (const table of SHADOWED) ai.exec(`CREATE TEMP VIEW ${table} AS SELECT * FROM main.ai_${table}`)
+  for (const table of SHADOWED) {
+    // Without name_source there is no phone number in place of a missing name, see displayName in groups.ts.
+    const columns = ai.prepare('SELECT name FROM pragma_table_info(?)').all(`ai_${table}`).map(({ name }) => (table === 'people' && name === 'name_source' ? 'NULL AS name_source' : `"${name}"`))
+    ai.exec(`CREATE TEMP VIEW ${table} AS SELECT ${columns.join(', ')} FROM main.ai_${table}`)
+  }
   // What you imported from a notes app stays out, as everywhere.
   ai.function('is_private_note', (title, body, props) => Number(isPrivate({ title: String(title), body: String(body), props: parseProps(String(props)) })))
   ai.exec("CREATE TEMP VIEW notes AS SELECT * FROM main.notes WHERE scope = 'world' AND NOT is_private_note(title, body, props)")
@@ -142,15 +147,21 @@ export function forAi(db: Db): Db {
   return ai
 }
 
-export type Withheld = { source: string; off: boolean; people: number; messages: number; privatePeople: number; privateMessages: number }
+export type Withheld = {
+  source: string; off: boolean; people: number; messages: number; privatePeople: number
+  /** Theirs, and those of others in groups tagged #private */
+  privateMessages: number
+}
+// "main", because on a connection from forAi the plain table has no private groups.
+const IN_OPEN_GROUP = openGroup('group_id').replace('FROM groups', 'FROM main.groups')
 /** Per source, what no model gets to see. Counts only, never a name. */
 export const withheld = (db: Db): Withheld[] =>
   (
     db
       .prepare(
         `SELECT p.source, NOT coalesce(s.allowed, 0) AS off, count(*) AS people, coalesce(sum(n), 0) AS messages,
-           sum(ai_private) AS privatePeople, coalesce(sum(n) FILTER (WHERE ai_private), 0) AS privateMessages
-         FROM main.people p LEFT JOIN (SELECT person_id, count(*) AS n FROM main.messages GROUP BY 1) ON person_id = p.id LEFT JOIN ai_sources s ON s.source = p.source
+           sum(ai_private) AS privatePeople, coalesce(sum(iif(ai_private, n, closed)), 0) AS privateMessages
+         FROM main.people p LEFT JOIN (SELECT person_id, count(*) AS n, sum(NOT ${IN_OPEN_GROUP}) AS closed FROM main.messages GROUP BY 1) ON person_id = p.id LEFT JOIN ai_sources s ON s.source = p.source
          WHERE ${NOT_ME} GROUP BY 1 ORDER BY messages DESC, p.source`,
       )
       .all() as (Omit<Withheld, 'off'> & { off: number })[]
@@ -164,7 +175,7 @@ export function skippedLines(db: Db, source?: string) {
   return withheld(db).filter((w) => !source || w.source === source).flatMap((w) => {
     const what = `${some(w.people, 'person', 'people')}, ${some(w.messages, 'message')}`
     if (w.off) return [`  Not read by AI: ${labelOf(w.source)} (${what}), because this source is switched off. You can change that on the Sources page.`]
-    return w.privatePeople ? [`  Not read by AI: ${some(w.privatePeople, 'person', 'people')} from ${labelOf(w.source)} (${some(w.privateMessages, 'message')}), because you keep them private.`] : []
+    return w.privatePeople || w.privateMessages ? [`  Not read by AI: ${some(w.privateMessages, 'message')} from ${labelOf(w.source)}, because you keep ${some(w.privatePeople, 'person', 'people')} and any group tagged #private away from it.`] : []
   })
 }
 

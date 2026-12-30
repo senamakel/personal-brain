@@ -38,13 +38,14 @@ export function problemWith(db: Db, p: Proposal): string | null {
 
   if (p.messageIds.length === 0) return 'cite the message ids that prove it'
   const cite = db.prepare(
-    `SELECT m.person_id AS personId, m.from_me AS fromMe, m.clean_body AS text FROM ai_messages m JOIN ai_people p ON p.id = m.person_id
+    `SELECT m.person_id AS personId, m.from_me AS fromMe, m.clean_body AS text, m.group_id AS groupId FROM ai_messages m JOIN ai_people p ON p.id = m.person_id
      WHERE m.id = ? AND m.clean_body IS NOT NULL AND m.channel = p.source`,
   )
   const spoke = new Set<number>()
   for (const id of p.messageIds) {
-    const message = cite.get(id) as { personId: number; fromMe: number; text: string } | undefined
+    const message = cite.get(id) as { personId: number; fromMe: number; text: string; groupId: number | null } | undefined
     if (!message || !p.personIds.includes(message.personId)) return `message ${id} is not from a chat with the people involved`
+    if (p.agent !== 'matchmaker' && message.groupId !== null) return `message ${id} was written to a group, not to the user`
     if (isPlanted(message.text)) return `message ${id} can't be used as evidence`
     if (!message.fromMe) spoke.add(message.personId)
   }

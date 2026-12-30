@@ -6,15 +6,16 @@ import { parseArgs } from 'node:util'
 import { openDb } from '../db.ts'
 import { buildDocuments } from '../documents/build.ts'
 import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
+import type { NameSource } from '../ingest/sources/types.ts'
 import { addressBook, type AddressBook } from './people.ts'
 import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
 import { readContacts } from './sources/contacts.ts'
 import { deviceSources as SOURCES } from './sources/index.ts'
 import { imessage } from './sources/messages.ts'
 import { telegram } from './sources/telegram.ts'
-import { whatsapp } from './sources/whatsapp.ts'
+import { whatsapp, whatsappNames } from './sources/whatsapp.ts'
 import { NOT_IMPORTED, sizeOf } from './survey.ts'
-import type { Chat, DeviceBatch, DeviceSource, ReadOptions, Survey } from './types.ts'
+import type { Chat, DeviceBatch, DeviceSource, Groups, ReadOptions, Survey } from './types.ts'
 
 const NAMES = SOURCES.filter((s) => s !== telegram).map((s) => s.name)
 
@@ -28,7 +29,9 @@ changes the apps' own data, opens your database, or uses the network.
   --list          Show what is on this Mac and whether it can be read
   --dry-run       Only count: writes no file
   --since <date>  Leave out anything before this day, such as 2025-01-01
-  --groups        Also what people you know wrote in groups. Your own group messages stay out
+  --groups <who>  Whose group messages: "known" is people you have a chat with or in your contacts, with your own
+                  in between. "all" makes everybody in them a person, a number such as 15 only in groups with
+                  up to that many members, "none" leaves groups out. ${whatsapp.label}: known. ${imessage.label}: none
   --country <XX>  Where phone numbers without a country code are from, such as DE
   --choose        Write a list of your chats, to mark the ones you want to leave out
   --clean         Delete the exported files. Lists made with --choose stay`
@@ -98,6 +101,7 @@ export function writePrivate(path: string, content: string) {
 export function toJsonl(batch: DeviceBatch) {
   const lines = [
     ...batch.people.map((p) => ({ type: 'person', ...p })),
+    ...(batch.groups ?? []).map((g) => ({ type: 'group', ...g })),
     ...batch.messages.map((m) => ({ type: 'message', ...m })),
     ...(batch.notes ?? []).map((note) => ({ type: 'note', ...note })),
   ]
@@ -132,13 +136,22 @@ export function rehearse(batch: DeviceBatch) {
   }
 }
 
+const NAME_FROM: Record<NameSource, string> = {
+  contacts: 'from your contacts', 'whatsapp-contacts': "from WhatsApp's contacts", business: 'of businesses', profile: 'from their profile', card: 'from a contact card', none: 'unknown',
+}
+
 function report(source: DeviceSource, batch: DeviceBatch) {
   const { people, messages, notes, llm, documents } = rehearse(batch)
   const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt)].sort()
   const mine = batch.messages.filter((m) => m.fromMe)
+  const wroteTo = new Set(mine.filter((m) => m.groupId === undefined).map((m) => m.personId)).size
   console.log(`\n${source.label}`)
-  if (batch.people.length) console.log(`  ${n(people)} people${messages ? `, ${n(new Set(mine.map((m) => m.personId)).size)} of them you wrote to` : ''}`)
+  if (batch.people.length) console.log(`  ${n(people)} people${messages ? `, ${n(wroteTo)} of them you wrote to` : ''}`)
+  const names = Object.entries(NAME_FROM).map(([source, label]) => [batch.people.filter((p) => p.nameSource === source).length, label] as const).filter(([count]) => count)
+  if (names.length) console.log(`  names: ${names.map(([count, label]) => `${n(count)} ${label}`).join(', ')}`)
+  const inGroups = batch.messages.filter((m) => m.groupId !== undefined)
   if (messages) console.log(`  ${n(messages)} messages, ${n(mine.length)} from you`)
+  if (batch.groups?.length) console.log(`  ${n(inGroups.length)} of them in groups, ${n(inGroups.filter((m) => m.fromMe).length)} from you. ${n(batch.groups.length)} groups, ${n(new Set(inGroups.map((m) => m.groupId)).size)} with messages`)
   if (notes) console.log(`  ${n(notes)} notes, all of them tagged #private`)
   if (dates.length) console.log(`  from ${day(dates[0])} to ${day(dates.at(-1))}`)
   for (const [reason, count] of Object.entries(batch.skipped).sort((a, b) => b[1] - a[1])) console.log(`  left out ${n(count)}: ${reason}`)
@@ -168,12 +181,28 @@ function bookOf(options: ReadOptions): AddressBook | undefined {
   }
 }
 
+function groupsOf(value?: string): Groups | undefined {
+  if (value === undefined || value === 'none' || value === 'known' || value === 'all') return value
+  if (/^[1-9]\d{0,4}$/.test(value)) return Number(value)
+  throw new DeviceError('Write --groups as none, known, all, or a number of members')
+}
+
+/** Names WhatsApp knows for a phone number, for the other apps. They also work without it. */
+function namesOf(options: ReadOptions) {
+  try {
+    return whatsappNames(options)
+  } catch (err) {
+    if (!(err instanceof DeviceError)) throw err
+    console.log(`Names from WhatsApp could not be read. ${err.message}`)
+  }
+}
+
 export function main(args: string[], home = homedir(), dir = deviceDir()) {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
     options: {
-      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' },
+      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'string' }, choose: { type: 'boolean' }, clean: { type: 'boolean' },
       since: { type: 'string' }, country: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   })
@@ -181,7 +210,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
   if (values.help || (!values.list && positionals.length === 0)) return console.log(USAGE)
   if (values.since && !(/^\d{4}-\d\d-\d\d$/.test(values.since) && !Number.isNaN(Date.parse(values.since)))) throw new DeviceError('Write --since as a date, such as 2025-01-01')
   if (values.country && !/^[A-Z]{2}$/.test(values.country)) throw new DeviceError('Write --country as two capital letters, such as DE')
-  const options: ReadOptions = { home, dir, since: values.since, groups: values.groups, country: values.country }
+  const options: ReadOptions = { home, dir, since: values.since, groups: groupsOf(values.groups), country: values.country }
   removeOldCopies(dir)
   if (values.list) return list(options)
 
@@ -196,6 +225,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     if (state === 'denied') throw new NoAccess(`${s.label} can't be read.`)
   }
   options.book = chosen.some((s) => s === whatsapp || s === imessage) ? bookOf(options) : undefined
+  options.names = chosen.includes(imessage) ? namesOf(options) : undefined
   const written: string[] = []
   for (const source of chosen) {
     options.without = leftOut(dir, source.name)

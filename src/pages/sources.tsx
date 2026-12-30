@@ -43,7 +43,7 @@ const QUERY = `{
   }
   strayImports { ${IMPORT} }
   scopes { name people messages }
-  aiSources { source on people messages privatePeople privateMessages }
+  aiSources { source on people messages privatePeople privateMessages waiting }
   aiDestinations { use model host kind }
 }`
 const REFRESH_MS = 15_000
@@ -143,7 +143,7 @@ function SourceCard({ source: s, inScope, ai, destinations }: { source: Source; 
         {messages > 0 && (
           <Figure name="Read by a model" value={percent(s.read, messages)}>
             <Meter value={s.read / messages} label={`Share of ${s.label} messages read by a model`} className="my-1 max-w-32" />
-            {ai && !ai.on ? 'Switched off' : s.read < messages - (ai?.privateMessages ?? 0) ? `${full(messages - s.read - (ai?.privateMessages ?? 0))} to go` : 'Up to date'}
+            {!ai ? s.read < messages && `${full(messages - s.read)} to go` : !ai.on ? 'Switched off' : ai.waiting > 0 ? `${full(ai.waiting)} to go` : 'Up to date'}
           </Figure>
         )}
         {/* Those pages don't list everything, so each link says what it opens. */}

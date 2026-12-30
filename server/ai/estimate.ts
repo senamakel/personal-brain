@@ -28,7 +28,7 @@ export function estimateSource(db: Db, source: string, env = process.env) {
   const written = db
     .prepare(
       `SELECT count(*) AS messages, count(DISTINCT person_id) AS people, coalesce(sum(length(clean_body)), 0) AS chars,
-         count(DISTINCT CASE WHEN from_me = 0 AND person_id NOT IN (SELECT person_id FROM jobs WHERE status = 'done') THEN person_id END) AS wrote
+         count(DISTINCT CASE WHEN from_me = 0 AND group_id IS NULL AND person_id NOT IN (SELECT person_id FROM jobs WHERE status = 'done') THEN person_id END) AS wrote
        FROM ${AS_IF_ON} WHERE channel = ? AND clean_body <> ''`,
     )
     .get(source) as { messages: number; people: number; chars: number; wrote: number }

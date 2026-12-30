@@ -22,7 +22,10 @@ export const aiTypes = /* GraphQL */ `
     messages: Int!
     "Kept away from AI one by one, on or off"
     privatePeople: Int!
+    "Theirs, and those of others in groups tagged #private"
     privateMessages: Int!
+    "Messages the fact extractor may read and hasn't yet"
+    waiting: Int!
   }
   "What models would get if the source were on, counted on this computer. Without what they have read already."
   type AiEstimate {
@@ -69,7 +72,10 @@ type Row = Record<string, any>
 const MAX_PEOPLE = 5_000
 
 export function aiResolvers(db: Db) {
-  const sources = () => withheld(db).map(({ off, ...w }) => ({ ...w, on: !off }))
+  const sources = () => {
+    const waiting = new Map(db.prepare('SELECT channel, count(*) AS n FROM ai_messages WHERE extracted_at IS NULL GROUP BY 1').all().map((r) => [r.channel, r.n]))
+    return withheld(db).map(({ off, ...w }) => ({ ...w, on: !off, waiting: waiting.get(w.source) ?? 0 }))
+  }
   const peopleById = (ids: number[]) => db.prepare('SELECT * FROM people WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name').all(JSON.stringify(ids))
   const same = (ids: (string | number)[]) => peopleById(sameElsewhere(db, ids).map((p) => p.id))
   return {

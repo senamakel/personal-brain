@@ -17,9 +17,11 @@ const COPY = `
     SELECT id, name, role, company, source, coalesce(messages, 0) AS messages, coalesce(sent, 0) AS messages_from_user, coalesce(sent, 0) > 0 AS talked_to,
       first_contact, last_contact, CAST(NULL AS TEXT) AS topic
     FROM brain.ai_people LEFT JOIN (SELECT person_id, count(*) AS messages, sum(from_me) AS sent, min(sent_at) AS first_contact, max(sent_at) AS last_contact
-      FROM brain.ai_messages GROUP BY person_id) ON person_id = id
+      FROM brain.ai_direct_messages GROUP BY person_id) ON person_id = id
     WHERE NOT (source = 'manual' AND external_id IS 'me');
-  CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.ai_messages;
+  CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.ai_direct_messages;
+  CREATE TABLE group_messages AS SELECT m.id, g.name AS group_name, iif(m.from_me, NULL, m.person_id) AS person_id, m.channel AS source, m.from_me AS from_user, m.sent_at
+    FROM brain.ai_messages m JOIN brain.ai_groups g ON g.id = m.group_id;
   CREATE TABLE facts AS
     SELECT f.id, f.person_id, f.kind, f.value, f.message_id, m.sent_at FROM brain.ai_facts f LEFT JOIN brain.ai_messages m ON m.id = f.message_id
     WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT planted(coalesce(m.clean_body, ''));

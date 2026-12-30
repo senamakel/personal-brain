@@ -11,7 +11,7 @@ import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
 import { useBrain } from '@/store'
 
-export type AiSource = { source: string; on: boolean; people: number; messages: number; privatePeople: number; privateMessages: number }
+export type AiSource = { source: string; on: boolean; people: number; messages: number; privatePeople: number; privateMessages: number; waiting: number }
 type Estimate = { people: number; messages: number; unread: number; readTokens: number; embedTokens: number; tokens: number; jobs: number; cost: number | null }
 const ESTIMATE = 'query ($source: String!) { aiEstimate(source: $source) { people messages unread readTokens embedTokens tokens jobs cost } }'
 
@@ -53,14 +53,14 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
           </p>
         )}
         <Where destinations={destinations} />
-        {ai.privatePeople > 0 && (
+        {ai.privateMessages + ai.privatePeople > 0 && (
           <p className="flex items-center gap-1.5">
             <Lock aria-hidden className="size-3" />
             <span>
               <a href={hrefTo('people', { ai: 'private' })} onClick={() => setScope(ai.source)} className={`${LINK} underline decoration-white/25`}>
                 {plural(ai.privatePeople, 'person', 'people')}
               </a>{' '}
-              kept away from AI, with {plural(ai.privateMessages, 'message')}. Not counted above.
+              kept away from AI. With groups tagged #private that is {plural(ai.privateMessages, 'message')}, not counted above.
             </span>
           </p>
         )}

@@ -130,7 +130,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
     define({
       name: 'search_messages',
       description:
-        'Find and count messages. It matches words, not meaning, so give several phrasings in any_of. Each one is a few words that all have to be in the message, or an exact phrase in double quotes. Leave any_of out to list messages by date. "next_message" shows how the chat went on.',
+        'Find and count messages. It matches words, not meaning, so give several phrasings in any_of. Each one is a few words that all have to be in the message, or an exact phrase in double quotes. Leave any_of out to list messages by date. "next_message" shows how the chat went on. "written_to_a_group" means that it was said to a whole group, not to the user.',
       shape: {
         any_of: z.array(z.string()).max(12).optional().describe('Like ["hospital pilot", "\\"will send\\""]'),
         promises: z.boolean().optional().describe('true instead of any_of: messages in which the user seems to promise something, in English'),
@@ -194,7 +194,8 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       name: 'query_database',
       description: `One read-only SQLite SELECT, for counts, rankings and comparisons the other tools can't do. At most 100 rows come back, so count in SQL. No message texts, notes or contact details. Tables:
 people(id, name, role, company, source, topic, messages, messages_from_user, talked_to, first_contact, last_contact)
-messages(id, person_id, source, from_user, sent_at)
+messages(id, person_id, source, from_user, sent_at), only chats with one person
+group_messages(id, group_name, person_id, source, from_user, sent_at), what was written in groups. That is not contact with anybody.
 facts(id, person_id, kind, value, message_id, sent_at)
 tags(person_id, tag)
 insights(id, title, body, score, created_by, created_at, status), insight_people(insight_id, person_id)

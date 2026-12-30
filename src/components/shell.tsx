@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
+import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, UsersRound, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
@@ -17,6 +17,7 @@ export const PAGES = [
   { path: 'chat', name: 'Chat', icon: MessageCircle, color: '#3da5ff' },
   { path: 'insights', name: 'Insights', icon: Lightbulb, color: '#ffd02e' },
   { path: 'people', name: 'People', icon: Users, color: '#22d3ee' },
+  { path: 'groups', name: 'Groups', icon: UsersRound, color: '#c084fc' },
   { path: 'signals', name: 'Signals', icon: Radio, color: '#00dc82' },
   { path: 'world', name: 'My world', icon: Target, color: '#ff5c8a' },
   { path: 'sources', name: 'Sources', icon: Database, color: '#ff8a3d' },
