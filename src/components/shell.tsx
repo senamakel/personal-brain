@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Gauge, Lightbulb, Menu, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
+import { Database, Gauge, Lightbulb, Menu, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { GlobalSearch } from '@/components/global-search'
 import { LangfuseStatus } from '@/components/langfuse-status'
@@ -15,6 +15,7 @@ export const PAGES = [
   { path: 'people', name: 'People', icon: Users },
   { path: 'signals', name: 'Signals', icon: Radio },
   { path: 'world', name: 'My world', icon: Target },
+  { path: 'sources', name: 'Sources', icon: Database },
   { path: 'pipelines', name: 'Pipelines', icon: Workflow },
   { path: 'usage', name: 'Usage', icon: Gauge },
 ]

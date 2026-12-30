@@ -19,6 +19,12 @@ export function importBatch(db: Db, batch: Batch) {
     const count = (table: 'people' | 'messages') =>
       (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n
     const before = { people: count('people'), messages: count('messages') }
+    const bySource = () => {
+      const rows = db.prepare(`SELECT source, sum(person) AS people, sum(NOT person) AS messages FROM
+        (SELECT source, 1 AS person FROM people UNION ALL SELECT channel, 0 FROM messages) GROUP BY 1`).all()
+      return new Map((rows as { source: string; people: number; messages: number }[]).map((r) => [r.source, r]))
+    }
+    const old = bySource()
 
     const upsertPerson = db.prepare(`
       INSERT INTO people (source, external_id, name, company, role, email) VALUES (?, ?, ?, ?, ?, ?)
@@ -53,7 +59,9 @@ export function importBatch(db: Db, batch: Batch) {
       ON CONFLICT (source_id, target_id, kind) DO UPDATE SET strength = excluded.strength`)
     for (const id of touched) if (id !== me) connect.run(me, id)
 
-    return { people: count('people') - before.people, messages: count('messages') - before.messages }
+    const added = [...bySource()].map(([source, { people, messages }]) =>
+      [source, { people: people - (old.get(source)?.people ?? 0), messages: messages - (old.get(source)?.messages ?? 0) }] as const)
+    return { people: count('people') - before.people, messages: count('messages') - before.messages, bySource: new Map(added) }
   })
 }
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -42,7 +42,7 @@ test('upgrading from version 3 keeps everything and adds empty props', () => {
 
     openDb(path).close()
     const db = openDb(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: readdirSync(new URL('./migrations/', import.meta.url)).length })
     expect(db.prepare('SELECT name, props FROM people').all()).toEqual([{ name: 'Ada', props: '{}' }, { name: 'Ben', props: '{}' }])
     expect(db.prepare('SELECT title, props FROM insights').all()).toEqual([{ title: 'a', props: '{}' }])
     expect(db.prepare('SELECT count(*) AS n FROM insight_people').get()).toEqual({ n: 2 })
@@ -70,10 +70,27 @@ test('upgrading from version 2 links existing insights to their person and messa
     old.close()
 
     const db = openDb(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: readdirSync(new URL('./migrations/', import.meta.url)).length })
     expect(db.prepare('SELECT * FROM insight_people').all()).toEqual([{ insight_id: 1, person_id: 1 }])
     expect(db.prepare('SELECT * FROM insight_messages').all()).toEqual([{ insight_id: 1, message_id: 1 }])
     expect(db.prepare('SELECT count(*) AS n FROM jobs').get()).toEqual({ n: 0 })
+    db.close()
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a migration that arrives after a later one has run is still applied, once', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-'))
+  try {
+    const path = join(dir, 'brain.db')
+    const early = openDb(path)
+    // As if 005 had been merged only now.
+    early.exec("DELETE FROM migrations WHERE name LIKE '005%'; ALTER TABLE jobs DROP COLUMN traced_tokens; ALTER TABLE jobs DROP COLUMN traced_cost;")
+    early.close()
+    openDb(path).close()
+    const db = openDb(path)
+    expect(db.prepare('SELECT count(traced_cost) AS n FROM jobs').get()).toEqual({ n: 0 })
     db.close()
   } finally {
     rmSync(dir, { recursive: true })
