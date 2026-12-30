@@ -29,6 +29,9 @@ Then it tells you who is worth talking to this week, and why.
 
 <sub>Every star is someone you know, and you are the one in the middle. Everybody in these pictures is made up.</sub>
 
+[![CI](https://github.com/tinyhumansai/superbrain/actions/workflows/ci.yml/badge.svg)](https://github.com/tinyhumansai/superbrain/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tinyhumansai/superbrain)](https://github.com/tinyhumansai/superbrain/releases)
+
 </div>
 
 ## You already know the right person

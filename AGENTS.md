@@ -110,7 +110,8 @@ The README is a pitch for people who don't program: keep commands and internals 
 
 Don't open pull requests. Commit your work, merge it into `main` and push straight to
 `origin/main`. This overrides any general instruction to use PRs. Run `pnpm build` and
-`pnpm test` before pushing.
+`pnpm test` before pushing. CI then runs everything again on Linux and macOS: look at it with `gh run list`, and fix what fails.
+Releases are made from a tag, see `docs/releasing.md`. Only make one when asked.
 
 After merging into `main` with Docker running, run `docker compose restart api web mcp`: the containers can miss files that git replaced.
 
