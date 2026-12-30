@@ -10,7 +10,7 @@ const FILE = 'Library/Group Containers/group.com.apple.calendar/Calendar.sqlited
 const TABLES = {
   CalendarItem: ['ROWID', 'summary', 'start_date', 'start_tz', 'end_date', 'all_day', 'calendar_id', 'orig_item_id', 'orig_date', 'organizer_id', 'self_attendee_id', 'status', 'privacy_level', 'unique_identifier', 'hidden', 'entity_type'],
   Participant: ['ROWID', 'entity_type', 'type', 'status', 'identity_id', 'owner_id', 'email', 'phone_number', 'is_self'],
-  Identity: ['ROWID', 'display_name'],
+  Identity: ['display_name'],
   Calendar: ['ROWID', 'store_id', 'self_identity_email', 'owner_identity_email', 'sharing_status'],
   Store: ['ROWID', 'type', 'disabled'],
   Recurrence: ['owner_id', 'frequency', 'interval', 'count', 'end_date', 'specifier'],
