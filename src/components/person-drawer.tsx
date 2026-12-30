@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Pencil } from 'lucide-react'
+import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
 import { Drawer, DrawerHeader, Title } from '@/components/drawer'
 import { Score } from '@/components/insight'
@@ -126,7 +127,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
                 <KindIcon kind={f.kind} className="mt-[0.25em]" />
                 <span className="min-w-0 break-words">
                   <span className="text-muted-foreground capitalize">{f.kind}: </span>
-                  {f.value}
+                  <LinkedText>{f.value}</LinkedText>
                 </span>
               </li>
             ))}
@@ -145,7 +146,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
                     {i.title}
                     {typeof i.props.status === 'string' && <span className="font-normal text-muted-foreground"> ({i.props.status})</span>}
                   </p>
-                  <p className="break-words text-muted-foreground">{i.body}</p>
+                  <p className="break-words text-muted-foreground"><LinkedText>{i.body}</LinkedText></p>
                 </div>
               </li>
             ))}
@@ -159,7 +160,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
             {[...(person.email ? [{ id: 'email', kind: 'email', value: person.email }] : []), ...details].map((f) => (
               <div key={f.id} className="contents">
                 <dt className="flex items-start gap-2 text-muted-foreground capitalize"><KindIcon kind={f.kind} className="mt-[0.25em]" />{f.kind}</dt>
-                <dd className="min-w-0 break-words">{f.value}</dd>
+                <dd className="min-w-0 break-words"><LinkedText>{f.value}</LinkedText></dd>
               </div>
             ))}
           </dl>

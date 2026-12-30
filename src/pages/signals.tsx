@@ -1,3 +1,4 @@
+import { LinkedText } from '@/components/linked-text'
 import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
 import { KindIcon } from '@/components/kind-icon'
 import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
@@ -99,7 +100,7 @@ export function Signals() {
                             <span className="truncate">{f.kind}</span>
                           </span>
                         </td>
-                        <td className="px-2 py-2.5 break-words">{f.value}</td>
+                        <td className="px-2 py-2.5 break-words"><LinkedText>{f.value}</LinkedText></td>
                         <td className="px-2 py-2.5 max-md:pr-4">
                           <PersonLink id={f.person.id} className="after:absolute after:inset-0">
                             <span className="block truncate font-medium">{f.person.name}</span>

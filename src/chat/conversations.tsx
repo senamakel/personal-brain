@@ -79,10 +79,10 @@ function Row({ chat, onOpen }: { chat: Conversation; onOpen?: () => void }) {
       </button>
       <div className="flex shrink-0 pr-1 text-muted-foreground group-focus-within:flex group-hover:flex md:hidden">
         <Button variant="ghost" size="icon-xs" className="max-md:size-9" aria-label={`Rename ${chat.title}`} title="Rename" onClick={() => setMode('rename')}>
-          <Pencil />
+          <Pencil className="text-edit" />
         </Button>
         <Button variant="ghost" size="icon-xs" className="max-md:size-9" aria-label={`Delete ${chat.title}`} title="Delete" onClick={() => setMode('delete')}>
-          <Trash2 />
+          <Trash2 className="text-remove" />
         </Button>
       </div>
     </li>

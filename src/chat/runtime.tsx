@@ -3,7 +3,7 @@ import { AssistantRuntimeProvider, useExternalStoreRuntime, type AppendMessage, 
 import { NO_MESSAGES, questionOf, useChat } from './store'
 import type { Message, Part, Step } from './stream'
 
-export type Shown = Pick<Message, 'status' | 'note' | 'cost'> & { sources: Record<string, string> }
+export type Shown = Pick<Message, 'status' | 'note' | 'cost'> & { sources: Record<string, string>; links: string[] }
 
 /** Lookups in a row become one part, so that they can fold up together. */
 function content(parts: Part[]) {
@@ -28,7 +28,7 @@ const convertMessage = (m: Message): ThreadMessageLike => ({
   ...(m.role === 'assistant' && {
     status: m.status === 'running' ? { type: 'running' } : m.status === 'done' ? { type: 'complete', reason: 'stop' } : { type: 'incomplete', reason: m.status === 'stopped' ? 'cancelled' : 'error' },
   }),
-  metadata: { custom: { status: m.status, note: m.note, cost: m.cost, sources: Object.assign({}, ...m.parts.map((p) => (p.type === 'text' ? p.sources : null))) } satisfies Shown },
+  metadata: { custom: { status: m.status, note: m.note, cost: m.cost, sources: Object.assign({}, ...m.parts.map((p) => (p.type === 'text' ? p.sources : null))), links: m.parts.flatMap((p) => (p.type === 'text' ? (p.links ?? []) : [])) } satisfies Shown },
 })
 
 const textIn = (m: AppendMessage) => m.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
