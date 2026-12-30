@@ -59,3 +59,13 @@ next-env.d.ts
 
 # local worktrees
 /worktrees/
+
+# exports dropped outside data/ by mistake (auto-commit is on for this repo)
+*.jsonl
+result.json
+Connections.csv
+messages.csv
+Profile.csv
+*LinkedInDataExport*
+ChatExport_*
+DataExport_*
