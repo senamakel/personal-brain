@@ -19,11 +19,17 @@ pnpm demo      # http://localhost:5174
 Stop the demo with Ctrl+C, then:
 
 ```sh
-cp .env.example .env            # add your OpenRouter key, or point it at a local model
-pnpm ingest path/to/export      # add --no-llm to import without using a model
-pnpm worker --once              # send in the agents
 pnpm dev                        # http://localhost:5173
 ```
+
+Open **Settings** in the dashboard, paste your OpenRouter key or choose a model on your own computer, and press **Test**. Then, in another terminal:
+
+```sh
+pnpm ingest path/to/export      # add --no-llm to import without using a model
+pnpm worker --once              # send in the agents
+```
+
+Everything on that page can also go into `.env`, see `.env.example`. [What is saved where](guide.md#settings)
 
 ## With Docker
 

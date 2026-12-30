@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util'
 import { checkSource, skippedLines } from '../ai/access.ts'
 import { warningAbout } from '../ai/model-fetch.ts'
 import { openDb } from '../db.ts'
+import { applySettings } from '../settings.ts'
 import { runRules } from '../ingest/pipeline.ts'
 import { flushOnSignal, flushTraces, startTracing, tracingProblem } from '../tracing.ts'
 import { buildDocuments, sourceLabel } from './build.ts'
@@ -45,6 +46,7 @@ async function main() {
     },
   })
   if (values.help) return console.log(USAGE)
+  applySettings()
   const positive = (name: 'limit' | 'concurrency') => {
     const n = values[name] === undefined ? undefined : Number(values[name])
     if (n !== undefined && !(Number.isInteger(n) && n > 0)) throw new Error(`--${name} must be a positive whole number`)

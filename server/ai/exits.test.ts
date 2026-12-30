@@ -10,8 +10,9 @@ const body = (fetch: ReturnType<typeof vi.fn>) => JSON.parse((fetch.mock.calls.a
 test('nothing in the server makes requests except through modelFetch', () => {
   const root = fileURLToPath(new URL('..', import.meta.url))
   // None of these send any text of yours: the price list, whether your own Langfuse is there and what it counted, and Notion
-  // and Slack, which are asked for your pages and messages by their ids. GitHub is asked which release is the newest.
-  const allowed = ['ai/model-fetch.ts', 'documents/cli.ts', 'notion/api.ts', 'slack/api.ts', 'tracing.ts', 'updates.ts', 'usage.ts']
+  // and Slack, which are asked for your pages and messages by their ids. GitHub is asked which release is the newest,
+  // and an AI service which models it has. A test of a model sends its made-up sentence through modelFetch.
+  const allowed = ['ai/model-fetch.ts', 'ai/models.ts', 'documents/cli.ts', 'notion/api.ts', 'slack/api.ts', 'tracing.ts', 'updates.ts', 'usage.ts']
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
   expect(files.length).toBeGreaterThan(40)
   const read = (f: string) => readFileSync(root + f, 'utf8')

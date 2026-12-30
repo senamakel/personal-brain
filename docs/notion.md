@@ -20,11 +20,11 @@ The app only keeps pages it has shown or downloaded, so some are missing and oth
 
 1. Create an internal integration on [notion.so/profile/integrations](https://www.notion.so/profile/integrations) for your workspace. Under
    **Capabilities**, allow only **Read content** and **Read user information including email addresses**. You need to be an owner of the workspace.
-2. Copy its secret into `.env` yourself, as `NOTION_TOKEN=...`. Never paste it in a chat.
+2. Paste its secret on the **Settings** page of the dashboard, under **Apps**, or into `.env` as `NOTION_TOKEN=...`. Never paste it in a chat.
 3. In Notion, open each page at the top of your sidebar, then **•••** > **Connections**, and add the integration. That includes all pages inside of it.
    It can't see anything else.
 
-One integration is for one workspace. For another one, import the file, change the token and run it again: each workspace is an [account](guide.md#several-accounts-of-the-same-source) of its own, with its name.
+One integration is for one workspace. For another one, save its token with a name, import the first file, and run it again with `--token <name>`: each workspace is an [account](guide.md#several-accounts-of-the-same-source) of its own, with its name.
 
 It makes at most three requests a second, at least one for each page and one for each list, toggle or table inside, so a thousand pages take six minutes at the very least.
 Pages the app already has complete are not downloaded. `--since 2026-01-01` leaves out those not edited since then. Only `api.notion.com` is contacted, and nothing is changed there.

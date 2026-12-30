@@ -31,6 +31,8 @@
     --color-edit: #3da5ff;
     --color-again: #ffa800;
     --color-agent: #a78bfa;
+    /* What you wrote yourself, see src/lib/appearance.ts. */
+    --color-bubble: var(--bubble);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -55,6 +57,7 @@
 }
 
 :root {
+    --bubble: #0a66d0;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -165,4 +168,10 @@
 @keyframes brand-shine {
   0%, 70% { background-position: 100% 0; }
   100% { background-position: 0 0; }
+}
+
+/* Settings, Appearance */
+[data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
 }

@@ -112,7 +112,7 @@ function Question() {
         </ComposerPrimitive.Root>
       </AuiIf>
       <AuiIf condition={(s) => !s.message.composer.isEditing}>
-        <div className="max-w-[85%] bg-white/[0.08] px-3 py-2 break-words whitespace-pre-wrap">
+        <div className="max-w-[85%] bg-bubble px-3 text-white py-2 break-words whitespace-pre-wrap">
           <MessagePrimitive.Parts>{({ part }) => (part.type === 'text' ? <>{part.text}</> : null)}</MessagePrimitive.Parts>
         </div>
         {/* Always there on a phone, which can't hover. */}

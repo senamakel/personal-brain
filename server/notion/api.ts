@@ -39,7 +39,7 @@ function client({ token, host = HOST, pause = PAUSE_MS }: Options) {
         response = undefined
       }
       // What Notion answers can quote your pages, so only the number is ever shown.
-      if (response?.status === 401) throw new DeviceError('Notion does not accept the NOTION_TOKEN in .env. Copy it again from the integration\'s page.')
+      if (response?.status === 401) throw new DeviceError('Notion does not accept the NOTION_TOKEN. Copy it again from the integration\'s page.')
       if (response?.status === 403 || response?.status === 404) throw new Missing()
       const again = !response || response.status === 429 || response.status >= 500
       if (!again || attempt === TRIES) throw new DeviceError(response ? `Notion answered with error ${response.status}. Try again later.` : 'Notion could not be reached. Check your connection and try again.')

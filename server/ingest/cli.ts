@@ -3,6 +3,7 @@ import { countJobs } from '../agents/queue.ts'
 import { checkSource, skippedLines } from '../ai/access.ts'
 import { warningAbout } from '../ai/model-fetch.ts'
 import { openDb, transaction, type Db } from '../db.ts'
+import { applySettings } from '../settings.ts'
 import { nameAccounts, renameAccount } from '../accounts.ts'
 import { updateDocuments } from '../documents/update.ts'
 import { llmConfig } from '../llm-config.ts'
@@ -57,6 +58,7 @@ async function main() {
     },
   })
   if (values.help) return console.log(USAGE)
+  applySettings()
   if (values['name-account'] !== undefined) {
     const [handle] = positionals
     if (positionals.length !== 1) throw new Error('Write --name-account, the source and its handle, such as: --name-account gmail me@example.com')

@@ -15,9 +15,13 @@ x-app: &app
     - ./vite.config.ts:/app/vite.config.ts:ro
     - ./tsconfig.json:/app/tsconfig.json:ro
     - ${BRAIN_DATA:-./data}:/app/data
+    # What you choose on the Settings page, see server/settings.ts
+    - ${SUPERBRAIN_CONFIG_DIR:-${HOME}/.config/superbrain}:/config
 
 # For the chat and for search by meaning, which only use a model when you ask something. See docs/chat.md and docs/guide.md.
 x-models: &models
+  SUPERBRAIN_CONFIG: /config/config.json
+  SUPERBRAIN_CONFIG_SHOWN: ${SUPERBRAIN_CONFIG_DIR:-~/.config/superbrain}/config.json
   OPENROUTER_API_KEY:
   LLM_BASE_URL:
   LLM_API_KEY:
@@ -41,7 +45,8 @@ x-job: &job
   env_file: .env.langfuse.local
   environment:
     BRAIN_LANGFUSE_URL: http://langfuse-web:3000
-    # From your shell or .env, and left out when set in neither.
+    SUPERBRAIN_CONFIG: /config/config.json
+    # From your shell or .env, and left out when set in neither. The Settings page wins over both.
     OPENROUTER_API_KEY:
     LLM_BASE_URL:
     LLM_API_KEY:
@@ -112,6 +117,7 @@ services:
     volumes:
       - ./server:/app/server:ro
       - ${BRAIN_DATA:-./data}:/app/data
+      - ${SUPERBRAIN_CONFIG_DIR:-${HOME}/.config/superbrain}:/config:ro
     networks: [app, langfuse]
     env_file: .env.langfuse.local
     environment:

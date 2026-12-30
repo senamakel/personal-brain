@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { existsSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -62,6 +63,8 @@ const run = (...args: string[]) => spawnSync('docker', ['compose', ...args], { c
 function main() {
   if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) throw new Error('Docker is not running. Start Docker Desktop and try again.')
   if (!existsSync(SECRETS)) createSecrets()
+  // Or Docker makes it, and on Linux it would belong to root.
+  mkdirSync(process.env.SUPERBRAIN_CONFIG_DIR ?? join(homedir(), '.config', 'superbrain'), { recursive: true, mode: 0o700 })
   const db = resolve(root, process.env.BRAIN_DATA ?? 'data', 'brain.db')
   const users = hostUsers(db)
   if (users.length) {

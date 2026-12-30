@@ -51,6 +51,7 @@ Every model call is recorded in a private [Langfuse](https://langfuse.com) on yo
 | `server/agents/` | The matchmaker, the follow-up agent and the critic |
 | `server/chat/` | The chat |
 | `server/mcp/` | The [MCP server](mcp.md), for Claude and other assistants |
+| `server/settings.ts` | What you choose on the Settings page, kept in `~/.config/superbrain` |
 | `src/` | The dashboard: React, and three.js for the galaxy |
 
 ## With your own agent

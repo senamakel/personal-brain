@@ -11,13 +11,15 @@ import { Notes } from '@/pages/notes'
 import { Overview } from '@/pages/overview'
 import { People } from '@/pages/people'
 import { Pipelines } from '@/pages/pipelines'
+import { SettingsPage } from '@/pages/settings'
 import { Signals } from '@/pages/signals'
 import { Sources } from '@/pages/sources'
 import { Usage } from '@/pages/usage'
 import { World } from '@/pages/world'
+import { loadAppearance } from '@/lib/appearance'
 import { useBrain } from '@/store'
 
-const VIEWS: Record<string, () => React.ReactNode> = { chat: ChatPage, insights: Insights, people: People, groups: Groups, signals: Signals, world: World, sources: Sources, pipelines: Pipelines, usage: Usage, mcp: Mcp }
+const VIEWS: Record<string, () => React.ReactNode> = { chat: ChatPage, insights: Insights, people: People, groups: Groups, signals: Signals, world: World, sources: Sources, pipelines: Pipelines, usage: Usage, mcp: Mcp, settings: SettingsPage }
 
 /** Pages that other pages link to, but that aren't in the menu. */
 const UNLISTED = [{ path: 'notes', name: 'Notes from other apps', view: Notes }]
@@ -31,6 +33,7 @@ export default function App() {
   const View = unlisted?.view ?? VIEWS[page.path] ?? Overview
 
   useEffect(() => void load(), [load])
+  useEffect(() => void loadAppearance(), [])
   useEffect(() => void (document.title = page.path ? `${page.name} · Superbrain` : 'Superbrain'), [page])
 
   return (

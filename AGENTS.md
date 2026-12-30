@@ -66,6 +66,12 @@ In code, whatever is made for a model reads the `ai_` views (`server/migrations/
 `hideNames(db)`, and sends through `modelFetch`. A new table with texts or people in it needs a view of its own there, and a line in `server/ai/privacy.test.ts`.
 What makes a note private is written twice, in `isPrivate` (`server/props.ts`) and in the view `note_privacy`: change both. Importers never add a `private` tag, they set `private` on the note if the app says so.
 
+## Settings
+
+The Settings page keeps keys, models and looks in `~/.config/superbrain/config.json` (`server/settings.ts`), which wins over `.env`. Never open or print that file, and never call `saveSettings`,
+`useAiService` or `saveAppearance`: they are for the user alone and stay out of `/graphql/ai` and MCP. In code, read a setting from `process.env` at the moment you need it, not once at the start. A CLI calls `applySettings()` first.
+A new setting goes into `MODEL_SETTINGS`. No query may return a key, only whether it is set and its last four characters.
+
 ## Finding insights
 
 When asked to find something useful in the network:
@@ -127,4 +133,5 @@ It never pushes; that is still up to you.
   `text-again` (orange: retry, undo) and `text-agent` (violet). Closing a panel stays grey. Colour never says something alone.
   Otherwise saturated colour is only for data that means something: needs, offers, plans, errors, chart series and the people in the galaxy
   (`src/lib/signals.ts`, `src/components/charts.tsx`, `HUES` in `src/lib/galaxy.ts`).
+- What the user wrote themselves is on `bg-bubble`, in the colour they chose under Appearance (`src/lib/appearance.ts`). Before something moves in code, ask `isStill()`.
 - Brand colours are used for source logos. Show a source with `src/components/source-icon.tsx`.

@@ -25,7 +25,7 @@ import { buildSchema } from '../schema.ts'
 import { fetchPages } from './api.ts'
 import { readApp } from './app.ts'
 import { inline, propertyList, toMarkdown, webAddress, type Block } from './blocks.ts'
-import { main } from './cli.ts'
+import { main, tokenOf } from './cli.ts'
 import { appPath, at, block, collection, inSpace, inTable, makeApp, ME, others } from './fixtures.ts'
 
 // Vitest loads a second copy of graphql for our own files, and the schema has to be from the same one.
@@ -499,4 +499,12 @@ test('the workspace is the account, from the app or from the token', async () =>
   })
   await main(['--me', 'me@home.example'], { NOTION_TOKEN: TOKEN }, join(home, 'elsewhere'), dir, options)
   expect(lines()).toMatchObject([{ type: 'account', handle: 'other-space', name: 'Studio' }, { type: 'note', id: 'p', account: 'other-space' }])
+})
+
+test('with several tokens you say which workspace, and one alone needs no name', () => {
+  expect(tokenOf({ NOTION_TOKEN: ' a ', NOTION_TOKEN_WORK: 'b' })).toBe('a')
+  expect(tokenOf({ NOTION_TOKEN_WORK: 'b' })).toBe('b')
+  expect(tokenOf({ NOTION_TOKEN_WORK: 'b', NOTION_TOKEN_HOME: 'c' }, 'home')).toBe('c')
+  expect(() => tokenOf({ NOTION_TOKEN_WORK: 'b', NOTION_TOKEN_HOME: 'c' })).toThrow('--token: work, home')
+  expect(() => tokenOf({ NOTION_TOKEN_WORK: 'b' }, 'home')).toThrow('no token with that name')
 })

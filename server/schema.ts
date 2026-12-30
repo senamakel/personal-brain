@@ -18,6 +18,7 @@ import { rebuild } from './documents/build.ts'
 import { documentResolvers, documentTypes } from './documents/schema.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
 import { sourceTypes, sources, strayImports } from './sources.ts'
+import { settingsResolvers, settingsTypes } from './settings-schema.ts'
 import { updateResolvers, updateTypes } from './updates.ts'
 import { usageResolvers, usageTypes } from './usage.ts'
 import { groupResolvers, groupTypes } from './groups.ts'
@@ -287,8 +288,8 @@ export function buildSchema(db: Db, { dashboard = false } = {}) {
   const { rename, ...groups } = groupResolvers(db, MESSAGES)
 
   return createSchema({
-    typeDefs: [typeDefs, accountTypes, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes, ...(dashboard ? [mcpTypes, updateTypes] : [])],
-    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), accountResolvers(db), groups, ...(dashboard ? [mcpResolvers(db), updateResolvers()] : []), {
+    typeDefs: [typeDefs, accountTypes, dashboardTypes, documentTypes, groupTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes, ...(dashboard ? [mcpTypes, updateTypes, settingsTypes] : [])],
+    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), accountResolvers(db), groups, ...(dashboard ? [mcpResolvers(db), updateResolvers(), settingsResolvers(db)] : []), {
       Props: PropsScalar,
       Query: {
         scopes: () =>

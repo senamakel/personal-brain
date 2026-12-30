@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A Settings page: choose the AI service, a model for each kind of work from a list with prices, and test them. Keys and Notion and Slack tokens can be pasted there
+- Settings are kept in `~/.config/superbrain/config.json`, and `.env` still works
+- Your own messages have a colour. Under Appearance you can change it, the text size, the colours of the galaxy and whether things move
+- `pnpm ingest:notion --token <name>` for several Notion workspaces
+
 ## 0.0.1 (2026-12-31)
 
 The first release.

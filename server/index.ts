@@ -6,6 +6,7 @@ import { markChatTraced } from './chat/store.ts'
 import { openDb } from './db.ts'
 import { isCrossSite } from './origin.ts'
 import { buildSchema } from './schema.ts'
+import { followSettings } from './settings.ts'
 import { flushTraces, startTracing } from './tracing.ts'
 
 // An exit, not a kill, so that the database lock is given back. The chat's last traces go out first.
@@ -20,6 +21,7 @@ function open() {
   }
 }
 
+followSettings()
 const port = Number(process.env.PORT ?? 4000)
 // No CORS: the UI goes through the Vite proxy, and other websites must not be
 // able to read this data from your browser.

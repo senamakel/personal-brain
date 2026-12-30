@@ -3,6 +3,7 @@ import { Worker } from 'node:worker_threads'
 import { checkSource, skippedLines } from '../ai/access.ts'
 import { warningAbout } from '../ai/model-fetch.ts'
 import { openDb } from '../db.ts'
+import { applySettings } from '../settings.ts'
 import { llmConfig } from '../llm-config.ts'
 import { tracingProblem } from '../tracing.ts'
 import { createModel } from './model.ts'
@@ -41,6 +42,7 @@ async function main() {
     },
   })
   if (values.help) return console.log(USAGE)
+  applySettings()
   const positive = (name: 'limit' | 'concurrency', max: number) => {
     const n = Number(values[name])
     if (!(Number.isInteger(n) && n > 0 && n <= max)) throw new Error(`--${name} must be a whole number from 1 to ${max}`)

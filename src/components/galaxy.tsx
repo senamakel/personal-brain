@@ -8,6 +8,7 @@ import { ago, plural } from '@/lib/format'
 import { inTouch, layOut, orbit, type Star } from '@/lib/galaxy'
 import { hrefTo, openPerson, useRoute } from '@/lib/router'
 import { isSignal, SIGNALS, type SignalKind } from '@/lib/signals'
+import { isStill, useAppearance } from '@/lib/appearance'
 import { cn } from '@/lib/utils'
 import { useBrain, useFocus, useNetwork } from '@/store'
 
@@ -16,7 +17,6 @@ const MAX_LABELS = 40
 const LOGO = 'pointer-events-auto flex cursor-pointer items-center justify-center border border-white/30 bg-[#0c0c0c] shadow-[0_0_18px_rgb(255_255_255/0.22)] transition hover:border-white hover:shadow-[0_0_26px_rgb(255_255_255/0.45)] focus-visible:outline-2 focus-visible:outline-ring'
 /** A phone has less room for the logos. */
 const wide = matchMedia('(min-width: 768px)').matches
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type Spot = { x: number; y: number; z: number }
 /** Earlier ones win when two would overlap. */
@@ -40,6 +40,7 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
   const place = useRef(() => {})
   const pressed = useRef<{ x: number; y: number } | null>(null)
 
+  const white = useAppearance((s) => s.galaxy === 'white')
   const galaxy = useMemo(() => layOut(people, topics), [people, topics])
   // A search or an open person comes before the constellation picked earlier.
   const constellation = found ? undefined : galaxy.constellations.find((c) => c.name === chosen)
@@ -54,7 +55,7 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
   }, [leads])
 
   useEffect(() => {
-    const view = createScene(canvas.current!, reducedMotion, () => place.current())
+    const view = createScene(canvas.current!, isStill(), () => place.current())
     scene.current = view
     const resized = new ResizeObserver(([{ contentRect: r }]) => r.width && r.height && view.resize(r.width, r.height))
     // Nothing to draw while it is scrolled out of sight.
@@ -72,7 +73,7 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
   useEffect(() => {
     // A handful of stars can be bigger than thousands.
     const scale = people.length < 400 ? 1.5 : 1
-    const hues = new Map(galaxy.constellations.map((c) => [c.name, new Color(c.color)]))
+    const hues = new Map(galaxy.constellations.map((c) => [c.name, new Color(white ? '#e6e6e6' : c.color)]))
     // Fainter for those you never answered. Needs, offers and plans are bigger, so they still stand out.
     const tint = (topic: string, strength: number) => `#${hues.get(topic)!.clone().multiplyScalar(strength).getHexString()}`
     scene.current?.setGalaxy(galaxy, (s) => {
@@ -83,7 +84,7 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
       const size = (s.place === 'heard' ? 1.7 : 2.2 + 0.75 * talk) * scale
       return signal ? { color: SIGNALS[signal].color, size: size + 1.6 } : { color: s.topic ? tint(s.topic, s.place === 'heard' ? 0.6 : 1) : s.place === 'heard' ? '#7c7c7c' : '#a8a8a8', size }
     })
-  }, [galaxy, signalOf, people])
+  }, [galaxy, signalOf, people, white])
 
   useEffect(() => {
     const friends = selected ? connections.flatMap((c) => (c.source === selected ? [c.target] : c.target === selected ? [c.source] : [])) : []

@@ -61,6 +61,19 @@ traces to it as well.
 
 `pnpm test` runs the API tests, `pnpm build` type-checks and bundles the UI.
 
+## Settings
+
+The **Settings** page has the AI service and its key, a model for each kind of work, the tokens for Notion and Slack, and how the dashboard looks.
+A change is saved at once and works right away, also for the MCP server and the commands you run afterwards.
+
+- On OpenRouter it only offers models that can do the job on a host that keeps nothing, with their prices. **Test** sends one made-up sentence and costs a fraction of a cent.
+- For a model on your own computer, start Ollama or LM Studio first. The list then shows the models you have there.
+- Each service keeps its own models and key, so a key never goes to another service when you switch.
+- Another model for search by meaning has to read everything once more with `pnpm embed`, which costs money.
+
+All of it is in `~/.config/superbrain/config.json`, outside of this folder, and only your user can read it. The keys in it are not encrypted. It has the same names as `.env`, and wins
+where both say something. `SUPERBRAIN_CONFIG` is another path for it, and with Docker `SUPERBRAIN_CONFIG_DIR` another folder. Ports and `MCP_BIND` stay in `.env`.
+
 ## Update
 
 The sidebar says when there is a newer version. Then, in the folder of Superbrain:
@@ -290,7 +303,9 @@ evidence. Finished notes are left out, and so is any note tagged `#private` (or 
 The API has no authentication, so it only listens on localhost. Only the MCP server can be opened to a network, and it needs a key, see [mcp.md](mcp.md). Langfuse also only listens on localhost, with its telemetry and sign-up off. Keep exports in `data/`
 and never commit them.
 
-While the dashboard is open, the API asks GitHub twice a day which version is the newest. It sends nothing about you or your data, though GitHub sees your IP address, as with any request. `UPDATE_CHECK=off` in `.env` stops it.
+While the dashboard is open, the API asks GitHub twice a day which version is the newest. It sends nothing about you or your data, though GitHub sees your IP address, as with any request. You can switch that off on the **Settings** page, or with `UPDATE_CHECK=off` in `.env`.
+
+While you are on the Settings page, it asks OpenRouter which models there are, without your key. If you chose another service, it asks that one, with your key for it.
 
 ## Not built yet
 

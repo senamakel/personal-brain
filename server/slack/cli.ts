@@ -10,6 +10,7 @@ import { checkToken, slackApi, type ApiOptions } from './api.ts'
 import { estimate, toSlackBatch } from './batch.ts'
 import { readWorkspace, type Workspace } from './read.ts'
 import { openStore } from './store.ts'
+import { applySettings, SettingsError } from '../settings.ts'
 
 const USAGE = `Usage: pnpm ingest:slack [options]
 
@@ -34,10 +35,10 @@ const n = (value: number) => value.toLocaleString('en')
 /** SLACK_TOKEN, or SLACK_TOKEN_ and any word for each workspace. */
 export function tokensOf(env: NodeJS.ProcessEnv) {
   const tokens = Object.entries(env).filter(([key, value]) => /^SLACK_TOKEN(?:_\w+)?$/.test(key) && value?.trim()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, value]) => value!.trim())
-  if (!tokens.length) throw new DeviceError('There is no Slack token in .env yet. "pnpm ingest:slack --manifest" says how to get one.')
+  if (!tokens.length) throw new DeviceError('There is no Slack token yet, on the Settings page or in .env. "pnpm ingest:slack --manifest" says how to get one.')
   for (const [i, token] of tokens.entries()) {
     const problem = checkToken(token)
-    if (problem) throw new DeviceError(`Slack token ${i + 1} of ${tokens.length} in .env can't be used: ${problem}.`)
+    if (problem) throw new DeviceError(`Slack token ${i + 1} of ${tokens.length} can't be used: ${problem}.`)
   }
   return [...new Set(tokens)]
 }
@@ -141,9 +142,10 @@ export async function main(args: string[], { home = homedir(), dir = deviceDir()
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).catch((err) => {
+  // Here and not in main, so that a test never reads the settings of whoever runs it.
+  Promise.resolve().then(() => applySettings({ tokens: true })).then(() => main(process.argv.slice(2))).catch((err) => {
     // A stack trace or a value from a message could show something private.
-    console.error(err instanceof DeviceError || (err as NodeJS.ErrnoException)?.code?.startsWith('ERR_PARSE_ARGS') ? err.message : `Something went wrong that this command doesn't know (${err instanceof Error ? err.name : 'error'}).`)
+    console.error(err instanceof DeviceError || err instanceof SettingsError || (err as NodeJS.ErrnoException)?.code?.startsWith('ERR_PARSE_ARGS') ? err.message : `Something went wrong that this command doesn't know (${err instanceof Error ? err.name : 'error'}).`)
     process.exitCode = 1
   })
 }

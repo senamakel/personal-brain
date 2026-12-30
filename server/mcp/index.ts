@@ -1,6 +1,7 @@
 import '../agents/no-tracing.ts'
 import { markChatTraced } from '../chat/store.ts'
 import { openDb } from '../db.ts'
+import { followSettings } from '../settings.ts'
 import { flushTraces, startTracing } from '../tracing.ts'
 import { createMcpServer, parseHosts } from './http.ts'
 import { announce } from './status.ts'
@@ -9,6 +10,7 @@ import { announce } from './status.ts'
 // GraphQL, the chat and the dashboard have no sign-in, and nothing here leads to them.
 
 function main() {
+  followSettings()
   const port = Number(process.env.MCP_PORT || 4100)
   const bind = process.env.MCP_BIND || '127.0.0.1'
   const hosts = parseHosts(process.env.MCP_HOSTS)

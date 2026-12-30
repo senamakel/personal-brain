@@ -10,7 +10,7 @@ Once for each workspace:
 1. `pnpm ingest:slack --manifest` prints a link. Open it, choose the workspace and press **Create**.
 2. Press **Install to Workspace** and allow it. The app acts as you and sees what you see. It can't write, and nobody else sees it in a channel.
 3. Under **OAuth & Permissions**, copy the **User OAuth Token**, which starts with `xoxp-`.
-4. Put it into `.env` yourself, with any word for each workspace: `SLACK_TOKEN_WORK=xoxp-...`
+4. Paste it on the **Settings** page of the dashboard, under **Apps**, with any name for the workspace. Or put it into `.env`: `SLACK_TOKEN_WORK=xoxp-...`
 5. `pnpm ingest:slack --check`
 
 Members may install apps unless an owner has switched on app approval, which is usual in companies. Then Slack offers to send a request instead. A free workspace
