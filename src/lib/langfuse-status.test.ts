@@ -7,13 +7,13 @@ const ready = (groups: { calls: number; errors: number; cost: number }[], last: 
 
 test('failed calls are what you see first', () => {
   expect(say(ready([{ calls: 10, errors: 0, cost: 1 }, { calls: 5, errors: 2, cost: 0.5 }]))).toEqual({
-    level: 'warn', title: '2 calls failed (24 h)', lines: ['15 calls, $1.50', 'Last 5 minutes ago'],
+    level: 'warn', title: '2 calls failed', lines: ['24 h: 15 calls, $1.50', 'Last call 5 minutes ago'],
   })
   expect(say(ready([{ calls: 1, errors: 0, cost: 1 }]))).toMatchObject({ level: 'good', title: 'Langfuse is running' })
 })
 
 test('a quiet day and a new Langfuse are not problems', () => {
-  expect(say(ready([]))).toMatchObject({ level: 'good', lines: ['Last 5 minutes ago'] })
+  expect(say(ready([]))).toMatchObject({ level: 'good', lines: ['Last call 5 minutes ago'] })
   expect(say(ready([], null))).toMatchObject({ level: 'good', lines: ['No model calls yet'] })
 })
 

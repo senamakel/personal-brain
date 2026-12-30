@@ -110,7 +110,8 @@ ingest stage. Expect some weak insights: these are small models.
 ## What it costs
 
 The **Usage** page shows the cost, tokens, errors and latency of every model call, by stage, agent, model and source, with
-links to the full prompts and answers in Langfuse. It needs the Docker setup above. Without Langfuse everything
+links to the full prompts and answers in Langfuse. The sidebar shows on every page whether calls are being recorded, how
+many failed in the last 24 hours and when the last one was. It needs the Docker setup above. Without Langfuse everything
 else works the same, only untraced: agent jobs then keep just their total, which the page lists separately, and fact
 extraction only prints its cost.
 
