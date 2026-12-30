@@ -3,31 +3,35 @@ import { ArrowLeft, Check, Lock } from 'lucide-react'
 import { FilterInput, PAGE_SIZE, Pager, usePage } from '@/components/filters'
 import { Markdown } from '@/components/markdown'
 import { Answer, CARD, Chip, LINK, Note, PageHeader, ROW } from '@/components/panel'
-import { SourceIcon, SourceLabel } from '@/components/source-icon'
+import { WebLink } from '@/components/linked-text'
+import { PersonLink } from '@/components/person'
+import { SourceIcon, SourceLabel, sourceName } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
-import type { ImportedNote, NameCount } from '@/lib/api'
+import type { ImportedNote, NameCount, NoteExcerpt } from '@/lib/api'
 import { dayName, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo, hrefWith, setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type Data = { importedNotes: { total: number; sources: NameCount[]; notes: ImportedNote[] } }
+type Data = { importedNotes: { total: number; sources: NameCount[]; notes: NoteExcerpt[] } }
 const QUERY = `query ($search: String, $scope: String, $offset: Int, $limit: Int) {
   importedNotes(search: $search, scope: $scope, offset: $offset, limit: $limit) {
-    total sources { name count } notes { id scope kind title body done createdAt copyId props }
+    total sources { name count } notes { id scope kind title excerpt done createdAt copyId props }
   }
 }`
-const ONE = 'query ($id: ID!) { note(id: $id) { id scope kind title body done createdAt copyId props } }'
+const ONE = 'query ($id: ID!) { note(id: $id) { id scope kind title body done createdAt copyId props people { id name: displayName source } } }'
 
-const dueOf = (note: ImportedNote) => (typeof note.props.due === 'string' ? note.props.due : null)
-const details = (note: ImportedNote) => {
+type OpenNote = ImportedNote & { people: { id: string; name: string; source: string }[] }
+const text = (note: NoteExcerpt | ImportedNote, key: string) => (typeof note.props[key] === 'string' ? (note.props[key] as string) : null)
+const dueOf = (note: NoteExcerpt | ImportedNote) => text(note, 'due')
+const details = (note: NoteExcerpt | ImportedNote) => {
   const due = dueOf(note)
-  return [note.done && 'finished', due ? `due ${dayName(due)}` : dayName(note.createdAt)].filter(Boolean).join(', ')
+  return [note.done && 'finished', due ? `due ${dayName(due)}` : text(note, 'edited') ? `edited ${dayName(text(note, 'edited')!)}` : dayName(note.createdAt)].filter(Boolean).join(', ')
 }
 /** One line without the marks, which would only be noise there, and without the title, which many notes start with. */
-const preview = ({ title, body }: ImportedNote) => {
-  const text = body.slice(0, 400).replace(/!\[[^\]]*\]\([^)]*\)|\[[ xX]\]|\*\*|~~|`/g, '').replace(/^[\s>#*•-]+/gm, '').replace(/\*(\S[^*\n]*)\*/g, '$1').replace(/\s+/g, ' ').trim()
+const preview = ({ title, excerpt }: NoteExcerpt) => {
+  const text = excerpt.replace(/!\[[^\]]*\]\([^)]*\)|(?<=\])\(https?:[^)]*\)?|\[[ xX]\]|\*\*|~~|`/g, '').replace(/^[\s>#*•-]+/gm, '').replace(/\*(\S[^*\n]*)\*/g, '$1').replace(/\s+/g, ' ').trim()
   return text.startsWith(title) ? text.slice(title.length).trim() : text
 }
 
@@ -71,7 +75,7 @@ export function Notes() {
         <div className={cn(CARD, 'flex flex-col gap-1 p-5')}>
           <h2 className="text-sm font-semibold">No notes yet</h2>
           <Note>
-            Apple Notes and Reminders from this Mac show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>Sources</a>.
+            Notion, Apple Notes and Reminders from this Mac show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>Sources</a>.
           </Note>
         </div>
       ) : (
@@ -110,7 +114,7 @@ export function Notes() {
 }
 
 function Reader({ id }: { id: string }) {
-  const query = useQuery<{ note: ImportedNote | null }>(ONE, { id })
+  const query = useQuery<{ note: OpenNote | null }>(ONE, { id })
   const top = useRef<HTMLElement>(null)
   // The list can be scrolled far down, and on a phone it is gone.
   useEffect(() => void document.querySelector('main')?.scrollTo({ top: 0 }), [])
@@ -126,15 +130,23 @@ function Reader({ id }: { id: string }) {
   )
 }
 
-const Open = ({ note }: { note: ImportedNote }) => (
+const Open = ({ note }: { note: OpenNote }) => (
   <article className="flex flex-col gap-4">
     <header className="flex flex-col gap-1.5">
+      {text(note, 'path') && <p className="text-xs break-words text-muted-foreground">{text(note, 'path')}</p>}
       <h2 className="text-lg leading-snug font-semibold break-words">{note.title}</h2>
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span><SourceLabel source={note.scope} /></span>
         <span className="first-letter:uppercase">{details(note)}</span>
         <span className="flex items-center gap-1.5 text-foreground"><Lock aria-hidden className="size-3" /> Private, never sent to a model</span>
+        {text(note, 'url')?.startsWith('https://') && <WebLink href={text(note, 'url')!}>Open in {sourceName(note.scope)}</WebLink>}
       </p>
+      {note.people.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          Mentions {note.people.map((p) => <PersonLink key={p.id} id={p.id} className="text-foreground hover:underline">{p.name}</PersonLink>)}
+        </p>
+      )}
+      {note.props.partial === true && <Note>Some of this page is missing here, because it could not be read. The rest is in {sourceName(note.scope)}.</Note>}
     </header>
     {note.body ? <Markdown>{note.body}</Markdown> : <Note>There is nothing more in it than the title.</Note>}
     <CopyToWorld note={note} />

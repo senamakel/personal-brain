@@ -90,10 +90,10 @@ export function toBatch(pages: Page[], choice: Choice, own: Set<string>, skipped
     const editedAt = new Date(p.editedAt).toISOString()
     if (p.database && machines.has(p.database)) { skip(batch, 'row of a database that a program filled'); continue }
     if (!p.mine && !choice.shared) { skip(batch, 'page that only others wrote in (add them with --shared)'); shared++; continue }
+    if (choice.since && editedAt < choice.since) { skip(batch, 'not edited since --since'); continue }
     const properties = propertyList(p.properties)
     const text = toMarkdown(p.blocks)
     if (!properties && !text) { skip(batch, p.partial ? 'page whose text could not be read' : 'page with nothing but a title'); continue }
-    if (choice.since && editedAt < choice.since) { skip(batch, 'not edited since --since'); continue }
     const whole = [properties, text].filter(Boolean).join('\n\n')
     const body = hideSecrets(whole.length > MOST_CHARS ? `${whole.slice(0, MOST_CHARS)}\n\n[The rest is only in Notion]` : whole)
     hidden += count(body, HIDDEN_SECRET)

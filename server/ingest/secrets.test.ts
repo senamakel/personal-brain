@@ -39,7 +39,7 @@ test.each([
   'the password is wrong', 'I forgot my password again, can you reset it?', 'did you change the password to something better?', 'We build passwordless login', 'the key is to be patient', 'our token launches in 2026',
   'the secret to good pasta is salt', 'tokens: we have many', 'Call me at +49 170 1234567', 'IBAN and price: 12,500.00 EUR', 'See https://solscan.io/tx/' + '5'.repeat(20) + 'aB'.repeat(33), 'https://etherscan.io/tx/0x' + hex,
   'tx hash: 0x' + hex, 'My address is 0x52908400098527886E0F7030069857D2E4169EE7', 'I will not be able to come because this is just a very long day and we have to work', 'iPhone15Pro', 'ok!!!', 'order 1234567890123456',
-  'Meeting at 10:30 on 2026-12-30', 'https://a.test/watch?v=abcdefg123&t=10', 'a.berg+news@mail.test', 'code review at 4', '#Web3Summit2026!', 'password: ****',
+  'Meeting at 10:30 on 2026-12-30', 'https://a.test/watch?v=abcdefg123&t=10', 'a.berg+news@mail.test', 'code review at 4', '#Web3Summit2026!', 'password: ****', '[Sub](https://a.test/6)',
 ])('leaves %j alone', (text) => expect(hideSecrets(text)).toBe(text))
 
 test('is quick on long and hostile text', () => {

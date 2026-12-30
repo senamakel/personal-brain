@@ -10,18 +10,19 @@ import { EVENT, EventList } from '@/components/events'
 import { Answer, LINK, Note } from '@/components/panel'
 import { GroupLink, Initials } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
-import { SourceLabel } from '@/components/source-icon'
+import { SourceIcon, SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { INSIGHT, type BrainEvent, type Contact, type Fact, type Group, type Insight, type Message, type Person, type Props } from '@/lib/api'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
-import { openPerson } from '@/lib/router'
+import { hrefTo, openPerson } from '@/lib/router'
 import { isSignal } from '@/lib/signals'
 import { useBrain } from '@/store'
 
 type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[]; events: BrainEvent[]
-  nameSource: string | null; groups: Group[]; groupMessageCount: number; groupMessages: (Message & { group: Group })[] }
+  nameSource: string | null; groups: Group[]; groupMessageCount: number; groupMessages: (Message & { group: Group })[]
+  mentionedIn: { id: string; title: string; scope: string }[] }
 
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
@@ -30,6 +31,7 @@ const QUERY = `query ($id: ID!, $limit: Int) {
     insights { ${INSIGHT} }
     events(limit: 30) { ${EVENT} }
     messages(limit: $limit) { id channel fromMe body sentAt }
+    mentionedIn { id title scope }
     groups { id name source memberCount }
     groupMessageCount
     groupMessages(limit: 20) { id channel fromMe body sentAt group { id name } }
@@ -160,6 +162,19 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
         </section>
       )}
       {person.events.length > 0 && <Meetings events={person.events} />}
+      {person.mentionedIn.length > 0 && (
+        <section>
+          <Title>Mentioned in your notes</Title>
+          <ul className="flex flex-col gap-1.5">
+            {person.mentionedIn.map((n) => (
+              <li key={n.id} className="flex items-start gap-2.5">
+                <SourceIcon source={n.scope} alone className="mt-[0.15em]" />
+                <a href={hrefTo('notes', { note: n.id })} className={`${LINK} min-w-0 truncate hover:underline`}>{n.title}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {(details.length > 0 || person.email) && (
         <section>
           <Title>Known facts</Title>

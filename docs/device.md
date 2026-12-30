@@ -32,6 +32,7 @@ You can switch it off again after the export.
 | `calendar` | `Group Containers/group.com.apple.calendar/Calendar.sqlitedb` | title, time and guests of meetings | places, links, passcodes, descriptions; events without guests, that you declined or that were cancelled; subscribed, holiday and birthday calendars; other people's meetings in calendars they share with you |
 | `reminders` | `Group Containers/group.com.apple.reminders/Container_v1/Stores` | title, text and due day of open reminders | finished ones (`--completed` adds them), deleted ones, shared lists, attachments |
 | `calls` | `Application Support/CallHistoryDB/CallHistory.storedata` | time, length and direction of calls with people you know | other numbers, which are only counted; hidden numbers, calls with several people |
+| `notion` | `Application Support/Notion/notion.db` | pages you wrote in, with the properties of database rows | see [Notion](notion.md), which also gets what the app doesn't have |
 
 Birthdays stay out because the only place for them, a person's properties, is sent to models.
 None of these databases is encrypted, so no key is needed.
@@ -48,6 +49,7 @@ Telegram Desktop as JSON instead (see the [guide](guide.md)). The ids are the on
   Every later export respects it, and new chats are included. It doesn't remove what is already in the brain.
 - `--since 2025-01-01` leaves out older messages, meetings and calls, and notes not changed since. A repeating meeting counts by its latest or next time.
 - `--completed` also exports finished reminders.
+- `--shared` and `--people` are for [Notion](notion.md).
 - `--groups known` is the default for WhatsApp: see [Groups](#groups). `none` leaves groups out, `all` takes every member of every group,
   and a number takes every member of groups up to that size. For Messages the default is `none`. A smaller choice later doesn't remove what is already in the brain.
 - `--country DE` is for phone numbers written without a country code. Without it they are not used, because the same
@@ -117,7 +119,7 @@ sign out and in again on this Mac.
 ## What never reaches a model
 
 - **Notes** are tagged `#private` as they are stored, in the scope `apple-notes`. The agents, the search documents and embeddings only use the
-  `world` scope, so these notes stay out even if you remove the tag. Reminders are the same, in the scope `reminders`.
+  `world` scope, so these notes stay out even if you remove the tag. Reminders are the same, in the scope `reminders`, and Notion's pages in `notion`.
 - **Titles of meetings.** The agents, the chat and the person documents only get dates and counts, such as "3 meetings, last on 2026-05-04". The names of people from
   the calendar are like all other names: models can see them. The GraphQL query `events` does return titles, and so do `importedNotes` and `note` the notes, so a coding agent that asks for them gets them.
 - **One-time codes and automatic bank messages** are not exported. If they come in through another source, cleaning leaves them empty for everything that

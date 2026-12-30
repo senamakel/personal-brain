@@ -11,6 +11,14 @@ export const noteTypes = /* GraphQL */ `
     private: Boolean!
     "The copy of it in My world, if there is one"
     copyId: ID
+    "The start of its text, for a list"
+    excerpt: String!
+    "Whoever is mentioned in it, by exact email address"
+    people: [Person!]!
+  }
+  extend type Person {
+    "Notes from other apps that mention them, latest first. For the dashboard: they are private, never give them to a model."
+    mentionedIn(limit: Int = 20): [Note!]!
   }
   type NotesPage {
     "On all pages together"
@@ -20,7 +28,7 @@ export const noteTypes = /* GraphQL */ `
     notes: [Note!]!
   }
   extend type Query {
-    "Notes and reminders from other apps, for the dashboard. They are private: never give them to a model. Open ones first, then the newest."
+    "Notes and reminders from other apps, for the dashboard. They are private: never give them to a model. Open ones first, then the latest."
     importedNotes(search: String, scope: String, offset: Int = 0, limit: Int = 50): NotesPage!
     note(id: ID!): Note
   }
@@ -33,6 +41,7 @@ export const noteTypes = /* GraphQL */ `
 type Row = Record<string, any>
 const NOTES = 'SELECT id, scope, kind, title, body, done, created_at AS createdAt, props FROM notes'
 /** Written here, not imported. */
+const LATEST = "coalesce(props ->> '$.edited', created_at) DESC, id DESC"
 const OWN = "scope NOT IN ('world', 'manual')"
 
 export function noteResolvers(db: Db) {
@@ -42,7 +51,7 @@ export function noteResolvers(db: Db) {
       importedNotes: (_: unknown, { search, scope, offset, limit }: Row) => {
         // In JavaScript, because SQLite only knows the lower case of A to Z.
         const words = (search ?? '').toLowerCase().split(/\s+/).filter(Boolean) as string[]
-        const rows = db.prepare(`${NOTES} WHERE ${OWN} AND (?1 IS NULL OR scope = ?1) ORDER BY done, created_at DESC, id DESC`).all(scope ?? null) as Row[]
+        const rows = db.prepare(`${NOTES} WHERE ${OWN} AND (?1 IS NULL OR scope = ?1) ORDER BY done, ${LATEST}`).all(scope ?? null) as Row[]
         const found = words.length ? rows.filter((n) => { const text = `${n.title}\n${n.body}`.toLowerCase(); return words.every((w) => text.includes(w)) }) : rows
         const from = Math.max(offset ?? 0, 0)
         return {
@@ -53,7 +62,12 @@ export function noteResolvers(db: Db) {
       },
       note: (_: unknown, { id }: Row) => byId(id),
     },
+    Person: {
+      mentionedIn: (p: Row, { limit }: Row) => db.prepare(`${NOTES} WHERE id IN (SELECT note_id FROM note_people WHERE person_id = ?) ORDER BY ${LATEST} LIMIT ?`).all(p.id, Math.min(Math.max(limit ?? 20, 0), 200)),
+    },
     Note: {
+      excerpt: (n: Row) => n.body.slice(0, 400),
+      people: (n: Row) => db.prepare('SELECT * FROM people WHERE id IN (SELECT person_id FROM note_people WHERE note_id = ?) ORDER BY name COLLATE NOCASE, id').all(n.id),
       private: (n: Row) => n.scope !== 'world' || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }),
       copyId: (n: Row) => {
         const { copy_id: id } = parseProps(n.props)

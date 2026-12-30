@@ -57,7 +57,7 @@ function lookedUp(value: string) {
 /** Somebody answering "what is the password?" with nothing else. */
 function isBarePassword(line: string) {
   if (line.length < 8 || line.length > 64 || /\s/.test(line)) return false
-  if (/^(?:https?:|www\.|[@#/])|^[^@]+@[\w-]+(?:\.[\w-]+)+$|^[\w.-]+\.[a-z]{2,6}(?:\/.*)?$|\p{Extended_Pictographic}/iu.test(line)) return false
+  if (/^(?:https?:|www\.|[@#/])|^\[[^\]]*\]\(https?:\/\/[^\s)]+\)$|^[^@]+@[\w-]+(?:\.[\w-]+)+$|^[\w.-]+\.[a-z]{2,6}(?:\/.*)?$|\p{Extended_Pictographic}/iu.test(line)) return false
   // Ends of sentences don't count as a sign.
   const bare = line.replace(/[.,!?…)]+$/, '')
   return bare.length >= 8 && /\d/.test(bare) && /\p{L}/u.test(bare) && kinds(line) === 4 && !/^[\d.,:€$£%/+-]+\p{L}{1,4}$/u.test(bare)

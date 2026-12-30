@@ -23,3 +23,14 @@ test('lists, headings, quotes, emphasis and line breaks', () => {
   expect(out).toMatch(/<blockquote[^>]*><p[^>]*>said/)
   expect(out).toMatch(/<pre[^>]*>\*\*raw\*\*<\/pre>/)
 })
+
+test('tables, and what is inside of a list', () => {
+  const out = html('Before\n| A | B |\n| --- | --- |\n| **x** | a\\|b |\n\n- one\n\ttext below\n\t```\n\tcode\n\t```')
+  expect(out).toMatch(/<p[^>]*>Before<\/p>/)
+  expect(out).toMatch(/<th[^>]*>A<\/th>/)
+  expect(out).toMatch(/<td[^>]*><strong[^>]*>x<\/strong><\/td><td[^>]*>a\|b<\/td>/)
+  expect(out).toMatch(/margin-left:1rem">text below/)
+  expect(out).toMatch(/<pre[^>]*>code<\/pre>/)
+  // Lines with bars in them are not always a table.
+  expect(html('| not a table')).toMatch(/<p[^>]*>\| not a table/)
+})

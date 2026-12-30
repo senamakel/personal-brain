@@ -76,7 +76,7 @@ their metadata, never names, and never send them to another computer. Tracing mu
 `pnpm embed` sends documents (`server/documents/`) to an embedding model and also costs money. Anything that goes into a document has to pass
 `server/documents/text.ts`, which hides contact details, credentials and planted orders. After changing `server/ingest/clean.ts`, raise `CLEAN_VERSION`.
 
-`pnpm ingest:device` reads apps on this Mac (`server/device/`, see `docs/device.md`). Only the user runs it. Its output and your own checks may show counts, never names
+`pnpm ingest:device` reads apps on this Mac (`server/device/`, see `docs/device.md`). `pnpm ingest:notion` adds what Notion's app doesn't have, through its API (`server/notion/`, `docs/notion.md`). Only the user runs them. Its output and your own checks may show counts, never names
 or texts, and it must never write to the apps' files.
 
 Every text that is imported goes through `hideSecrets` (`server/ingest/secrets.ts`) before it is stored: `importBatch` does it. A new way to store text has to do it too.
