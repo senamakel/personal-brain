@@ -1,10 +1,13 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { Plus, X } from 'lucide-react'
-import { CARD, Note, PageHeader, Panel, ROW } from '@/components/panel'
+import { CARD, LINK, Note, PageHeader, Panel, ROW } from '@/components/panel'
 import { PropsEditor } from '@/components/props-editor'
+import { SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { Note as NoteType } from '@/lib/api'
+import type { NameCount, Note as NoteType } from '@/lib/api'
+import { useQuery } from '@/lib/query'
+import { hrefTo } from '@/lib/router'
 import { splitTags, tagsOf } from '@/lib/tags'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
@@ -35,6 +38,7 @@ export function World() {
         The agents read these notes to judge what matters to you. A note tagged #private is never sent to a model.
       </PageHeader>
       <AddNote kind={kind} setKind={setKind} field={field} />
+      <FromOtherApps />
       <div className="grid items-start gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
         {KINDS.map((k) => (
           <Panel
@@ -61,6 +65,23 @@ export function World() {
         )}
       </div>
     </>
+  )
+}
+
+/** One line, so that hundreds of old notes don't bury what matters now. */
+function FromOtherApps() {
+  const { data } = useQuery<{ importedNotes: { sources: NameCount[] } }>('{ importedNotes(limit: 0) { sources { name count } } }')
+  const sources = data?.importedNotes.sources ?? []
+  if (sources.length === 0) return null
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-muted-foreground">
+      <span>From other apps, private:</span>
+      {sources.map((s) => (
+        <a key={s.name} href={hrefTo('notes', { source: s.name })} className={cn(LINK, 'underline decoration-white/25 hover:text-foreground')}>
+          <SourceLabel source={s.name} /> ({s.count.toLocaleString('en')})
+        </a>
+      ))}
+    </p>
   )
 }
 

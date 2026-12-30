@@ -3,6 +3,8 @@ export type Props = Record<string, unknown>
 export type Taggable = 'PERSON' | 'INSIGHT' | 'NOTE'
 export type Scope = { name: string; people: number }
 export type Note = { id: string; kind: string; title: string; body: string; done: boolean; props: Props }
+/** From another app. Always private, and only for the notes page. */
+export type ImportedNote = Note & { scope: string; createdAt: string; copyId: string | null }
 export type NameCount = { name: string; count: number }
 
 export type Person = {
@@ -43,7 +45,33 @@ export type Insight = {
 }
 export type Fact = { id: string; kind: string; value: string }
 export type FactWithPerson = Fact & { origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> }
-export type Contact = { messageCount: number; lastMessageAt: string | null; talkedTo: boolean }
+export type Contact = {
+  messageCount: number
+  lastMessageAt: string | null
+  /** You wrote to them */
+  talkedTo: boolean
+  meetingCount: number
+  callCount: number
+  /** Message, meeting or call */
+  lastContactAt: string | null
+}
+/** A meeting or a call */
+export type BrainEvent = {
+  id: string
+  kind: 'meeting' | 'call'
+  title: string | null
+  /** The next time if upcoming, otherwise the latest */
+  at: string
+  startsAt: string
+  endsAt: string | null
+  allDay: boolean
+  repeats: string | null
+  upcoming: boolean
+  invited: number
+  fromMe: boolean
+  missed: boolean
+  people: PersonRef[]
+}
 export type GraphPerson = Person & Contact
 /** People with something in common */
 export type Topic = { name: string; people: string[] }

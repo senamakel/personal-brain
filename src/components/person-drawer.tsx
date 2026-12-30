@@ -4,24 +4,26 @@ import { Dialog } from 'radix-ui'
 import { Bubble } from '@/components/bubble'
 import { Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
+import { EVENT, EventList } from '@/components/meetings'
 import { Answer, LINK, Note } from '@/components/panel'
 import { Initials } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
-import { INSIGHT, type Contact, type Fact, type Insight, type Message, type Person, type Props } from '@/lib/api'
+import { INSIGHT, type BrainEvent, type Contact, type Fact, type Insight, type Message, type Person, type Props } from '@/lib/api'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { openPerson } from '@/lib/router'
 import { isSignal } from '@/lib/signals'
 
-type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[] }
+type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[]; events: BrainEvent[] }
 
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
-    id name company role email source isMe notes props messageCount lastMessageAt talkedTo
+    id name company role email source isMe notes props messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt
     facts { id kind value }
     insights { ${INSIGHT} }
+    events(limit: 30) { ${EVENT} }
     messages(limit: $limit) { id channel fromMe body sentAt }
   }
 }`
@@ -91,9 +93,11 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
       {!person.isMe && (
         <p className="text-muted-foreground">
           From <SourceLabel source={person.source} />.{' '}
-          {person.messageCount === 0
-            ? 'No messages yet.'
-            : `${plural(person.messageCount, 'message')}. Last contact ${ago(person.lastMessageAt!)}.${person.talkedTo ? '' : " You've never written back."}`}
+          {[
+            [person.messageCount && plural(person.messageCount, 'message'), person.meetingCount && plural(person.meetingCount, 'meeting'), person.callCount && plural(person.callCount, 'call')].filter(Boolean).join(', ') || 'No messages yet',
+            person.lastContactAt && `Last contact ${ago(person.lastContactAt)}`,
+            person.messageCount > 0 && !person.talkedTo && "You've never written back",
+          ].filter(Boolean).join('. ')}.
         </p>
       )}
       <PropsEditor on="PERSON" id={person.id} props={person.props} name={person.name} />
@@ -134,6 +138,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           </ul>
         </section>
       )}
+      {person.events.length > 0 && <Meetings events={person.events} />}
       {(details.length > 0 || person.email) && (
         <section>
           <Title>Known facts</Title>
@@ -166,5 +171,21 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
         </section>
       )}
     </div>
+  )
+}
+
+const FIRST_MEETINGS = 5
+function Meetings({ events }: { events: BrainEvent[] }) {
+  const [all, setAll] = useState(false)
+  return (
+    <section>
+      <Title>{events.every((e) => e.kind === 'call') ? 'Calls' : events.every((e) => e.kind === 'meeting') ? 'Meetings' : 'Meetings and calls'}</Title>
+      <EventList events={all ? events : events.slice(0, FIRST_MEETINGS)} />
+      {!all && events.length > FIRST_MEETINGS && (
+        <button type="button" onClick={() => setAll(true)} className={`${LINK} mt-2 text-foreground`}>
+          Show more
+        </button>
+      )}
+    </section>
   )
 }

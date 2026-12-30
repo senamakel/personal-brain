@@ -202,7 +202,7 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
         >
           <span className="block font-medium">{tip.name}</span>
           <span className="text-muted-foreground">
-            {[hovered!.topic, tip.lastMessageAt ? `${tip.talkedTo ? 'talked' : 'wrote to you'} ${ago(tip.lastMessageAt)}` : 'no messages'].filter(Boolean).join(', ')}
+            {[hovered!.topic, tip.lastContactAt ? `${inTouch(tip) ? 'talked' : 'wrote to you'} ${ago(tip.lastContactAt)}` : 'no messages'].filter(Boolean).join(', ')}
           </span>
         </p>
       )}

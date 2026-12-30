@@ -1,0 +1,173 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Check, Lock } from 'lucide-react'
+import { FilterInput, PAGE_SIZE, Pager, usePage } from '@/components/filters'
+import { Markdown } from '@/components/markdown'
+import { Answer, CARD, Chip, LINK, Note, PageHeader, ROW } from '@/components/panel'
+import { SourceIcon, SourceLabel } from '@/components/source-icon'
+import { Button } from '@/components/ui/button'
+import type { ImportedNote, NameCount } from '@/lib/api'
+import { dayName, plural } from '@/lib/format'
+import { useQuery } from '@/lib/query'
+import { hrefTo, hrefWith, setParams, useRoute } from '@/lib/router'
+import { cn } from '@/lib/utils'
+import { useBrain } from '@/store'
+
+type Data = { importedNotes: { total: number; sources: NameCount[]; notes: ImportedNote[] } }
+const QUERY = `query ($search: String, $scope: String, $offset: Int, $limit: Int) {
+  importedNotes(search: $search, scope: $scope, offset: $offset, limit: $limit) {
+    total sources { name count } notes { id scope kind title body done createdAt copyId props }
+  }
+}`
+const ONE = 'query ($id: ID!) { note(id: $id) { id scope kind title body done createdAt copyId props } }'
+
+const dueOf = (note: ImportedNote) => (typeof note.props.due === 'string' ? note.props.due : null)
+const details = (note: ImportedNote) => {
+  const due = dueOf(note)
+  return [note.done && 'finished', due ? `due ${dayName(due)}` : dayName(note.createdAt)].filter(Boolean).join(', ')
+}
+/** Marks that would only be noise in one line of preview. */
+const preview = (body: string) => body.slice(0, 400).replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/^[\s>#*•-]+/gm, '').replace(/\s+/g, ' ').trim()
+
+/** What you wrote in other apps. Not in the menu: it opens from My world and from Sources. */
+export function Notes() {
+  const { params } = useRoute()
+  const page = usePage()
+  const search = params.get('q') ?? ''
+  const source = params.get('source')
+  const open = params.get('note')
+  const query = useQuery<Data>(QUERY, { search, scope: source, offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE })
+  const sources = query.data?.importedNotes.sources ?? []
+  const nothing = query.data && sources.length === 0
+
+  return (
+    <>
+      {/* On a phone an open note has the page to itself. */}
+      <div className={cn('flex flex-col gap-2', open && 'max-lg:hidden')}>
+        <PageHeader title="Notes from other apps">
+          What you wrote elsewhere, to look things up. <Lock aria-hidden className="inline size-3 align-baseline" /> All of it is private: no agent, chat or model ever sees it. Copy what matters now to{' '}
+          <a href={hrefTo('world')} className={cn(LINK, 'underline decoration-white/25')}>My world</a>.
+        </PageHeader>
+        {!nothing && (
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterInput label="Search titles and text" />
+            {sources.length > 1 && (
+              <>
+                <Chip on={!source} onClick={() => setParams({ source: null, page: null, note: null })}>All</Chip>
+                {sources.map((s) => (
+                  <Chip key={s.name} on={source === s.name} onClick={() => setParams({ source: s.name, page: null, note: null })}>
+                    <span><SourceLabel source={s.name} /></span> <span className="tabular-nums">{s.count.toLocaleString('en')}</span>
+                  </Chip>
+                ))}
+              </>
+            )}
+            {query.data && <p role="status" className="ml-auto text-sm text-muted-foreground tabular-nums">{plural(query.data.importedNotes.total, 'note')}</p>}
+          </div>
+        )}
+      </div>
+      {nothing ? (
+        <div className={cn(CARD, 'flex flex-col gap-1 p-5')}>
+          <h2 className="text-sm font-semibold">No notes yet</h2>
+          <Note>
+            Apple Notes and Reminders from this Mac show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>Sources</a>.
+          </Note>
+        </div>
+      ) : (
+        <div className="grid items-start gap-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <section aria-label="Notes" className={cn(CARD, 'min-w-0', open && 'max-lg:hidden')}>
+            <Answer query={query}>
+              {({ importedNotes: { total, notes } }) => (
+                <>
+                  {total === 0 && <div className="p-5"><Note>No note has all of these words.</Note></div>}
+                  <ul>
+                    {notes.map((n) => (
+                      <li key={n.id} className="border-t border-white/[0.05] first:border-t-0">
+                        <a href={hrefWith({ note: n.id })} aria-current={n.id === open || undefined} className={cn(ROW, 'flex gap-3 px-4 py-2.5 text-sm', n.id === open && 'bg-white/[0.08]')}>
+                          <SourceIcon source={n.scope} alone className="mt-0.5 size-4" />
+                          <span className="min-w-0 flex-1">
+                            <span className={cn('block truncate font-medium', n.done && 'text-muted-foreground line-through')}>{n.title}</span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {details(n)}{preview(n.body) && ` · ${preview(n.body)}`}
+                            </span>
+                          </span>
+                          {n.copyId && <Check aria-label="In My world" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                  <Pager page={page} total={total} />
+                </>
+              )}
+            </Answer>
+          </section>
+          {open ? <Reader key={open} id={open} /> : <div className={cn(CARD, 'p-5 max-lg:hidden')}><Note>Choose a note to read it here.</Note></div>}
+        </div>
+      )}
+    </>
+  )
+}
+
+function Reader({ id }: { id: string }) {
+  const query = useQuery<{ note: ImportedNote | null }>(ONE, { id })
+  const top = useRef<HTMLElement>(null)
+  // The list can be scrolled far down, and on a phone it is gone.
+  useEffect(() => void document.querySelector('main')?.scrollTo({ top: 0 }), [])
+  return (
+    <section ref={top} aria-label="Note" className={cn(CARD, 'min-w-0 p-4 md:p-5 lg:sticky lg:top-3')}>
+      <a href={hrefWith({ note: null })} className={cn(LINK, '-mt-1 mb-3 inline-flex h-9 items-center gap-2 text-sm text-muted-foreground lg:hidden')}>
+        <ArrowLeft className="size-4" /> All notes
+      </a>
+      <Answer query={query}>
+        {({ note }) => (note && note.scope !== 'world' ? <Open note={note} /> : <Note>This note isn't here any more.</Note>)}
+      </Answer>
+    </section>
+  )
+}
+
+const Open = ({ note }: { note: ImportedNote }) => (
+  <article className="flex flex-col gap-4">
+    <header className="flex flex-col gap-1.5">
+      <h2 className="text-lg leading-snug font-semibold break-words">{note.title}</h2>
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span><SourceLabel source={note.scope} /></span>
+        <span className="first-letter:uppercase">{details(note)}</span>
+        <span className="flex items-center gap-1.5 text-foreground"><Lock aria-hidden className="size-3" /> Private, never sent to a model</span>
+      </p>
+    </header>
+    {note.body ? <Markdown>{note.body}</Markdown> : <Note>There is nothing more in it than the title.</Note>}
+    <CopyToWorld note={note} />
+  </article>
+)
+
+/** Asks what the copy is for, because an open note in My world goes to the models with every job. */
+function CopyToWorld({ note }: { note: ImportedNote }) {
+  const copyNote = useBrain((s) => s.copyNote)
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (note.copyId)
+    return (
+      <p className="flex items-center gap-2 border-t border-white/[0.07] pt-4 text-sm text-muted-foreground">
+        <Check aria-hidden className="size-4" /> <span>There is a copy in <a href={hrefTo('world')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>My world</a>.</span>
+      </p>
+    )
+  const copy = async (shared: boolean) => {
+    setBusy(true)
+    if (await copyNote(note.id, shared)) setAsking(false)
+    setBusy(false)
+  }
+  return (
+    <div className="flex flex-col items-start gap-3 border-t border-white/[0.07] pt-4">
+      {asking ? (
+        <div role="group" aria-label="Copy to My world" className="flex flex-col gap-3">
+          <Note>May the agents read the copy? If so, its whole text is sent to a model each time they look for something. This note itself stays private either way.</Note>
+          <div className="flex flex-wrap gap-2">
+            <Button autoFocus size="sm" disabled={busy} onClick={() => void copy(false)}><Lock /> No, keep it private</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void copy(true)}>Yes, let them read it</Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="outline" size="sm" onClick={() => setAsking(true)}>Copy to My world</Button>
+      )}
+    </div>
+  )
+}

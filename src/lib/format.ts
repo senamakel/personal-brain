@@ -19,6 +19,15 @@ export const duration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : ms
 /** SQLite writes UTC as "2026-12-30 10:00:00", which browsers would read as local time. */
 export const toDate = (at: string) => new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(at) ? `${at.replace(' ', 'T')}Z` : at)
 
+/** "1 May 2026", or "1 May" this year. A day without a time is that day everywhere. */
+export function dayName(at: string) {
+  const onlyDay = /^\d{4}-\d\d-\d\d$/.test(at)
+  const date = toDate(at)
+  const year = onlyDay ? date.getUTCFullYear() : date.getFullYear()
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year !== new Date().getFullYear() && { year: 'numeric' }), ...(onlyDay && { timeZone: 'UTC' }) })
+}
+export const timeOf = (at: string) => toDate(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 31_557_600],
