@@ -30,7 +30,7 @@ export function ChatButton() {
   }, [])
   return (
     <Button id="open-chat" variant="outline" className="h-10 max-md:w-10" aria-expanded={open} aria-label="Ask your brain" title={`Ask your brain (${KEY})`} onClick={toggleChat}>
-      <MessageCircle /> <span className="max-lg:hidden">Ask</span>
+      <MessageCircle className="text-edit" /> <span className="max-lg:hidden">Ask</span>
       <kbd className="font-sans text-xs text-muted-foreground max-lg:hidden">{KEY}</kbd>
     </Button>
   )

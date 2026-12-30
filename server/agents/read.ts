@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { freshnessSql } from '../fresh.ts'
 import type { Embedder } from '../documents/client.ts'
 import { hideNames } from '../ai/access.ts'
 import { embedQuery, searchDocuments } from '../documents/search.ts'
@@ -50,8 +51,8 @@ export function stems(query: string) {
 }
 
 /**
- * Facts whose value or original message contains the most of these words, then the newest others:
- * people rarely word a need and an offer the same way.
+ * Facts whose value or original message contains the most of these words, then the others. Old needs, offers
+ * and plans count for less. The others are there because people rarely word a need and an offer the same way.
  */
 export function searchFacts(db: Db, today: Date, options: { words: string; scope: string; kinds?: string[]; not?: number; limit?: number }) {
   const { words, scope, kinds, not, limit = 20 } = options
@@ -60,9 +61,9 @@ export function searchFacts(db: Db, today: Date, options: { words: string; scope
       `SELECT *, (SELECT count(*) FROM json_each(?1) AS word WHERE instr(haystack, word.value)) AS hits
        FROM (SELECT f.*, lower(f.value || ' ' || coalesce(f.text, '')) AS haystack FROM (${FACTS}) f)
        WHERE (?2 IS NULL OR kind IN (SELECT value FROM json_each(?2))) AND personId IS NOT ?3 AND source = ?5 AND ${worthMatching('personId')}
-       ORDER BY hits DESC, sentAt DESC LIMIT ?4`,
+       ORDER BY hits * ${freshnessSql('kind', 'sentAt', '?6')} DESC, sentAt DESC LIMIT ?4`,
     )
-    .all(JSON.stringify(stems(words)), kinds?.length ? JSON.stringify(kinds) : null, not ?? null, limit, scope)
+    .all(JSON.stringify(stems(words)), kinds?.length ? JSON.stringify(kinds) : null, not ?? null, limit, scope, today.toISOString())
   return (rows as FactRow[]).filter(trusted).map((f) => ({ ...showFact(f, today), message: cut(f.text ?? '', 300) }))
 }
 

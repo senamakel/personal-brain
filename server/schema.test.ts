@@ -213,7 +213,7 @@ test('bad notes are refused with a reason, and nothing is stored', async () => {
   expect((await gql('{ notes { title body } }')).data.notes).toEqual([{ title: 'Kept', body: '' }])
 })
 
-test('insights with the same score start with the one about the newest messages', async () => {
+test('insights with the same score start with the newest, going by their messages or else when they were made', async () => {
   const db = switchOn(openDb(':memory:'))
   db.exec(`INSERT INTO people (id, name) VALUES (1, 'Ada');
     INSERT INTO messages (id, person_id, channel, from_me, body, sent_at) VALUES (1, 1, 't', 0, 'new', '2026-12-01T10:00:00Z'), (2, 1, 't', 0, 'old', '2026-01-01T10:00:00Z');
@@ -221,5 +221,35 @@ test('insights with the same score start with the one about the newest messages'
     INSERT INTO insight_messages VALUES (1, 1), (2, 2);`)
   const yoga = createYoga({ schema: buildSchema(db), logging: false })
   const res = await yoga.fetch(`http://test/graphql?query=${encodeURIComponent('{ insights { title } }')}`)
-  expect(((await res.json()) as any).data.insights.map((i: any) => i.title)).toEqual(['best', 'new', 'old', 'none'])
+  expect(((await res.json()) as any).data.insights.map((i: any) => i.title)).toEqual(['best', 'none', 'new', 'old'])
+})
+
+test('facts are ranked by how recent they are and how much I wrote to the person', async () => {
+  const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+  const say = (id: number, kind: string, days: number) => {
+    db.prepare("INSERT INTO messages (id, person_id, channel, body, sent_at) VALUES (?, 1, 'x', 'hi', ?)").run(id, at(days))
+    db.prepare("INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (1, ?, ?, ?, 'rule')").run(id, kind, `${kind} ${days}`)
+  }
+  say(1, 'need', 400)
+  say(2, 'need', 60)
+  say(3, 'offer', 100)
+  say(4, 'plan', 5)
+  say(5, 'skill', 4000)
+  // Ben offered the same as long ago, and I write to him.
+  db.prepare("INSERT INTO messages (id, person_id, channel, from_me, body, sent_at) VALUES (6, 2, 'x', 0, 'hi', ?), (7, 2, 'x', 1, 'hi', ?), (8, 2, 'x', 1, 'hi', ?)").run(at(100), at(99), at(98))
+  db.exec("INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 6, 'offer', 'from Ben', 'rule')")
+  const { data } = await gql(`{
+    all: facts(kinds: ["need", "offer", "plan"]) { value stale saidAt weight } newest: facts(newestFirst: true) { value }
+    fresh: facts(fresh: true) { value } n: factCount(fresh: true) old: factCount(fresh: false) month: facts(days: 30) { value } monthCount: factCount(days: 30)
+  }`)
+  const values = (facts: { value: string }[]) => facts.map((f) => f.value)
+  expect(values(data.all)).toEqual(['from Ben', 'plan 5', 'offer 100', 'need 60', 'need 400'])
+  expect(data.all.map((f: any) => f.stale)).toEqual([false, false, false, false, true])
+  expect(data.all[0].weight).toBeCloseTo(0.5 ** (100 / 365) * (0.5 + (0.5 * Math.log(3)) / Math.log(64)), 3)
+  expect(Date.parse(data.all[1].saidAt)).toBeCloseTo(Date.now() - 5 * 86_400_000, -5)
+  expect(values(data.newest)).toEqual(['plan 5', 'need 60', 'from Ben', 'offer 100', 'need 400', 'skill 4000'])
+  expect(values(data.fresh)).not.toContain('need 400')
+  expect(values(data.month)).toEqual(['plan 5'])
+  expect(data.monthCount).toBe(1)
+  expect([data.n, data.old]).toEqual([5, 1])
 })

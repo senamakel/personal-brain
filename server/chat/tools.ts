@@ -159,7 +159,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
     define({
       name: 'search_facts',
       description:
-        'Find and count short facts that were taken from messages: what people need, offer or plan, their skills, interests, places and so on. Newest first. A small model found them, so check the message when it matters.',
+        'Find and count short facts that were taken from messages: what people need, offer or plan, their skills, interests, places and so on. Newest first. Those with probably_out_of_date are old: say so if you use them. A small model found them, so check the message when it matters.',
       shape: { kinds: z.array(z.enum(FACT_KINDS)).optional(), about: about.describe('Words that all have to fit'), person_id: id.optional(), source, talked_to: z.boolean().optional(), after: date.optional(), limit: limit(50) },
       label: (a) => `Searched facts: ${says(a.kinds?.map((k) => `${k}s`).join(' and '), quoted(a.about), a.person_id !== undefined && 'one person', from(a.source), a.after && `since ${a.after}`) || 'all'}`,
       run: ({ limit, ...filter }) => findFacts(db, today, filter, limit),

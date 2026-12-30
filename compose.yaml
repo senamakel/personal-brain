@@ -142,9 +142,9 @@ services:
       AUTH_DISABLE_SIGNUP: "true"
       LANGFUSE_DISABLE_SIGNUP_ONBOARDING: "true"
       LANGFUSE_INIT_ORG_ID: brain
-      LANGFUSE_INIT_ORG_NAME: Personal Brain
+      LANGFUSE_INIT_ORG_NAME: Superbrain
       LANGFUSE_INIT_PROJECT_ID: brain
-      LANGFUSE_INIT_PROJECT_NAME: Personal Brain
+      LANGFUSE_INIT_PROJECT_NAME: Superbrain
       LANGFUSE_INIT_USER_EMAIL: me@brain.local
       LANGFUSE_INIT_USER_NAME: Me
     healthcheck:

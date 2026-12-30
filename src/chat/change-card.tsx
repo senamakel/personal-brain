@@ -38,15 +38,15 @@ export function ChangeCard({ change }: { change: Change }) {
       {pending ? (
         <div className="mt-1 flex gap-2">
           <Button size="sm" disabled={busy} onClick={() => decide(true)}>
-            <Check /> Confirm
+            <Check className="text-confirm" /> Confirm
           </Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => decide(false)}>
-            <X /> No, thanks
+            <X className="text-remove" /> No, thanks
           </Button>
         </div>
       ) : (
         <p role="status" className={`flex items-center gap-1.5 text-xs ${change.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>
-          {change.status === 'confirmed' ? <Check aria-hidden className="size-3" /> : <X aria-hidden className="size-3" />}
+          {change.status === 'confirmed' ? <Check aria-hidden className="size-3 text-confirm" /> : <X aria-hidden className="size-3 text-remove" />}
           {ANSWERED[change.status] ?? change.status}
           {change.note && `: ${change.note}`}
         </p>
