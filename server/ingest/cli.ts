@@ -35,7 +35,7 @@ async function main() {
     const source = detectSource(path)
     const batch = source.read(path, { me: values.me })
     const added = importBatch(db, batch)
-    console.log(`Import (${source.name}): ${added.people} new people, ${added.messages} new messages`)
+    console.log(`Import (${source.name}): ${added.people} new people, ${added.messages} new messages${added.notes ? `, ${added.notes} new notes (private)` : ''}`)
     for (const [reason, n] of Object.entries(batch.skipped)) console.log(`  skipped ${n}: ${reason}`)
   }
 

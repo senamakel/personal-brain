@@ -4,6 +4,8 @@ import { startTrace } from '../tracing.ts'
 import { compact, stripCode } from './clean.ts'
 import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
+import { isSensitive } from './sensitive.ts'
+import { importNotes } from './notes.ts'
 import type { Batch } from './sources/types.ts'
 
 const CHUNK_CHARS = 12_000
@@ -32,19 +34,35 @@ export function importBatch(db: Db, batch: Batch) {
     const insertMessage = db.prepare(`
       INSERT INTO messages (person_id, channel, external_id, from_me, body, sent_at) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (channel, external_id) DO NOTHING`)
+    const rename = db.prepare(`
+      UPDATE people SET external_id = ?1 WHERE source = ?2 AND external_id = ?3
+        AND NOT EXISTS (SELECT 1 FROM people WHERE source = ?2 AND external_id = ?1)`)
+    const addContact = db.prepare("INSERT INTO facts (person_id, kind, value, origin) VALUES (?, ?, ?, 'rule') ON CONFLICT DO NOTHING")
+    // An edited message is cleaned and read again, and what was found in the old text goes.
+    const edit = db.prepare(`
+      UPDATE messages SET body = ?1, clean_body = NULL, extracted_at = NULL WHERE channel = ?2 AND external_id = ?3 AND body <> ?1 RETURNING id`)
+    const forget = db.prepare('DELETE FROM facts WHERE message_id = ?')
 
     const me = (upsertPerson.get('manual', 'me', 'Me', null, null, null) as { id: number }).id
     const touched = new Set<number>()
     for (const p of batch.people) {
+      for (const old of p.aliases ?? []) rename.run(p.id, p.source, old)
       const row = upsertPerson.get(p.source, p.id, p.name, p.company ?? null, p.role ?? null, p.email ?? null)
-      touched.add((row as { id: number }).id)
+      const { id } = row as { id: number }
+      touched.add(id)
+      for (const phone of p.phones ?? []) addContact.run(id, 'phone', phone)
+      for (const email of p.emails ?? []) addContact.run(id, 'email', email)
     }
     for (const m of batch.messages) {
       const person = findPerson.get(m.source, m.personId) as { id: number } | undefined
       if (!person) throw new Error(`Message ${m.id} refers to unknown ${m.source} person ${m.personId}`)
       touched.add(person.id)
       insertMessage.run(person.id, m.source, m.id, m.fromMe ? 1 : 0, m.body, m.sentAt)
+      if (!m.replace) continue
+      const edited = edit.get(m.body, m.source, m.id) as { id: number } | undefined
+      if (edited) forget.run(edited.id)
     }
+    const notes = importNotes(db, batch.notes ?? [])
 
     // Link everyone to me; more messages make a stronger tie (1 to about 5).
     const connect = db.prepare(`
@@ -53,7 +71,7 @@ export function importBatch(db: Db, batch: Batch) {
       ON CONFLICT (source_id, target_id, kind) DO UPDATE SET strength = excluded.strength`)
     for (const id of touched) if (id !== me) connect.run(me, id)
 
-    return { people: count('people') - before.people, messages: count('messages') - before.messages }
+    return { people: count('people') - before.people, messages: count('messages') - before.messages, notes }
   })
 }
 
@@ -69,7 +87,8 @@ export function runRules(db: Db) {
     if (rows.length === 0) return { messages, facts }
     transaction(db, () => {
       for (const row of rows) {
-        const prose = stripCode(row.body)
+        // An empty clean_body is one that no agent, chat or search document reads.
+        const prose = isSensitive(row.body) ? '' : stripCode(row.body)
         // My own email or links say nothing about the other person.
         if (!row.from_me)
           for (const f of extractRules(prose))
@@ -110,6 +129,16 @@ function pendingChunks(db: Db): Pending[][] {
 /** Whether a chunk has any real words from the other person. */
 const worthReading = (chunk: Pending[]) =>
   chunk.filter((m) => !m.fromMe).map((m) => m.text.replace(/\[(?:code|blob|secret)\]|https?:\/\/\S+|[^\p{L}]/gu, '')).join('').length >= 15
+
+/** What stage 3 would send if it ran now. A token is about four characters. */
+export function estimateLlm(db: Db) {
+  const chunks = pendingChunks(db).filter(worthReading)
+  const messages = chunks.flat()
+  const PROMPT_CHARS = 2_000
+  const LINE_CHARS = 25 // number, date and sender
+  const chars = messages.reduce((sum, m) => sum + m.text.length + LINE_CHARS, 0) + chunks.length * PROMPT_CHARS
+  return { requests: chunks.length, messages: messages.length, tokens: Math.ceil(chars / 4) }
+}
 
 export type ExtractOptions = {
   /** Most LLM requests to make. */
