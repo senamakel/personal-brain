@@ -46,7 +46,7 @@ const QUERY = `{
   }
   strayImports { ${IMPORT} }
   scopes { name people messages }
-  aiSources { source on people messages privatePeople privateMessages waiting }
+  aiSources { source on people messages privatePeople privateMessages events notes waiting }
   aiDestinations { use model host kind }
 }`
 const REFRESH_MS = 15_000

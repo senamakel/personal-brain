@@ -196,6 +196,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
 people(id, name, role, company, source, topic, messages, messages_from_user, talked_to, first_contact, last_contact)
 messages(id, person_id, source, from_user, sent_at), only chats with one person
 group_messages(id, group_name, person_id, source, from_user, sent_at), what was written in groups. That is not contact with anybody.
+meetings_and_calls(person_id, kind, source, at), kind is meeting or call, and at when it last took place. A repeating meeting is one row. Only what has happened, and there are no titles.
 facts(id, person_id, kind, value, message_id, sent_at)
 tags(person_id, tag)
 insights(id, title, body, score, created_by, created_at, status), insight_people(insight_id, person_id)

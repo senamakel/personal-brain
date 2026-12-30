@@ -20,6 +20,7 @@ const COPY = `
       FROM brain.ai_direct_messages GROUP BY person_id) ON person_id = id
     WHERE NOT (source = 'manual' AND external_id IS 'me');
   CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.ai_direct_messages;
+  CREATE TABLE meetings_and_calls AS SELECT person_id, kind, source, at FROM brain.ai_contacts;
   CREATE TABLE group_messages AS SELECT m.id, g.name AS group_name, iif(m.from_me, NULL, m.person_id) AS person_id, m.channel AS source, m.from_me AS from_user, m.sent_at
     FROM brain.ai_messages m JOIN brain.ai_groups g ON g.id = m.group_id;
   CREATE TABLE facts AS

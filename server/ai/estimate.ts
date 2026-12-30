@@ -33,6 +33,13 @@ export function estimateSource(db: Db, source: string, env = process.env) {
     )
     .get(source) as { messages: number; people: number; chars: number; wrote: number }
   const { people } = db.prepare("SELECT count(*) AS people FROM people WHERE source = ? AND NOT ai_private AND external_id IS NOT 'me'").get(source) as { people: number }
+  // One that is only with people of another source counts if that one is on already.
+  const { events } = db
+    .prepare(
+      `SELECT count(*) AS events FROM events e WHERE source = ?1 AND EXISTS (SELECT 1 FROM event_people x JOIN people p ON p.id = x.person_id
+         WHERE x.event_id = e.id AND NOT p.ai_private AND (p.source = ?1 OR p.id IN (SELECT id FROM ai_people)))`,
+    )
+    .get(source) as { events: number }
   const embedded = db.prepare('SELECT coalesce(sum(tokens), 0) AS tokens FROM ai_documents WHERE scope = ? AND id IN (SELECT document_id FROM vectors)').get(source) as { tokens: number }
   const embedTokens = Math.max(0, Math.ceil((written.chars + written.messages * 32) / 2.3 + people * 20) - embedded.tokens)
 
@@ -43,7 +50,7 @@ export function estimateSource(db: Db, source: string, env = process.env) {
     read && vector && agentCost !== undefined
       ? (extract.tokens * read.input + extract.requests * ANSWER_TOKENS * read.output + embedTokens * vector.input) / 1e6 + written.wrote * agentCost
       : null
-  return { people, messages: written.messages, unread: extract.messages, readTokens: extract.tokens, embedTokens, tokens: extract.tokens + embedTokens, jobs: written.wrote, cost }
+  return { people, messages: written.messages, events, unread: extract.messages, readTokens: extract.tokens, embedTokens, tokens: extract.tokens + embedTokens, jobs: written.wrote, cost }
 }
 
 /** Where each kind of request goes, as it is set up now. */

@@ -110,6 +110,9 @@ only if their source is switched on **and** you don't keep them private.
   shows everybody you marked, to undo it.
 - The panel of a person has the same switch, **Keep away from AI**. The tag `#private` on a person does the same.
 - A WhatsApp **group** tagged `#private` is kept away as a whole. What a private person wrote in any other group is left out of it.
+- **Meetings and calls** follow the switches of Calendar and Calls. If they are on, a model that looks somebody up gets dates and counts, never a title.
+  A meeting with only private people is left out, and one with others counts for the others.
+- **Imported notes and reminders** have no switch: no model ever reads them. To share one, copy it to My world.
 
 What happens when you keep someone private, in one step, also while something is running:
 
@@ -122,11 +125,11 @@ What happens when you keep someone private, in one step, also while something is
   For somebody who is there already, the dashboard points it out and lets you add them.
 
 **What was sent to a model earlier can't be called back**, and old traces in your own Langfuse stay until you delete them there. If you change your mind, their messages are read again,
-which costs a little. Not covered: a first name or nickname alone, and what others say about somebody without the full name. A name also stays if someone
+which costs a little. Not covered: a date that an agent wrote into an insight while the calendar was on, a first name or nickname alone, and what others say about somebody without the full name. A name also stays if someone
 the models may read has the same one. To be sure about a chat, keep that chat private too.
 
 **A database from before this existed:** LinkedIn, WhatsApp, Messages and Contacts start switched on, and so does any other source a model has
-already read. Everything else is off, like every source you import from now on. People who were tagged `#private` are private.
+already read. Everything else is off, like every source you import from now on. Calendar, Calls and Reminders are off in any case. People who were tagged `#private` are private.
 
 **Which hosts:** every request to OpenRouter asks for zero data retention and no training (`zdr`, `data_collection: deny`). This is added in one place,
 `server/ai/model-fetch.ts`, and no setting turns it off. A model on this computer in `LLM_BASE_URL` is fine as well. For any other address

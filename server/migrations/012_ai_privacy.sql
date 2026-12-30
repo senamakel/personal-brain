@@ -11,11 +11,11 @@ CREATE TABLE ai_sources (
 -- People you added by hand.
 INSERT INTO ai_sources VALUES ('manual', 1);
 -- What was in the database before this rule existed: these four were approved by the owner of this brain, and any other one
--- stays on if a model has read it already. A new database has none of them.
+-- stays on if a model has read it already. A new database has none of them. When you met or called somebody was never approved.
 INSERT OR IGNORE INTO ai_sources
   SELECT source, 1 FROM (SELECT source FROM people UNION SELECT channel FROM messages) WHERE source IN ('linkedin', 'whatsapp', 'imessage', 'contacts');
-INSERT OR IGNORE INTO ai_sources SELECT DISTINCT p.source, 1 FROM facts f JOIN people p ON p.id = f.person_id WHERE f.origin <> 'rule';
-INSERT OR IGNORE INTO ai_sources SELECT DISTINCT p.source, 1 FROM vectors v JOIN documents d ON d.id = v.document_id JOIN people p ON p.id = d.person_id;
+INSERT OR IGNORE INTO ai_sources SELECT DISTINCT p.source, 1 FROM facts f JOIN people p ON p.id = f.person_id WHERE f.origin <> 'rule' AND p.source NOT IN ('calendar', 'calls', 'reminders');
+INSERT OR IGNORE INTO ai_sources SELECT DISTINCT p.source, 1 FROM vectors v JOIN documents d ON d.id = v.document_id JOIN people p ON p.id = d.person_id WHERE p.source NOT IN ('calendar', 'calls', 'reminders');
 
 -- Goes up when something is taken away from the models, so that work in progress knows that what it holds may no longer be sent.
 CREATE TABLE ai_restrictions (n INTEGER NOT NULL, at INTEGER NOT NULL); -- at: ms since 1970

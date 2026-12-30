@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql'
 import { transaction, type Db } from '../db.ts'
-import { maySeePerson, sameElsewhere, setPrivate, setSource, withheld } from './access.ts'
+import { maySeePerson, onlyNotes, sameElsewhere, setPrivate, setSource, withheld } from './access.ts'
 import { destinations, estimateSource } from './estimate.ts'
 
 /** What you decide about AI: which sources it may read, and who is kept away from it. The rule itself is in access.ts. */
@@ -24,6 +24,10 @@ export const aiTypes = /* GraphQL */ `
     privatePeople: Int!
     "Theirs, and those of others in groups tagged #private"
     privateMessages: Int!
+    "Meetings and calls, of which a model gets dates and counts and never a title"
+    events: Int!
+    "From a notes app. No model reads them, on or off."
+    notes: Int!
     "Messages the fact extractor may read and hasn't yet"
     waiting: Int!
   }
@@ -31,6 +35,8 @@ export const aiTypes = /* GraphQL */ `
   type AiEstimate {
     people: Int!
     messages: Int!
+    "Meetings and calls with people a model may read about. It sees them only when it looks somebody up, so they cost nothing by themselves."
+    events: Int!
     "Messages the fact extractor hasn't read yet, as far as they are worth reading"
     unread: Int!
     readTokens: Int!
@@ -97,7 +103,9 @@ export function aiResolvers(db: Db) {
         return { changed, sameElsewhere: on ? same(people) : [] }
       },
       setAiSource: (_: unknown, { source, on }: Row) => {
-        if (!sources().some((s) => s.source === source)) throw new GraphQLError(`There is no source "${source}"`)
+        const found = sources().find((s) => s.source === source)
+        if (!found) throw new GraphQLError(`There is no source "${source}"`)
+        if (on && onlyNotes(found)) throw new GraphQLError('Imported notes are never read by a model. Copy one to My world to share it.')
         transaction(db, () => setSource(db, source, on))
         return sources().find((s) => s.source === source)
       },

@@ -82,11 +82,12 @@ export function importBatch(db: Db, batch: Batch) {
       const edited = edit.get(m.body, m.source, m.id) as { id: number } | undefined
       if (edited) forget.run(edited.id)
     }
-    inheritPrivate(db, last)
     const notes = importNotes(db, batch.notes ?? [])
     finishTasks(db, batch.finished ?? [])
     const { touched: met, ...events } = importEvents(db, batch)
     for (const id of met) touched.add(id)
+    // After the meetings, which add people too.
+    inheritPrivate(db, last)
 
     // Link everyone to me; more messages, meetings and calls make a stronger tie (1 to about 5).
     const connect = db.prepare(`

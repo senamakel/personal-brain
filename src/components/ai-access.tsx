@@ -11,9 +11,9 @@ import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
 import { useBrain } from '@/store'
 
-export type AiSource = { source: string; on: boolean; people: number; messages: number; privatePeople: number; privateMessages: number; waiting: number }
-type Estimate = { people: number; messages: number; unread: number; readTokens: number; embedTokens: number; tokens: number; jobs: number; cost: number | null }
-const ESTIMATE = 'query ($source: String!) { aiEstimate(source: $source) { people messages unread readTokens embedTokens tokens jobs cost } }'
+export type AiSource = { source: string; on: boolean; people: number; messages: number; privatePeople: number; privateMessages: number; events: number; notes: number; waiting: number }
+type Estimate = { people: number; messages: number; events: number; unread: number; readTokens: number; embedTokens: number; tokens: number; jobs: number; cost: number | null }
+const ESTIMATE = 'query ($source: String!) { aiEstimate(source: $source) { people messages events unread readTokens embedTokens tokens jobs cost } }'
 
 const Where = ({ destinations }: { destinations: Destination[] }) => {
   const { text, warning } = whereItGoes(destinations)
@@ -36,6 +36,15 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
   const [asking, setAsking] = useState(false)
   const setScope = useBrain((s) => s.setScope)
   const estimate = useQuery<{ aiEstimate: Estimate }>(ESTIMATE, { source: ai.source }).data?.aiEstimate
+  // Your own words, so there is no switch to open them by accident.
+  if (ai.notes > 0 && !ai.people && !ai.events)
+    return (
+      <p className="flex items-center gap-1.5 border-t border-white/[0.07] px-4 py-3 text-xs text-pretty text-muted-foreground">
+        <Lock aria-hidden className="size-3 shrink-0" />
+        <span>AI never reads these. To share one, copy it to My world.</span>
+      </p>
+    )
+  const events = estimate && estimate.events > 0 ? plural(estimate.events, ai.source === 'calls' ? 'call' : 'meeting') : null
   const toCome = estimate && (estimate.tokens > 0 ? `${roughly(estimate.tokens)} tokens, ${price(estimate.cost)}` : 'nothing')
   return (
     <div className="flex items-start gap-3 border-t border-white/[0.07] px-4 py-3">
@@ -44,12 +53,16 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
         <label htmlFor={id} className="w-fit cursor-pointer text-sm font-medium text-foreground">AI may read this</label>
         {ai.on ? (
           <p>
-            {estimate ? (estimate.tokens > 0 ? <>Still to be sent, when you run the commands: {toCome}.</> : 'Everything has been read.') : 'Counting what is still to be sent.'}
+            {events && `When somebody is looked up, models see when you had contact, from ${events}. Never a title. `}
+            {estimate ? (estimate.tokens > 0 ? <>Still to be sent, when you run the commands: {toCome}.</> : events ? '' : 'Everything has been read.') : 'Counting what is still to be sent.'}
           </p>
         ) : (
           <p>
             Off: it stays on this computer.{' '}
-            {estimate ? <>Turning it on would let models read {plural(estimate.messages, 'message')} from {plural(estimate.people, 'person', 'people')}: {toCome}.</> : 'Counting what turning it on would send.'}
+            {estimate ? <>Turning it on would let models {[
+              events && `see when you had contact, from ${events}, but never a title`,
+              (!events || estimate.messages + estimate.people > 0) && `read ${estimate.messages || !events ? `${plural(estimate.messages, 'message')} from ` : 'about '}${plural(estimate.people, 'person', 'people')}: ${toCome}`,
+            ].filter(Boolean).join(', and ')}.</> : 'Counting what turning it on would send.'}
           </p>
         )}
         <Where destinations={destinations} />
@@ -79,7 +92,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
             {estimate && (
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 tabular-nums sm:grid-cols-4">
                 {[
-                  ['Messages', estimate.messages.toLocaleString('en')],
+                  events && !estimate.messages ? [ai.source === 'calls' ? 'Calls' : 'Meetings', estimate.events.toLocaleString('en')] : ['Messages', estimate.messages.toLocaleString('en')],
                   ['People', estimate.people.toLocaleString('en')],
                   ['Tokens', roughly(estimate.tokens).replace('about ', '')],
                   ['Cost', estimate.cost === null ? 'unknown' : estimate.cost < 0.01 ? (estimate.cost ? '< $0.01' : 'free') : `$${estimate.cost.toFixed(2)}`],
@@ -93,6 +106,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
             )}
             <AlertDialog.Description asChild>
               <div className="flex flex-col gap-2 text-muted-foreground">
+                {events && <p>Of {events}, models get only dates and counts for each person. Never a title.</p>}
                 <p>
                   This sends nothing by itself. It is read the next time you run <code className="text-foreground">pnpm ingest</code>, <code className="text-foreground">pnpm embed</code> or{' '}
                   <code className="text-foreground">pnpm worker</code>, and the chat may look things up in it from now on. The numbers are estimates, counted on this computer.{estimate && estimate.jobs > 0 && ` The cost, but not the tokens, includes agents looking at ${plural(estimate.jobs, 'person', 'people')}.`}
@@ -160,7 +174,7 @@ export function PersonAccess({ person: p }: { person: { id: string; name: string
         </label>
         {p.aiPrivate ? (
           <>
-            <p>No model reads their messages, name, facts or insights. You still find them here. {CANT_CALL_BACK}</p>
+            <p>No model reads their messages, name, facts or insights, or when you met. You still find them here. {CANT_CALL_BACK}</p>
             <AlsoElsewhere people={p.sameElsewhere} />
           </>
         ) : (

@@ -119,7 +119,7 @@ export function deep<T>(value: T, change: (text: string) => string): T {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [change(k), deep(v, change)])) as T
 }
 
-const SHADOWED = ['people', 'messages', 'facts', 'insights', 'insight_people', 'insight_messages', 'connections', 'jobs', 'documents', 'direct_messages', 'groups', 'group_members']
+const SHADOWED = ['people', 'messages', 'facts', 'insights', 'insight_people', 'insight_messages', 'connections', 'jobs', 'documents', 'direct_messages', 'groups', 'group_members', 'events', 'event_people', 'contacts']
 const connections = new WeakMap<Db, Db>()
 
 /**
@@ -151,6 +151,10 @@ export type Withheld = {
   source: string; off: boolean; people: number; messages: number; privatePeople: number
   /** Theirs, and those of others in groups tagged #private */
   privateMessages: number
+  /** Meetings and calls */
+  events: number
+  /** From a notes app. No switch lets a model read those. */
+  notes: number
 }
 // "main", because on a connection from forAi the plain table has no private groups.
 const IN_OPEN_GROUP = openGroup('group_id').replace('FROM groups', 'FROM main.groups')
@@ -159,10 +163,13 @@ export const withheld = (db: Db): Withheld[] =>
   (
     db
       .prepare(
-        `SELECT p.source, NOT coalesce(s.allowed, 0) AS off, count(*) AS people, coalesce(sum(n), 0) AS messages,
-           sum(ai_private) AS privatePeople, coalesce(sum(iif(ai_private, n, closed)), 0) AS privateMessages
-         FROM main.people p LEFT JOIN (SELECT person_id, count(*) AS n, sum(NOT ${IN_OPEN_GROUP}) AS closed FROM main.messages GROUP BY 1) ON person_id = p.id LEFT JOIN ai_sources s ON s.source = p.source
-         WHERE ${NOT_ME} GROUP BY 1 ORDER BY messages DESC, p.source`,
+        `WITH e AS (SELECT source, count(*) AS n FROM main.events GROUP BY 1), i AS (SELECT scope AS source, count(*) AS n FROM main.notes WHERE scope NOT IN ('world', 'manual') GROUP BY 1)
+         SELECT every.source, NOT coalesce(s.allowed, 0) AS off, count(p.id) AS people, coalesce(sum(m.n), 0) AS messages,
+           coalesce(sum(ai_private), 0) AS privatePeople, coalesce(sum(iif(ai_private, m.n, closed)), 0) AS privateMessages, coalesce(e.n, 0) AS events, coalesce(i.n, 0) AS notes
+         FROM (SELECT source FROM main.people p WHERE ${NOT_ME} UNION SELECT source FROM e UNION SELECT source FROM i) AS every
+           LEFT JOIN main.people p ON p.source = every.source AND ${NOT_ME} LEFT JOIN (SELECT person_id, count(*) AS n, sum(NOT ${IN_OPEN_GROUP}) AS closed FROM main.messages GROUP BY 1) m ON m.person_id = p.id
+           LEFT JOIN ai_sources s ON s.source = every.source LEFT JOIN e ON e.source = every.source LEFT JOIN i ON i.source = every.source
+         GROUP BY every.source ORDER BY messages DESC, every.source`,
       )
       .all() as (Omit<Withheld, 'off'> & { off: number })[]
   ).map((w) => ({ ...w, off: Boolean(w.off) }))
@@ -170,10 +177,16 @@ export const withheld = (db: Db): Withheld[] =>
 const some = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 const labelOf = (source: string) => (Object.hasOwn(SOURCES, source) ? SOURCES[source].label : source)
 
+/** Nothing in it that a switch could open. */
+export const onlyNotes = (w: { people: number; events: number }) => w.people === 0 && w.events === 0
+
 /** Lines for the terminal: what a run leaves out, and why. */
 export function skippedLines(db: Db, source?: string) {
   return withheld(db).filter((w) => !source || w.source === source).flatMap((w) => {
-    const what = `${some(w.people, 'person', 'people')}, ${some(w.messages, 'message')}`
+    const what = [
+      (w.people > 0 || !w.events) && some(w.people, 'person', 'people'), (w.messages > 0 || !w.events) && some(w.messages, 'message'), w.events > 0 && some(w.events, w.source === 'calls' ? 'call' : 'meeting'),
+    ].filter(Boolean).join(', ')
+    if (onlyNotes(w)) return [`  Not read by AI: ${some(w.notes, 'note')} from ${labelOf(w.source)}. Imported notes never are, only what you copy to My world.`]
     if (w.off) return [`  Not read by AI: ${labelOf(w.source)} (${what}), because this source is switched off. You can change that on the Sources page.`]
     return w.privatePeople || w.privateMessages ? [`  Not read by AI: ${some(w.privateMessages, 'message')} from ${labelOf(w.source)}, because you keep ${some(w.privatePeople, 'person', 'people')} and any group tagged #private away from it.`] : []
   })

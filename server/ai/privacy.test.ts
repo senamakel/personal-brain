@@ -30,7 +30,7 @@ import { estimateLlm, importBatch, runLlm, runRules } from '../ingest/pipeline.t
 import { setProps } from '../props.ts'
 import { buildSchema } from '../schema.ts'
 import { flushTraces, startTrace, startTracing } from '../tracing.ts'
-import { forAi, hideNames, sameElsewhere, setPrivate, setSource, withheld } from './access.ts'
+import { forAi, hideNames, restrictions, sameElsewhere, setPrivate, setSource, skippedLines, withheld } from './access.ts'
 import { estimateSource } from './estimate.ts'
 import { switchOn } from './fixtures.ts'
 import { KeptPrivate } from './model-fetch.ts'
@@ -38,7 +38,11 @@ import { KeptPrivate } from './model-fetch.ts'
 const TODAY = new Date('2026-03-01T12:00:00Z')
 const [ADA, BEN, ZOE, WALTER] = [2, 3, 4, 5]
 /** In everything about Zoe, who is kept private, about Walter, whose source is switched off, and in a group that is private. */
-const MARKERS = /zebrafish|walrus|narwhal/i
+const MARKERS = /zebrafish|walrus|narwhal|1987-06-05|1999-07-06|2999-01-02|3\.14159/i
+/** In the title of a meeting, and in notes and reminders from other apps: not for any model, whatever is switched on. */
+const NEVER = /okapi|capybara/i
+/** When Ada was last called, and that stays visible. */
+const CALLED = '1989-08-07'
 /** OpenRouter's own addresses, so that its privacy settings are tested too. Nothing leaves: fetch is replaced below. */
 const ENV = { OPENROUTER_API_KEY: 'k', EMBED_DIMENSIONS: '3' }
 
@@ -65,7 +69,7 @@ const ARGS: Record<string, object> = {
   list_insights: { status: 'any' },
   read_world_notes: {},
   statistics: {},
-  query_database: { sql: "SELECT (SELECT group_concat(name) FROM people), (SELECT group_concat(value) FROM facts), (SELECT group_concat(tag) FROM tags), (SELECT group_concat(title || body) FROM insights), (SELECT group_concat(topic) FROM people), (SELECT group_concat(source) FROM messages), (SELECT group_concat(group_name) FROM group_messages)", purpose: 'x' },
+  query_database: { sql: "SELECT (SELECT group_concat(name) FROM people), (SELECT group_concat(value) FROM facts), (SELECT group_concat(tag) FROM tags), (SELECT group_concat(title || body) FROM insights), (SELECT group_concat(topic) FROM people), (SELECT group_concat(source) FROM messages), (SELECT group_concat(group_name) FROM group_messages), (SELECT group_concat(at) FROM meetings_and_calls), (SELECT group_concat(strength) FROM connections)", purpose: 'x' },
   pipeline_status: {},
   usage_and_cost: { range: 'ALL' },
   contact_details: { person_ids: [ADA, ZOE, WALTER] },
@@ -78,7 +82,7 @@ function toolCalls({ messages, tools = [] }: any) {
   const next = tools.map((t: any) => t.function.name).filter((name: string) => ARGS[name] && !did.has(name)).map((name: string) => [name, ARGS[name]])
   if (next.length) {
     // Also what the tables hold in total, under another name.
-    if (next.some(([name]: [string]) => name === 'read_person')) next.push(['read_person', { person_id: WALTER }], ['read_person', { person_id: BEN }])
+    if (next.some(([name]: [string]) => name === 'read_person')) next.push(['read_person', { person_id: WALTER }], ['read_person', { person_id: BEN }], ['read_person', { person_id: ADA }])
     return next
   }
   if (has('decide') && !did.has('decide')) return [['decide', { reason: 'because', finding: 'open_need_meets_open_offer', score: 0.8 }]]
@@ -99,7 +103,7 @@ function reply(url: string, body: any): Response {
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'brain-ai-'))
-  db = switchOn(openDb(join(dir, 'brain.db')), 't', 'walrus-app')
+  db = switchOn(openDb(join(dir, 'brain.db')), 't', 'walrus-app', 'calendar', 'calls', 'reminders', 'apple-notes')
   db.exec(`
     INSERT INTO people (id, name, source, external_id, role, company, email) VALUES (1, 'Me', 'manual', 'me', NULL, NULL, NULL), (2, 'Ada Berg', 't', 'a', NULL, NULL, 'ada@x.example'), (3, 'Ben Okoye', 't', 'b', NULL, NULL, NULL),
       (4, 'Zoe Zebrafish', 't', 'z', 'Designer of zebrafish tanks', 'Zebrafish Ltd', 'zoe@zebrafish.example'), (5, 'Walter Walrus', 'walrus-app', 'w', 'Walrus designer', NULL, NULL);
@@ -124,8 +128,13 @@ beforeEach(async () => {
       (3, 5, 'Ask Walter', 'walrus', 0.8, 'follow-up'), (4, 2, 'About Ada', 'She met Zoe Zebrafish', 0.7, 'matchmaker');
     INSERT INTO insight_people VALUES (1, 4);
     INSERT INTO insight_messages VALUES (2, 4);
-    INSERT INTO connections (source_id, target_id, strength) VALUES (2, 4, 1);
-    INSERT INTO notes (kind, title, body) VALUES ('goal', 'Find a designer', 'Ask Zoe Zebrafish first');`)
+    INSERT INTO connections (source_id, target_id, strength) VALUES (2, 4, 1), (1, 2, 3.14159);
+    INSERT INTO notes (kind, title, body) VALUES ('goal', 'Find a designer', 'Ask Zoe Zebrafish first');
+    -- The calendar is switched off below, the calls stay on.
+    INSERT INTO events (id, source, external_id, uid, kind, title, starts_at, people, private) VALUES (1, 'calendar', 'okapi-1', 'okapi-1', 'meeting', 'Okapi lunch', '1999-07-06T10:00:00.000Z', 1, 0),
+      (2, 'calendar', 'okapi-2', 'okapi-2', 'meeting', 'Okapi dinner', '2999-01-02T10:00:00.000Z', 1, 1), (3, 'calls', 'okapi-3', NULL, 'call', 'Okapi call', '1987-06-05T10:00:00.000Z', 1, 0), (4, 'calls', 'okapi-4', 'okapi-4', 'call', 'Okapi call', '${CALLED}T10:00:00.000Z', 1, 0);
+    INSERT INTO event_people VALUES (1, 2, 1), (2, 2, 1), (3, 4, 1), (4, 2, 1);
+    INSERT INTO notes (id, scope, kind, title, body) VALUES (50, 'apple-notes', 'note', 'Capybara design', 'A capybara'), (51, 'reminders', 'task', 'Capybara design', 'Buy a capybara');`)
   db.exec('UPDATE messages SET body = clean_body')
   setProps(db, 'PERSON', ZOE, { tags: ['zebrafish-friends'], hobby: 'zebrafish' })
   setProps(db, 'PERSON', WALTER, { tags: ['walrus-friends'] })
@@ -155,7 +164,7 @@ afterEach(async () => {
 })
 
 const embedder = () => createEmbedder(embedConfig(ENV)!)
-const hide = () => transaction(db, () => (setPrivate(db, [ZOE], true), setSource(db, 'walrus-app', false), setProps(db, 'GROUP', 2, { tags: ['private'] })))
+const hide = () => transaction(db, () => (setPrivate(db, [ZOE], true), setSource(db, 'walrus-app', false), setSource(db, 'calendar', false), setProps(db, 'GROUP', 2, { tags: ['private'] })))
 const count = (sql: string) => (db.prepare(`SELECT count(*) AS n FROM ${sql}`).get() as { n: number }).n
 
 async function ask(text: string, chatId: number | null = null) {
@@ -172,12 +181,16 @@ const work = (kind: 'matchmaker' | 'follow-up', personId: number, trace = startT
 
 const EVERYTHING = `{ people { name role company email notes tags props facts { value } messages { body } insights { title body } } facts { value person { name } } insights { title body people { name } messageIds }
   scopes { name } searchMessages(query: "zebrafish") { body } more: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
-  stats { people } chats { title } groups { groups { name messageCount members { name } messages { body } } } p: people { displayName groups { name } groupMessages { body } groupMessageCount } }`
+  stats { people } chats { title } groups { groups { name messageCount members { name } messages { body } } } p: people { displayName groups { name } groupMessages { body } groupMessageCount meetingCount callCount lastContactAt nextMeetingAt events { title at people { name } } }
+  events { id title at source invited people { name } } importedNotes { total sources { name count } notes { title body } } n: note(id: 50) { title body } r: note(id: 51) { title } graph { connections { strength } people { lastContactAt meetingCount } } }`
 async function askApi(query: string) {
   const yoga = createYoga({ schema: buildSchema(forAi(db)), logging: false })
   const body = await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) })).json()
   return hideNames(db)(JSON.stringify(body))
 }
+
+/** The ways that tell when you met or called somebody. */
+const MET = ['matchmaker', 'follow-up', 'second look', 'chat', 'the API for coding agents', 'pnpm person']
 
 /** Every way to a model. Each returns what went out in another way than by a request. */
 const PATHS: Record<string, () => Promise<string | void>> = {
@@ -214,6 +227,10 @@ for (const [path, run] of Object.entries(PATHS)) {
     expect(out).toMatch(/zebrafish/i)
     // These three are about Ada, and see only her source.
     if (!['embedding a question', 'matchmaker', 'follow-up', 'second look'].includes(path)) expect(out).toMatch(/walrus/i)
+    // The others never read when you met somebody.
+    if (MET.includes(path)) expect(out).toMatch(/1999-07-06[^]*2999-01-02|2999-01-02[^]*1999-07-06/)
+    if (['chat', 'the API for coding agents'].includes(path)) expect(out).toMatch(/1987-06-05[^]*3\.14159|3\.14159[^]*1987-06-05/)
+    expect(out).not.toMatch(NEVER)
   })
 
   test(`${path}: nothing of a private person, or of a source that is off`, async () => {
@@ -237,6 +254,8 @@ for (const [path, run] of Object.entries(PATHS)) {
     expect(models()).not.toMatch(MARKERS)
     expect(out ?? '').not.toMatch(MARKERS)
     expect(traced).not.toMatch(MARKERS)
+    expect((out ?? '') + models() + traced).not.toMatch(NEVER)
+    if (MET.includes(path)) expect((out ?? '') + models()).toContain(CALLED)
     // Zero data retention, on every single request.
     for (const { url, body } of sent) {
       expect(url).toMatch(/^https:\/\/openrouter\.ai\//)
@@ -588,26 +607,133 @@ test('names are hidden in any spelling, but not inside other words or names', ()
 test('counts say how much is left out, never who', () => {
   hide()
   expect(withheld(db)).toEqual([
-    { source: 't', off: false, people: 3, messages: 9, privatePeople: 1, privateMessages: 4 },
-    { source: 'walrus-app', off: true, people: 1, messages: 2, privatePeople: 0, privateMessages: 0 },
+    { source: 't', off: false, people: 3, messages: 9, privatePeople: 1, privateMessages: 4, events: 0, notes: 0 },
+    { source: 'walrus-app', off: true, people: 1, messages: 2, privatePeople: 0, privateMessages: 0, events: 0, notes: 0 },
+    { source: 'apple-notes', off: false, people: 0, messages: 0, privatePeople: 0, privateMessages: 0, events: 0, notes: 1 },
+    { source: 'calendar', off: true, people: 0, messages: 0, privatePeople: 0, privateMessages: 0, events: 2, notes: 0 },
+    { source: 'calls', off: false, people: 0, messages: 0, privatePeople: 0, privateMessages: 0, events: 2, notes: 0 },
+    { source: 'reminders', off: false, people: 0, messages: 0, privatePeople: 0, privateMessages: 0, events: 0, notes: 1 },
   ])
+})
+
+test('meetings and calls: no title, no event with only private people, and the tie to you does not give away how many', () => {
+  const ai = forAi(db)
+  const ids = (from: Db, sql: string) => from.prepare(sql).all().map((r) => Object.values(r)[0])
+  db.exec(`INSERT INTO events (id, source, external_id, kind, title, starts_at) VALUES (5, 'calls', 'both', 'call', 'x', '2001-01-01T00:00:00.000Z'), (6, 'calls', 'nobody', 'call', 'x', '2001-01-01T00:00:00.000Z');
+    INSERT INTO event_people VALUES (5, ${ADA}, 1), (5, ${ZOE}, 1)`)
+  expect(ids(ai, 'SELECT id FROM events ORDER BY id')).toEqual([1, 2, 3, 4, 5])
+  hide()
+  expect(ids(ai, 'SELECT id FROM events ORDER BY id')).toEqual([4, 5])
+  expect(ai.prepare('SELECT DISTINCT title, uid, external_id FROM events').all()).toEqual([{ title: null, uid: null, external_id: null }])
+  expect(ids(ai, 'SELECT DISTINCT person_id FROM event_people')).toEqual([ADA])
+  expect(ids(ai, 'SELECT event_id FROM contacts ORDER BY 1')).toEqual([4, 5])
+  // Two messages outside of groups and two calls. The meetings are left out.
+  expect(ids(ai, `SELECT strength FROM connections WHERE target_id = ${ADA}`)).toEqual([1 + Math.log10(1 + 2 + 2)])
+  // Somebody without any of that keeps the number, which you may have set yourself.
+  setSource(db, 'calendar', true)
+  expect(ids(ai, `SELECT strength FROM connections WHERE target_id = ${ADA}`)).toEqual([3.14159])
+  // You still see everything.
+  expect(count('events')).toBe(6)
+  expect(count("events WHERE title = 'Okapi lunch'")).toBe(1)
+})
+
+test('the calendar and the calls have a switch of their own, and imported notes have none', async () => {
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
+  const mutate = async (source: string, on: boolean) => JSON.stringify(await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `mutation { setAiSource(source: "${source}", on: ${on}) { on events notes } }` }) })).json())
+  for (const source of ['calendar', 'calls']) {
+    const [met, before] = [readPerson(db, TODAY, ADA), restrictions(db).n]
+    expect(await mutate(source, false)).toContain('"on":false,"events":2')
+    expect(restrictions(db).n).toBe(before + 1)
+    expect(readPerson(db, TODAY, ADA)).not.toEqual(met)
+  }
+  expect(readPerson(db, TODAY, ADA)).not.toHaveProperty('meetings_and_calls')
+  expect(estimateSource(db, 'calendar', ENV as never)).toMatchObject({ events: 2, tokens: 0, cost: 0 })
+  setPrivate(db, [ZOE], true)
+  expect(estimateSource(db, 'calls', ENV as never).events).toBe(1)
+  expect(await mutate('calls', true)).toContain('"on":true')
+  expect(readPerson(db, TODAY, ADA)).toHaveProperty('meetings_and_calls')
+  expect(await mutate('reminders', true)).toContain('"errors"')
+  expect(await mutate('reminders', true)).not.toContain('"on"')
+  expect(skippedLines(db).join()).toMatch(/1 note from Apple Notes[^]*Calendar \(2 meetings\)/)
+})
+
+test('an answer that is on its way stops when the calendar is switched off', async () => {
+  onRequest = () => void setSource(db, 'calendar', false)
+  expect((await ask('When did I last meet Ada?')).status).toBe('failed')
+  expect(sent).toHaveLength(1)
+})
+
+test('somebody private who comes in again with a meeting stays private', () => {
+  setPrivate(db, [ZOE], true)
+  importBatch(db, { people: [], messages: [], skipped: {}, events: [{ source: 'calendar', id: 'new', kind: 'meeting', startsAt: '2026-01-01T00:00:00.000Z', others: 1, people: [{ handle: 'zoe@other.example', name: 'Zoe Zebrafish', counts: true }] }] })
+  expect(db.prepare("SELECT ai_private AS p FROM people WHERE source = 'calendar'").all()).toEqual([{ p: 1 }])
+})
+
+const MIGRATIONS = new URL('../migrations/', import.meta.url)
+/** A database from before the other migrations came. */
+function oldDb(path: string, has: (file: string) => boolean, data: string) {
+  const old = new DatabaseSync(path)
+  const files = readdirSync(MIGRATIONS).filter(has).sort()
+  for (const file of files) old.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8'))
+  old.exec('CREATE TABLE migrations (name TEXT PRIMARY KEY) WITHOUT ROWID')
+  for (const file of files) old.prepare('INSERT INTO migrations VALUES (?)').run(file)
+  old.exec(`PRAGMA user_version = ${files.length}; ${data}`)
+  old.close()
+}
+
+test('the migrations end in the same place, from nothing and from a database that already has groups', () => {
+  const path = join(dir, 'groups.db')
+  // 011, 012 and 015 come after 013 there.
+  oldDb(path, (f) => f < '009' || f.startsWith('013'), `
+    INSERT INTO people (id, name, source, external_id, props) VALUES (1, 'Me', 'manual', 'me', '{}'), (2, 'A', 'whatsapp', 'a', '{}'), (3, 'B', 'imessage', 'b', '{"tags":["private"]}'), (4, 'C', 'contacts', 'c', '{}');
+    INSERT INTO groups (id, source, external_id, name, props) VALUES (1, 'whatsapp', 'g', 'Open', '{}'), (2, 'whatsapp', 'h', 'Closed', '{"tags":["private"]}');
+    INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at, group_id) VALUES (1, 2, 'whatsapp', 'x', 'x', '2026-01-01', NULL), (2, 2, 'whatsapp', 'x', 'x', '2026-01-01', 1), (3, 2, 'whatsapp', 'x', 'x', '2026-01-01', 2);
+    INSERT INTO notes (scope, kind, title) VALUES ('reminders', 'task', 'x')`)
+  const db = openDb(path)
+  const fresh = openDb(join(dir, 'fresh.db'))
+  const shape = (d: Db) => (d.prepare("SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY 1, 2").all() as { type: string; name: string }[]).map(({ type, name }) => {
+    // The order of the columns depends on which migration came first.
+    const columns = type === 'table' || type === 'view' ? d.prepare('SELECT name FROM pragma_table_info(?) ORDER BY 1').all(name).map((c) => c.name) : d.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(name)?.sql
+    return [type, name, columns]
+  })
+  expect(shape(db)).toEqual(shape(fresh))
+  expect(shape(db).filter(([type]) => type === 'view').map(([, name]) => name)).toEqual(expect.arrayContaining(['ai_events', 'ai_event_people', 'ai_contacts', 'ai_groups', 'contacts']))
+  const all = (sql: string) => db.prepare(sql).all().map((r) => Object.values(r)[0])
+  for (const d of [db, fresh]) expect(d.prepare('SELECT name FROM migrations ORDER BY 1').all().map((r) => r.name)).toEqual(readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort())
+  expect(all('SELECT source FROM ai_sources WHERE allowed ORDER BY 1')).toEqual(['contacts', 'imessage', 'manual', 'whatsapp'])
+  expect(all('SELECT id FROM ai_people ORDER BY 1')).toEqual([1, 2, 4])
+  expect(all('SELECT id FROM ai_messages ORDER BY 1')).toEqual([1, 2])
+  expect(fresh.prepare('SELECT source FROM ai_sources').all()).toEqual([{ source: 'manual' }])
+  // What comes in from now on is off.
+  importBatch(db, { people: [], messages: [], skipped: {}, events: [{ source: 'calendar', id: 'm', kind: 'meeting', startsAt: '2026-01-01T00:00:00.000Z', others: 1, people: [{ handle: 'n@x.example', name: 'New Person', counts: true }] }] })
+  expect(all('SELECT count(*) FROM events')).toEqual([1])
+  expect(all('SELECT count(*) FROM ai_events')).toEqual([0])
+  expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+  db.close()
+  fresh.close()
+})
+
+test('calendar, calls and reminders are off in an existing database, even if a model has read some of them', () => {
+  const path = join(dir, 'calendar.db')
+  oldDb(path, (f) => f < '012', `INSERT INTO people (id, name, source) VALUES (1, 'A', 'calendar'), (2, 'B', 'other');
+    INSERT INTO facts (person_id, kind, value, origin) VALUES (1, 'need', 'x', 'm'), (2, 'need', 'x', 'm');
+    INSERT INTO documents (id, key, kind, scope, person_id, title, body, hash, tokens) VALUES (1, 'a', 'profile', 'calendar', 1, 't', 'b', 'h', 1);
+    INSERT INTO vectors VALUES (1, 'm', 1, x'00000000')`)
+  const db = openDb(path)
+  expect(db.prepare('SELECT source FROM ai_sources WHERE allowed ORDER BY 1').all().map((r) => r.source)).toEqual(['manual', 'other'])
+  expect(db.prepare('SELECT * FROM documents').all()).toEqual([])
+  db.close()
 })
 
 test('an existing database: what the user approved stays on, anything else is off, and people tagged private are private', () => {
   const path = join(dir, 'old.db')
-  const old = new DatabaseSync(path)
-  const migrations = new URL('../migrations/', import.meta.url)
-  const files = readdirSync(migrations).filter((f) => f < '012').sort()
-  for (const file of files) old.exec(readFileSync(new URL(file, migrations), 'utf8'))
-  old.exec('CREATE TABLE migrations (name TEXT PRIMARY KEY) WITHOUT ROWID')
-  for (const file of files) old.prepare('INSERT INTO migrations VALUES (?)').run(file)
-  old.exec(`PRAGMA user_version = ${files.length};
+  oldDb(path, (f) => f < '012', `
     INSERT INTO people (id, name, source, props) VALUES (1, 'A', 'linkedin', '{}'), (2, 'B', 'whatsapp', '{"tags":["#Private"]}'), (3, 'C', 'imessage', '{}'), (4, 'D', 'contacts', '{}'), (5, 'E', 'unread', '{}'), (6, 'F', 'read-before', '{}');
     INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at, extracted_at) VALUES (1, 5, 'unread', 'x', 'x', '2026-01-01', NULL), (2, 2, 'whatsapp', 'x', 'x', '2026-01-01', '2026-01-02'), (3, 6, 'read-before', 'x', 'x', '2026-01-01', '2026-01-02');
     INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 2, 'need', 'kept', 'm'), (6, 3, 'need', 'y', 'm'), (5, 1, 'link', 'z', 'rule');
     INSERT INTO jobs (kind, person_id, run_at) VALUES ('matchmaker', 2, 0), ('matchmaker', 5, 0), ('matchmaker', 6, 0);
     INSERT INTO documents (key, kind, scope, person_id, title, body, hash, tokens) VALUES ('p2', 'profile', 'whatsapp', 2, 't', 'b', 'h', 1), ('p5', 'profile', 'unread', 5, 't', 'b', 'h', 1), ('p6', 'profile', 'read-before', 6, 't', 'b', 'h', 1)`)
-  old.close()
   openDb(path).close()
   const db = openDb(path)
   expect(db.prepare('SELECT source FROM ai_sources WHERE allowed ORDER BY 1').all().map((r) => r.source)).toEqual(['contacts', 'imessage', 'linkedin', 'manual', 'read-before', 'whatsapp'])

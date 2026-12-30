@@ -26,6 +26,7 @@ import { calendar } from './sources/calendar.ts'
 import { calls } from './sources/calls.ts'
 import { contacts, readContacts } from './sources/contacts.ts'
 import { reminders } from './sources/reminders.ts'
+import { switchOn } from '../ai/fixtures.ts'
 
 // Vitest loads a second copy of graphql for our own files, and the schema has to be from the same one.
 vi.mock('graphql', () => createRequire(import.meta.url)('graphql'))
@@ -303,9 +304,14 @@ test('models get dates and counts of meetings, and never a title, a note or a re
   // Even without the tag.
   for (const { id } of all('SELECT id FROM notes')) setProps(db, 'NOTE', id, { tags: null })
   runRules(db)
-  buildDocuments(db)
   const [{ id }] = all("SELECT id FROM people WHERE name = 'Ada Example'")
   const today = new Date('2026-06-15T12:00:00Z')
+  // Everything new is off at first. Reading about her is not enough to read when you met.
+  expect(readPerson(db, today, id)).toBeNull()
+  switchOn(db, 'contacts')
+  expect(readPerson(db, today, id)).not.toHaveProperty('meetings_and_calls')
+  switchOn(db, 'calendar', 'calls', 'reminders', 'apple-notes')
+  buildDocuments(db)
   const agent = readPerson(db, today, id)
   expect(agent).toMatchObject({ meetings_and_calls: { meetings: 1, calls: 1, last_date: '2026-05-04', days_ago: 42 } })
   expect(readPerson(db, today, all("SELECT id FROM people WHERE name = 'Bo Sample'")[0].id)).not.toHaveProperty('meetings_and_calls')

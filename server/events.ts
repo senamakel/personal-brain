@@ -10,7 +10,7 @@ export const eventTypes = /* GraphQL */ `
     "meeting or call"
     kind: String!
     source: String!
-    "Null for calls. Written by you or others, and never sent to a model by the brain itself."
+    "Null for calls, and always for a model."
     title: String
     "The next time if it is coming up, otherwise the latest. Only a day, such as 2026-03-01, if allDay."
     at: String!
@@ -58,20 +58,21 @@ export const MET = `(SELECT person_id AS met_id, count(*) FILTER (WHERE kind = '
 export const lastContact = (message: string | null, met: string | null) => (message && met ? (message > met ? message : met) : (message ?? met))
 
 /** Dates and counts for the agents, or null. No titles: they can say anything, and nobody chose to share them. */
+// For a model only, so from the ai_ views: nothing of a calendar or call list that is switched off.
 export function contactWith(db: Db, person: number, today: Date) {
   const now = today.toISOString()
   const { meetings, calls, last } = db
-    .prepare("SELECT count(*) FILTER (WHERE kind = 'meeting') AS meetings, count(*) FILTER (WHERE kind = 'call') AS calls, max(at) AS last FROM contacts WHERE person_id = ? AND at <= ?")
+    .prepare("SELECT count(*) FILTER (WHERE kind = 'meeting') AS meetings, count(*) FILTER (WHERE kind = 'call') AS calls, max(at) AS last FROM ai_contacts WHERE person_id = ? AND at <= ?")
     .get(person, now) as { meetings: number; calls: number; last: string | null }
-  const next = nextMeeting(db, person, now)
+  const next = nextMeeting(db, person, now, 'ai_')
   if (!last && !next) return null
   return { meetings, calls, last: last?.slice(0, 10) ?? null, next: next?.slice(0, 10) ?? null }
 }
 
-const nextMeeting = (db: Db, person: number, now: string) =>
+const nextMeeting = (db: Db, person: number, now: string, only: 'ai_' | '' = '') =>
   (db
     .prepare(
-      `SELECT min(coalesce(CASE WHEN e.repeats IS NULL THEN e.starts_at END, e.next_at)) AS at FROM events e JOIN event_people p ON p.event_id = e.id
+      `SELECT min(coalesce(CASE WHEN e.repeats IS NULL THEN e.starts_at END, e.next_at)) AS at FROM ${only}events e JOIN ${only}event_people p ON p.event_id = e.id
        WHERE p.person_id = ?1 AND (CASE WHEN e.repeats IS NULL THEN e.starts_at ELSE e.next_at END) > ?2`,
     )
     .get(person, now) as { at: string | null }).at
