@@ -1,0 +1,502 @@
+// @vitest-environment node
+import { createYoga } from 'graphql-yoga'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { runJob } from '../agents/agents.ts'
+import { createModel } from '../agents/model.ts'
+import { claim, countJobs, enqueueExisting, enqueueFor, finish } from '../agents/queue.ts'
+import { answer } from '../chat/agent.ts'
+import { propose } from '../chat/changes.ts'
+import { readMessages, saveAnswer, startAnswer } from '../chat/store.ts'
+import { openDb, transaction, type Db } from '../db.ts'
+import { buildDocuments } from '../documents/build.ts'
+import { createEmbedder } from '../documents/client.ts'
+import { embedConfig } from '../documents/config.ts'
+import { embedDocuments } from '../documents/embed.ts'
+import { personMarkdown } from '../documents/person.ts'
+import { search } from '../documents/search.ts'
+import { createExtractor } from '../ingest/llm.ts'
+import { estimateLlm, importBatch, runLlm, runRules } from '../ingest/pipeline.ts'
+import { setProps } from '../props.ts'
+import { buildSchema } from '../schema.ts'
+import { flushTraces, startTrace, startTracing } from '../tracing.ts'
+import { forAi, hideNames, sameElsewhere, setPrivate, setSource, withheld } from './access.ts'
+import { estimateSource } from './estimate.ts'
+import { switchOn } from './fixtures.ts'
+import { KeptPrivate } from './model-fetch.ts'
+
+const TODAY = new Date('2026-03-01T12:00:00Z')
+const [ADA, BEN, ZOE, WALTER] = [2, 3, 4, 5]
+/** In everything about Zoe, who is kept private, and about Walter, whose source is switched off. */
+const MARKERS = /zebrafish|walrus/i
+/** OpenRouter's own addresses, so that its privacy settings are tested too. Nothing leaves: fetch is replaced below. */
+const ENV = { OPENROUTER_API_KEY: 'k' }
+
+let dir: string
+let db: Db
+let langfuse: Server
+/** Everything any model was sent, and every trace. */
+let sent: { url: string; body: string }[]
+let traced: string
+/** Runs while the request is on its way. An answer from it is used instead of the usual one. */
+let onRequest: (n: number) => Response | void
+
+const models = () => sent.map((r) => r.body).join('\n')
+const usage = { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10, cost: 0.001 }
+
+/** What each tool is asked, always for something about Zoe or Walter. */
+const ARGS: Record<string, object> = {
+  search_facts: { words: 'zebrafish walrus designer design', about: 'design' },
+  search_messages: { words: 'zebrafish walrus designer design', any_of: ['zebrafish', 'walrus', 'designer', 'design'], person_id: ADA },
+  search_by_meaning: { query: 'somebody like Zoe Zebrafish' },
+  read_person: { person_id: ZOE },
+  search_people: { about: 'design' },
+  list_insights: { status: 'any' },
+  read_world_notes: {},
+  statistics: {},
+  query_database: { sql: "SELECT (SELECT group_concat(name) FROM people), (SELECT group_concat(value) FROM facts), (SELECT group_concat(tag) FROM tags), (SELECT group_concat(title || body) FROM insights), (SELECT group_concat(topic) FROM people), (SELECT group_concat(source) FROM messages)", purpose: 'x' },
+  pipeline_status: {},
+  usage_and_cost: { range: 'ALL' },
+  contact_details: { person_ids: [ADA, ZOE, WALTER] },
+  suggest_insight_status: { insight_id: 1, status: 'done' },
+}
+
+function toolCalls({ messages, tools = [] }: any) {
+  const did = new Set(messages.flatMap((m: any) => (m.tool_calls ?? []).map((c: any) => c.function.name)))
+  const has = (name: string) => tools.some((t: any) => t.function.name === name)
+  const next = tools.map((t: any) => t.function.name).filter((name: string) => ARGS[name] && !did.has(name)).map((name: string) => [name, ARGS[name]])
+  if (next.length) {
+    // Also what the tables hold in total, under another name.
+    if (next.some(([name]: [string]) => name === 'read_person')) next.push(['read_person', { person_id: WALTER }], ['read_person', { person_id: BEN }])
+    return next
+  }
+  if (has('decide') && !did.has('decide')) return [['decide', { reason: 'because', finding: 'open_need_meets_open_offer', score: 0.8 }]]
+  if (has('propose_insight') && has('read_person') && !did.has('propose_insight')) return [['propose_insight', { other_person_id: BEN, message_ids: [1, 2], title: 'Introduce Ada to Ben', body: 'She needs one.' }]]
+  return []
+}
+
+function reply(url: string, body: any): Response {
+  if (url.endsWith('/embeddings')) return Response.json({ data: body.input.map((_: string, index: number) => ({ index, embedding: [1, index % 7, 1] })), usage })
+  if (body.response_format) return Response.json({ choices: [{ message: { content: '{"facts":[{"kind":"need","value":"a new fact","line":1}]}' } }], usage })
+  const tool_calls = toolCalls(body).map(([name, args]: [string, object], index: number) => ({ index, id: `c${sent.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }))
+  const message = { role: 'assistant', content: tool_calls.length ? '' : 'Nothing more.', ...(tool_calls.length && { tool_calls }) }
+  const finish_reason = tool_calls.length ? 'tool_calls' : 'stop'
+  if (!body.stream) return Response.json({ choices: [{ index: 0, message, finish_reason }], usage })
+  const lines = [{ choices: [{ index: 0, delta: message, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason }] }, { choices: [], usage }]
+  return new Response([...lines.map((l) => JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: 'm', ...l })), '[DONE]'].map((l) => `data: ${l}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'brain-ai-'))
+  db = switchOn(openDb(join(dir, 'brain.db')), 't', 'walrus-app')
+  db.exec(`
+    INSERT INTO people (id, name, source, external_id, role, company, email) VALUES (1, 'Me', 'manual', 'me', NULL, NULL, NULL), (2, 'Ada Berg', 't', 'a', NULL, NULL, 'ada@x.example'), (3, 'Ben Okoye', 't', 'b', NULL, NULL, NULL),
+      (4, 'Zoe Zebrafish', 't', 'z', 'Designer of zebrafish tanks', 'Zebrafish Ltd', 'zoe@zebrafish.example'), (5, 'Walter Walrus', 'walrus-app', 'w', 'Walrus designer', NULL, NULL);
+    INSERT INTO messages (id, person_id, channel, from_me, body, clean_body, sent_at) VALUES
+      (1, 2, 't', 0, 'x', 'I need a designer, maybe ZOE  zebrafish can help me out here', '2026-02-20T10:00:00Z'),
+      (2, 3, 't', 0, 'x', 'I have time for design work and I know Zoe Zebrafish well', '2026-02-21T10:00:00Z'),
+      (3, 3, 't', 1, 'x', 'Good to know that you do design', '2026-02-22T10:00:00Z'),
+      (4, 4, 't', 0, 'x', 'I need a designer for my zebrafish tanks at home', '2026-02-23T10:00:00Z'),
+      (5, 4, 't', 1, 'x', 'I love your zebrafish design, more of that please', '2026-02-23T11:00:00Z'),
+      (6, 5, 'walrus-app', 0, 'x', 'My walrus offers design work for everybody', '2026-02-24T10:00:00Z'),
+      (7, 5, 'walrus-app', 1, 'x', 'I would like to see the walrus design', '2026-02-24T11:00:00Z'),
+      (8, 2, 't', 1, 'x', 'Hello there, how have you been lately', '2026-02-19T10:00:00Z');
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 1, 'need', 'a designer like Zoe Zebrafish', 'm'), (3, 2, 'offer', 'design work', 'm'),
+      (4, 4, 'offer', 'zebrafish design', 'm'), (4, 4, 'topic', 'zebrafish facts found here', 'rule'), (4, NULL, 'email', 'zoe@zebrafish.example', 'rule'), (5, 6, 'offer', 'walrus design', 'm');
+    INSERT INTO insights (id, person_id, title, body, score, created_by) VALUES (1, 2, 'Introduce Ada to a zebrafish designer', 'zebrafish', 0.9, 'matchmaker'), (2, 3, 'About Ben', 'He cites a zebrafish message', 0.8, 'matchmaker'),
+      (3, 5, 'Ask Walter', 'walrus', 0.8, 'follow-up'), (4, 2, 'About Ada', 'She met Zoe Zebrafish', 0.7, 'matchmaker');
+    INSERT INTO insight_people VALUES (1, 4);
+    INSERT INTO insight_messages VALUES (2, 4);
+    INSERT INTO connections (source_id, target_id, strength) VALUES (2, 4, 1);
+    INSERT INTO notes (kind, title, body) VALUES ('goal', 'Find a designer', 'Ask Zoe Zebrafish first');`)
+  setProps(db, 'PERSON', ZOE, { tags: ['zebrafish-friends'], hobby: 'zebrafish' })
+  setProps(db, 'PERSON', WALTER, { tags: ['walrus-friends'] })
+  sent = []
+  traced = ''
+  onRequest = () => {}
+  langfuse = createServer(async (req, res) => {
+    for await (const chunk of req) traced += chunk
+    res.end('{}')
+  })
+  await new Promise<void>((resolve) => langfuse.listen(0, '127.0.0.1', resolve))
+  startTracing({}, { BRAIN_LANGFUSE_PUBLIC_KEY: 'pk', BRAIN_LANGFUSE_SECRET_KEY: 'sk', BRAIN_LANGFUSE_URL: `http://127.0.0.1:${(langfuse.address() as AddressInfo).port}` })
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    init.signal?.throwIfAborted()
+    sent.push({ url: String(url), body: String(init.body) })
+    return onRequest(sent.length) ?? reply(String(url), JSON.parse(String(init.body)))
+  })
+})
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await flushTraces(100)
+  langfuse.closeAllConnections()
+  langfuse.close()
+  forAi(db).close()
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const embedder = () => createEmbedder(embedConfig(ENV)!)
+const hide = () => transaction(db, () => (setPrivate(db, [ZOE], true), setSource(db, 'walrus-app', false)))
+const count = (sql: string) => (db.prepare(`SELECT count(*) AS n FROM ${sql}`).get() as { n: number }).n
+
+async function ask(text: string, chatId: number | null = null) {
+  const history = chatId === null ? [] : readMessages(db, chatId)
+  const ids = startAnswer(db, { chatId, text, replaceFrom: null, model: 'm' })
+  const trace = startTrace('chat', { stage: 'chat', source: 'all' })
+  const result = await answer({ db, model: createModel(ENV, 'CHAT')!, text, history, source: null, answerId: ids.answerId, signal: new AbortController().signal, emit: () => {}, trace, today: TODAY })
+  trace.end()
+  saveAnswer(db, ids, result)
+  return { ...result, ...ids }
+}
+const work = (kind: 'matchmaker' | 'follow-up', personId: number, trace = startTrace(kind, { stage: 'agents', source: 't' })) =>
+  runJob({ db, model: createModel(ENV)!, today: TODAY, usage: { tokens: 0, cost: 0 }, embedder: embedder(), trace }, { kind, personId }).finally(() => trace.end())
+
+const EVERYTHING = `{ people { name role company email notes tags props facts { value } messages { body } insights { title body } } facts { value person { name } } insights { title body people { name } messages { body } }
+  scopes { name } searchMessages(query: "zebrafish") { body } walrus: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
+  stats { people } chats { title } }`
+async function askApi(query: string) {
+  const { sources } = { sources: null }
+  void sources
+  const yoga = createYoga({ schema: buildSchema(forAi(db)), logging: false })
+  const body = await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) })).json()
+  return hideNames(db)(JSON.stringify(body))
+}
+
+/** Every way to a model. Each returns what went out in another way than by a request. */
+const PATHS: Record<string, () => Promise<string | void>> = {
+  'fact extraction': async () => void (await runLlm(db, createExtractor(ENV)!)),
+  'embedding documents': async () => {
+    buildDocuments(db)
+    await embedDocuments(db, embedder())
+  },
+  'embedding a question': async () => void (await search(db, { query: 'who is like Zoe Zebrafish' }, embedder())),
+  matchmaker: async () => {
+    expect((await work('matchmaker', ADA)).approved).toHaveLength(1)
+  },
+  'follow-up': async () => void (await work('follow-up', ADA)),
+  'second look': async () => {
+    db.exec('DELETE FROM messages WHERE id = 8')
+    await work('follow-up', ADA)
+  },
+  chat: async () => {
+    const { chatId } = await ask('Is Zoe Zebrafish a designer?')
+    await ask('And who else?', chatId)
+  },
+  'the API for coding agents': () => askApi(EVERYTHING),
+  'pnpm person': async () => [ADA, ZOE, WALTER].map((id) => personMarkdown(db, id)).join('\n'),
+}
+
+for (const [path, run] of Object.entries(PATHS)) {
+  // Without this, the next test could pass because nothing was asked for.
+  test(`${path}: would show Zoe and Walter if the user allowed it`, async () => {
+    buildDocuments(db)
+    await embedDocuments(db, embedder())
+    if (path === 'embedding documents') db.exec('DELETE FROM documents')
+    sent = []
+    const out = (await run()) ?? models()
+    expect(out).toMatch(/zebrafish/i)
+    // These three are about Ada, and see only her source.
+    if (!['embedding a question', 'matchmaker', 'follow-up', 'second look'].includes(path)) expect(out).toMatch(/walrus/i)
+  })
+
+  test(`${path}: nothing of a private person, or of a source that is off`, async () => {
+    buildDocuments(db)
+    await embedDocuments(db, embedder())
+    hide()
+    await flushTraces()
+    if (path === 'embedding documents') db.exec('DELETE FROM documents')
+    sent = []
+    traced = ''
+    startTracing({}, { BRAIN_LANGFUSE_PUBLIC_KEY: 'pk', BRAIN_LANGFUSE_SECRET_KEY: 'sk', BRAIN_LANGFUSE_URL: `http://127.0.0.1:${(langfuse.address() as AddressInfo).port}` })
+    const out = await run()
+    await flushTraces()
+    if (out === undefined) {
+      expect(sent.length).toBeGreaterThan(0)
+      expect(traced).toContain('langfuse')
+    } else expect(sent).toEqual([])
+    expect((out ?? '') + models()).toMatch(/design/i)
+    expect((out ?? '') + models()).toContain('[private]')
+    // The name of a source is not a person, and the chat may say that it is off, but only if it is a well-known one.
+    expect(models()).not.toMatch(MARKERS)
+    expect(out ?? '').not.toMatch(MARKERS)
+    expect(traced).not.toMatch(MARKERS)
+    // Zero data retention, on every single request.
+    for (const { url, body } of sent) {
+      expect(url).toMatch(/^https:\/\/openrouter\.ai\//)
+      expect(JSON.parse(body).provider).toMatchObject({ zdr: true, data_collection: 'deny' })
+    }
+  })
+}
+
+test('marking takes effect at once: documents, vectors, jobs and what a model wrote are gone, what the rules found stays', async () => {
+  buildDocuments(db)
+  await embedDocuments(db, embedder())
+  enqueueExisting(db)
+  db.exec("UPDATE messages SET extracted_at = '2026-02-25'")
+  db.exec(`UPDATE jobs SET status = 'failed', tokens = 5 WHERE person_id = ${ZOE} AND kind = 'follow-up'`)
+  expect(count(`documents WHERE person_id = ${ZOE}`)).toBeGreaterThan(0)
+  expect(() => transaction(db, () => { hide(); throw new Error('no') })).toThrow()
+  hide()
+  expect(count(`documents WHERE person_id IN (${ZOE}, ${WALTER}) OR insight_id IN (1, 2, 3)`)).toBe(0)
+  expect(count('vectors WHERE document_id NOT IN (SELECT id FROM documents)')).toBe(0)
+  expect(count('documents WHERE insight_id = 4')).toBe(1)
+  expect(db.prepare('SELECT kind, status, tokens FROM jobs WHERE person_id = ?').all(ZOE)).toEqual([{ kind: 'follow-up', status: 'done', tokens: 5 }])
+  expect(count(`jobs WHERE person_id = ${WALTER}`)).toBe(0)
+  expect(db.prepare('SELECT DISTINCT origin FROM facts WHERE person_id = ?').all(ZOE)).toEqual([{ origin: 'rule' }])
+  expect(count(`facts WHERE person_id = ${WALTER}`)).toBe(1)
+  expect(count(`messages WHERE person_id = ${ZOE}`)).toBe(2)
+  // The user still finds them.
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
+  const res = await yoga.fetch('http://x/graphql?query={searchMessages(query:"zebrafish"){body} people{name}}')
+  expect(JSON.stringify(await res.json())).toMatch(/zebrafish tanks.*Walter Walrus/s)
+})
+
+test('unmarking makes everything eligible again', async () => {
+  db.exec("UPDATE messages SET extracted_at = '2026-02-25'")
+  hide()
+  setProps(db, 'PERSON', ZOE, { tags: ['private', 'x'] })
+  buildDocuments(db)
+  expect(estimateLlm(db).messages).toBe(0)
+  transaction(db, () => (setPrivate(db, [ZOE], false), setSource(db, 'walrus-app', true)))
+  buildDocuments(db)
+  expect(count(`documents WHERE person_id = ${ZOE}`)).toBeGreaterThan(1)
+  expect(count(`documents WHERE person_id = ${WALTER}`)).toBeGreaterThan(1)
+  expect(estimateLlm(db).messages).toBe(2)
+  // The tag means the same, so it goes too.
+  expect(db.prepare("SELECT props ->> '$.tags' AS tags FROM people WHERE id = ?").get(ZOE)).toEqual({ tags: '["x"]' })
+  enqueueFor(db, ZOE, 'need')
+  expect(countJobs(db).queued).toBeGreaterThan(0)
+})
+
+test('the tag #private does the same as the switch, and nobody can hide the user from themselves', () => {
+  setProps(db, 'PERSON', ZOE, { tags: ['Private/family'] })
+  expect(count(`people WHERE ai_private AND id = ${ZOE}`)).toBe(1)
+  setProps(db, 'PERSON', 1, { tags: ['private'] })
+  expect(setPrivate(db, [1], true)).toBe(0)
+  expect(count('ai_people WHERE id = 1')).toBe(1)
+})
+
+test('extraction: someone marked while their messages are on their way gets no facts', async () => {
+  db.exec(`DELETE FROM facts WHERE person_id = ${ZOE}`)
+  onRequest = () => void (models().includes('tanks') && setPrivate(db, [ZOE], true))
+  const result = await runLlm(db, createExtractor(ENV)!, { concurrency: 1 })
+  expect(result).toMatchObject({ dropped: 1, failed: 0, remaining: 0 })
+  expect(count(`facts WHERE person_id = ${ZOE}`)).toBe(0)
+  expect(count(`messages WHERE person_id = ${ZOE} AND extracted_at IS NOT NULL`)).toBe(0)
+  expect(count(`facts WHERE value = 'a new fact' AND person_id = ${ADA}`)).toBe(1)
+})
+
+test('extraction: someone marked during a run is not sent, not even by a retry', async () => {
+  onRequest = (n) => {
+    if (n > 1) return
+    // Walter's are the latest messages, so they go first. This answer makes the client try again.
+    expect(models()).toMatch(/walrus/)
+    hide()
+    return new Response('busy', { status: 503 })
+  }
+  const result = await runLlm(db, createExtractor(ENV)!, { concurrency: 1 })
+  expect(sent.slice(1).map((r) => r.body).join()).not.toMatch(MARKERS)
+  expect(result).toMatchObject({ dropped: 2, failed: 0 })
+  expect(sent).toHaveLength(3)
+})
+
+test('a program that started before the change can not store what it got', () => {
+  hide()
+  db.exec(`INSERT INTO facts (person_id, kind, value, origin) VALUES (${ZOE}, 'need', 'late', 'm'), (${WALTER}, 'need', 'late', 'm'), (${ADA}, 'need', 'late', 'm');
+    UPDATE messages SET extracted_at = '2026-02-26';
+    INSERT INTO documents (key, kind, person_id, title, body, hash, tokens) VALUES ('k', 'profile', ${ZOE}, 't', 'late', 'h', 1)`)
+  expect(db.prepare("SELECT person_id FROM facts WHERE value = 'late'").all()).toEqual([{ person_id: ADA }])
+  expect(count(`messages WHERE person_id IN (${ZOE}, ${WALTER}) AND extracted_at IS NOT NULL`)).toBe(0)
+  expect(count(`documents WHERE person_id = ${ZOE}`)).toBe(0)
+})
+
+test('embedding: a batch on its way stores no vector of someone marked meanwhile, and a retry leaves them out', async () => {
+  for (const status of [200, 503]) {
+    setPrivate(db, [ZOE], false)
+    setSource(db, 'walrus-app', true)
+    db.exec('DELETE FROM documents')
+    buildDocuments(db)
+    sent = []
+    onRequest = (n) => {
+      if (n > 1) return
+      expect(models()).toMatch(MARKERS)
+      hide()
+      if (status !== 200) return new Response('{}', { status, headers: { 'retry-after': '0' } })
+    }
+    const result = await embedDocuments(db, embedder(), { concurrency: 1 })
+    expect(result.remaining).toBe(0)
+    expect(count('documents')).toBeGreaterThan(3)
+    expect(count('vectors')).toBe(count('documents'))
+    expect(count(`vectors v JOIN documents d ON d.id = document_id WHERE person_id IN (${ZOE}, ${WALTER})`)).toBe(0)
+    expect(sent.slice(1).map((r) => r.body).join()).not.toMatch(MARKERS)
+    if (status !== 200) expect(sent.length).toBeGreaterThan(1)
+  }
+}, 20_000)
+
+test('agents: a job stops before its next request, and its lease is gone', async () => {
+  enqueueFor(db, ZOE, 'need')
+  const job = claim(db)!
+  onRequest = () => void hide()
+  await expect(work(job.kind, job.personId)).rejects.toThrow(KeptPrivate)
+  expect(sent).toHaveLength(1)
+  let saved = false
+  finish(db, job, { tokens: 1, cost: 1 }, () => void (saved = true))
+  expect(saved).toBe(false)
+  // Also a job about somebody else, whose search results could hold the private person.
+  setPrivate(db, [ZOE], false)
+  sent = []
+  await expect(work('matchmaker', ADA)).rejects.toThrow(KeptPrivate)
+  expect(sent).toHaveLength(1)
+  // And one whose last answer is the one on its way, as nothing after it would notice.
+  setPrivate(db, [ZOE], false)
+  sent = []
+  onRequest = () => (setPrivate(db, [ZOE], true), Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: 'none' }, finish_reason: 'stop' }], usage }))
+  await expect(work('matchmaker', ADA)).rejects.toThrow(KeptPrivate)
+})
+
+test('agents: the client itself does not try again with what was taken away', async () => {
+  onRequest = () => (hide(), new Response('{}', { status: 503 }))
+  await expect(work('matchmaker', ADA)).rejects.toThrow(KeptPrivate)
+  expect(sent).toHaveLength(1)
+}, 20_000)
+
+test('waiting jobs are dropped, and none are added for someone private', () => {
+  enqueueExisting(db)
+  hide()
+  enqueueFor(db, ZOE, 'need')
+  enqueueFor(db, WALTER, 'need')
+  enqueueExisting(db)
+  // However it got there.
+  db.exec(`INSERT INTO jobs (kind, person_id, run_at) VALUES ('matchmaker', ${ZOE}, 0), ('matchmaker', ${WALTER}, 0)`)
+  const people = new Set<number>()
+  for (let job; (job = claim(db)); ) {
+    people.add(job.personId)
+    finish(db, job, { tokens: 0, cost: 0 }, () => {})
+  }
+  expect([...people].sort()).toEqual([ADA, BEN])
+  expect(countJobs(db).queued).toBe(0)
+})
+
+test('chat: stops at once, and earlier answers are left out of the next question', async () => {
+  const first = await ask('Who has a zebrafish?')
+  expect(models()).toMatch(/zebrafish design/)
+  sent = []
+  onRequest = () => void hide()
+  const second = await ask('Tell me about Zoe Zebrafish', first.chatId)
+  expect(second).toMatchObject({ status: 'failed', note: expect.stringContaining('Ask again') })
+  expect(sent).toHaveLength(1)
+  onRequest = () => {}
+  sent = []
+  expect((await ask('Is there anyone you can not see?', first.chatId)).status).toBe('done')
+  // The user's own earlier question "Who has a zebrafish?" names an animal, not her.
+  expect(models().replaceAll('Who has a zebrafish?', '')).not.toMatch(MARKERS)
+  expect(models()).toContain('This earlier answer is left out')
+  expect(models()).toMatch(/people_kept_private\W+1/)
+})
+
+test('the chat can not change who is private, or suggest it', () => {
+  const { answerId } = startAnswer(db, { chatId: null, text: 'x', replaceFrom: null, model: 'm' })
+  expect(() => propose(db, answerId, { kind: 'tag_people', args: { person_ids: [ADA], tags: ['Private'] } }, forAi(db))).toThrow('only for the user')
+  hide()
+  expect(() => propose(db, answerId, { kind: 'tag_people', args: { person_ids: [ZOE], tags: ['x'] } }, forAi(db))).toThrow()
+  expect(() => propose(db, answerId, { kind: 'set_insight_status', args: { insight_id: 1, status: 'done' } }, forAi(db))).toThrow()
+})
+
+test('the API for coding agents can not change anything', async () => {
+  hide()
+  for (const mutation of ['setAiPrivate(people: [4], private: false) { changed }', 'setAiSource(source: "walrus-app", on: true) { on }', 'setProps(on: PERSON, id: 2, props: {a: 1})', 'addNote(input: {title: "x"}) { id }'])
+    expect(JSON.parse(await askApi(`mutation { ${mutation} }`)).errors).toBeTruthy()
+  expect(count('people WHERE ai_private')).toBe(1)
+  expect(count("ai_sources WHERE source = 'walrus-app' AND allowed")).toBe(0)
+  expect(count("notes WHERE title = 'x'")).toBe(0)
+})
+
+test('a new source is off until it is switched on, and a run says why it sends nothing', async () => {
+  const line = 'We are looking for somebody who can build a garden shed'
+  importBatch(db, { source: 'signal', people: [{ externalId: 's', name: 'Sam Shed' }], messages: [{ externalId: 'm', person: 's', fromMe: false, body: line, sentAt: '2026-02-01T00:00:00Z' }] } as never)
+  runRules(db)
+  enqueueExisting(db)
+  buildDocuments(db)
+  await runLlm(db, createExtractor(ENV)!, { source: 'signal' })
+  await embedDocuments(db, embedder(), { source: 'signal' })
+  expect(sent).toEqual([])
+  expect(claim(db, undefined, 'signal')).toBeUndefined()
+  const cost = estimateSource(db, 'signal', ENV as never)
+  expect(cost).toMatchObject({ people: 1, messages: 1, unread: 1, jobs: 1 })
+  expect(cost.cost).toBeGreaterThan(0)
+  expect(estimateSource(db, 'signal', { ...ENV, LLM_MODEL: 'other/model' } as never).cost).toBeNull()
+  setSource(db, 'signal', true)
+  await runLlm(db, createExtractor(ENV)!, { source: 'signal' })
+  expect(sent).toHaveLength(1)
+  expect(models()).toContain(line)
+})
+
+test('--source reads only that one', async () => {
+  await runLlm(db, createExtractor(ENV)!, { source: 'walrus-app' })
+  buildDocuments(db)
+  await embedDocuments(db, embedder(), { source: 'walrus-app' })
+  expect(models()).toMatch(/walrus/i)
+  expect(models()).not.toMatch(/zebrafish/i)
+})
+
+test('someone private stays private when they come in again from another source', () => {
+  setPrivate(db, [ZOE], true)
+  setSource(db, 'new', true)
+  importBatch(db, { source: 'new', people: [{ externalId: '1', name: 'zoe zebrafish' }, { externalId: '2', name: 'Z', email: 'ZOE@zebrafish.example' }, { externalId: '3', name: 'Zoe' }], messages: [] } as never)
+  expect(db.prepare("SELECT name, ai_private AS p FROM people WHERE source = 'new' ORDER BY id").all()).toEqual([{ name: 'zoe zebrafish', p: 1 }, { name: 'Z', p: 1 }, { name: 'Zoe', p: 0 }])
+  // One who was there before is only pointed out.
+  setPrivate(db, [count('people')], false)
+  expect(sameElsewhere(db, [ZOE])).toEqual([])
+})
+
+test('names are hidden in any spelling, but not inside other words or names', () => {
+  db.exec("INSERT INTO people (name, source, ai_private) VALUES ('Will', 't', 1), ('Ada Berg', 'z', 1), ('José Müller-Lüdenscheidt', 't', 1), ('A+ (work)', 't', 1), ('Xi', 't', 1)")
+  setPrivate(db, [ZOE], true)
+  const hide = hideNames(db)
+  expect(hide('ZOE zebrafish, Zoe-Zebrafish and Zebrafish, Will')).toBe('[private], [private] and Zebrafish, [private]')
+  expect(hide('I will ask Willa about Zoe Zebrafishes')).toBe('I will ask Willa about Zoe Zebrafishes')
+  expect(hide('josé müller-lüdenscheidt!')).toBe('[private]!')
+  // Somebody the models may read has the same name.
+  expect(hide('Ada Berg')).toBe('Ada Berg')
+})
+
+test('counts say how much is left out, never who', () => {
+  hide()
+  expect(withheld(db)).toEqual([
+    { source: 't', off: false, people: 3, messages: 6, privatePeople: 1, privateMessages: 2 },
+    { source: 'walrus-app', off: true, people: 1, messages: 2, privatePeople: 0, privateMessages: 0 },
+  ])
+})
+
+test('an existing database: what the user approved stays on, anything else is off, and people tagged private are private', () => {
+  const path = join(dir, 'old.db')
+  const old = new DatabaseSync(path)
+  const migrations = new URL('../migrations/', import.meta.url)
+  const files = readdirSync(migrations).filter((f) => f < '012').sort()
+  for (const file of files) old.exec(readFileSync(new URL(file, migrations), 'utf8'))
+  old.exec('CREATE TABLE migrations (name TEXT PRIMARY KEY) WITHOUT ROWID')
+  for (const file of files) old.prepare('INSERT INTO migrations VALUES (?)').run(file)
+  old.exec(`PRAGMA user_version = ${files.length};
+    INSERT INTO people (id, name, source, props) VALUES (1, 'A', 'linkedin', '{}'), (2, 'B', 'whatsapp', '{"tags":["#Private"]}'), (3, 'C', 'imessage', '{}'), (4, 'D', 'contacts', '{}'), (5, 'E', 'unread', '{}'), (6, 'F', 'read-before', '{}');
+    INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at, extracted_at) VALUES (1, 5, 'unread', 'x', 'x', '2026-01-01', NULL), (2, 2, 'whatsapp', 'x', 'x', '2026-01-01', '2026-01-02'), (3, 6, 'read-before', 'x', 'x', '2026-01-01', '2026-01-02');
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 2, 'need', 'kept', 'm'), (6, 3, 'need', 'y', 'm'), (5, 1, 'link', 'z', 'rule');
+    INSERT INTO jobs (kind, person_id, run_at) VALUES ('matchmaker', 2, 0), ('matchmaker', 5, 0), ('matchmaker', 6, 0);
+    INSERT INTO documents (key, kind, scope, person_id, title, body, hash, tokens) VALUES ('p2', 'profile', 'whatsapp', 2, 't', 'b', 'h', 1), ('p5', 'profile', 'unread', 5, 't', 'b', 'h', 1), ('p6', 'profile', 'read-before', 6, 't', 'b', 'h', 1)`)
+  old.close()
+  openDb(path).close()
+  const db = openDb(path)
+  expect(db.prepare('SELECT source FROM ai_sources WHERE allowed ORDER BY 1').all().map((r) => r.source)).toEqual(['contacts', 'imessage', 'linkedin', 'manual', 'read-before', 'whatsapp'])
+  expect(db.prepare('SELECT id FROM ai_people ORDER BY id').all().map((r) => r.id)).toEqual([1, 3, 4, 6])
+  expect(db.prepare('SELECT key FROM documents').all()).toEqual([{ key: 'p6' }])
+  expect(claim(db)?.personId).toBe(6)
+  expect(claim(db)).toBeUndefined()
+  // An upgrade is not a decision to delete anything.
+  expect(db.prepare('SELECT count(*) AS n FROM facts').get()).toEqual({ n: 3 })
+  db.close()
+})
