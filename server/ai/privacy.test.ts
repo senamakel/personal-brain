@@ -159,7 +159,7 @@ const work = (kind: 'matchmaker' | 'follow-up', personId: number, trace = startT
   runJob({ db, model: createModel(ENV)!, today: TODAY, usage: { tokens: 0, cost: 0 }, embedder: embedder(), trace }, { kind, personId }).finally(() => trace.end())
 
 const EVERYTHING = `{ people { name role company email notes tags props facts { value } messages { body } insights { title body } } facts { value person { name } } insights { title body people { name } messageIds }
-  scopes { name } searchMessages(query: "zebrafish") { body } walrus: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
+  scopes { name } searchMessages(query: "zebrafish") { body } more: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
   stats { people } chats { title } }`
 async function askApi(query: string) {
   const yoga = createYoga({ schema: buildSchema(forAi(db)), logging: false })
@@ -418,7 +418,7 @@ test('the API for coding agents can not change anything', async () => {
 
 test('a new source is off until it is switched on, and a run says why it sends nothing', async () => {
   const line = 'We are looking for somebody who can build a garden shed'
-  importBatch(db, { source: 'signal', people: [{ externalId: 's', name: 'Sam Shed' }], messages: [{ externalId: 'm', person: 's', fromMe: false, body: line, sentAt: '2026-02-01T00:00:00Z' }] } as never)
+  importBatch(db, { people: [{ source: 'signal', id: 's', name: 'Sam Shed' }], messages: [{ source: 'signal', id: 'm', personId: 's', fromMe: false, body: line, sentAt: '2026-02-01T00:00:00Z' }], skipped: {} })
   runRules(db)
   enqueueExisting(db)
   buildDocuments(db)
@@ -447,7 +447,7 @@ test('--source reads only that one', async () => {
 test('someone private stays private when they come in again from another source', () => {
   setPrivate(db, [ZOE], true)
   setSource(db, 'new', true)
-  importBatch(db, { source: 'new', people: [{ externalId: '1', name: 'zoe zebrafish' }, { externalId: '2', name: 'Z', email: 'ZOE@zebrafish.example' }, { externalId: '3', name: 'Zoe' }], messages: [] } as never)
+  importBatch(db, { people: [{ source: 'new', id: '1', name: 'zoe zebrafish' }, { source: 'new', id: '2', name: 'Z', email: 'ZOE@zebrafish.example' }, { source: 'new', id: '3', name: 'Zoe' }], messages: [], skipped: {} })
   expect(db.prepare("SELECT name, ai_private AS p FROM people WHERE source = 'new' ORDER BY id").all()).toEqual([{ name: 'zoe zebrafish', p: 1 }, { name: 'Z', p: 1 }, { name: 'Zoe', p: 0 }])
   // One who was there before is only pointed out.
   setPrivate(db, [count('people')], false)
