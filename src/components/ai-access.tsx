@@ -93,7 +93,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 tabular-nums sm:grid-cols-4">
                 {[
                   events && !estimate.messages ? [ai.source === 'calls' ? 'Calls' : 'Meetings', estimate.events.toLocaleString('en')] : ['Messages', estimate.messages.toLocaleString('en')],
-                  ['People', estimate.people.toLocaleString('en')],
+                  ...(ai.people ? [['People', estimate.people.toLocaleString('en')]] : []),
                   ['Tokens', roughly(estimate.tokens).replace('about ', '')],
                   ['Cost', estimate.cost === null ? 'unknown' : estimate.cost < 0.01 ? (estimate.cost ? '< $0.01' : 'free') : `$${estimate.cost.toFixed(2)}`],
                 ].map(([label, value]) => (
@@ -115,7 +115,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
                 <p className="text-foreground">What has been sent can’t be called back. You can turn this off again, but only for what comes after.</p>
               </div>
             </AlertDialog.Description>
-            <a href={hrefTo('people', { sort: 'MESSAGES' })} onClick={() => setScope(ai.source)} className={`${LINK} w-fit underline decoration-white/25`}>
+            <a href={hrefTo('people', { sort: 'MESSAGES' })} onClick={() => setScope(ai.people ? ai.source : null)} className={`${LINK} w-fit underline decoration-white/25`}>
               First choose who to keep private, biggest chats first
             </a>
             <div className="flex flex-wrap justify-end gap-2">
