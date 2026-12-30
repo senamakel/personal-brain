@@ -36,7 +36,7 @@ async function main() {
   if (path) {
     const source = detectSource(path)
     const { added, skipped } = importFile(db, source, path, { me: values.me })
-    console.log(`Import (${source.name}): ${added.people} new people, ${added.messages} new messages`)
+    console.log(`Import (${source.name}): ${added.people} new people, ${added.messages} new messages${added.notes ? `, ${added.notes} new notes (private)` : ''}`)
     for (const [reason, n] of Object.entries(skipped)) console.log(`  skipped ${n}: ${reason}`)
   }
 

@@ -1,0 +1,229 @@
+import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { openDb } from '../db.ts'
+import { buildDocuments } from '../documents/build.ts'
+import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
+import { addressBook, type AddressBook } from './people.ts'
+import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
+import { readContacts } from './sources/contacts.ts'
+import { deviceSources as SOURCES } from './sources/index.ts'
+import { imessage } from './sources/messages.ts'
+import { telegram } from './sources/telegram.ts'
+import { whatsapp } from './sources/whatsapp.ts'
+import { NOT_IMPORTED, sizeOf } from './survey.ts'
+import type { Chat, DeviceBatch, DeviceSource, ReadOptions, Survey } from './types.ts'
+
+const NAMES = SOURCES.filter((s) => s !== telegram).map((s) => s.name)
+
+const USAGE = `Usage: pnpm ingest:device --list
+       pnpm ingest:device <source...> [options]
+
+Reads apps on this Mac and writes data/device/<source>.jsonl, which "pnpm ingest" then imports. It never
+changes the apps' own data, opens your database, or uses the network.
+
+  source          ${NAMES.join(', ')}
+  --list          Show what is on this Mac and whether it can be read
+  --dry-run       Only count: writes no file
+  --since <date>  Leave out anything before this day, such as 2025-01-01
+  --groups        Also what people you know wrote in groups. Your own group messages stay out
+  --country <XX>  Where phone numbers without a country code are from, such as DE
+  --choose        Write a list of your chats, to mark the ones you want to leave out
+  --clean         Delete the exported files. Lists made with --choose stay`
+
+const day = (at?: string) => at?.slice(0, 10) ?? ''
+const n = (value: number) => value.toLocaleString('en')
+const megabytes = (bytes?: number) => (bytes === undefined ? '' : `${Math.max(0.1, bytes / 1e6).toFixed(1)} MB`)
+
+/** What to switch on, and for which app. */
+export const permissionHelp = (env = process.env) => {
+  const app = env.TERM_PROGRAM && env.TERM_PROGRAM !== 'tmux' ? { ghostty: 'Ghostty', Apple_Terminal: 'Terminal', 'iTerm.app': 'iTerm', vscode: 'Visual Studio Code' }[env.TERM_PROGRAM] ?? env.TERM_PROGRAM : undefined
+  return [
+    'macOS does not let this terminal read it. To allow that:',
+    `  System Settings > Privacy & Security > Full Disk Access > switch on ${app ?? 'the terminal app you are using'}`,
+    `  Then quit ${app ?? 'the app'} completely, open it again and repeat this command.`,
+    ...(env.TMUX ? ['  You are in tmux, which keeps the old permissions: run it in a new window outside tmux.'] : []),
+  ].join('\n')
+}
+
+function access(home: string, path: string): 'missing' | 'denied' | 'ok' {
+  try {
+    const full = join(home, path)
+    if (statSync(full).isDirectory()) readdirSync(full)
+    else closeSync(openSync(full, 'r'))
+    return 'ok'
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException
+    if (code === 'ENOENT') return 'missing'
+    if (code === 'EPERM' || code === 'EACCES') return 'denied'
+    throw err
+  }
+}
+
+function list(options: ReadOptions) {
+  const rows: string[][] = [['Source', 'Size', 'People', 'Messages', 'From', 'To', '']]
+  let denied = false
+  const add = (label: string, path: string, survey?: () => Survey) => {
+    const state = access(options.home, path)
+    if (state === 'missing') return rows.push([label, '', '', '', '', '', 'not on this Mac'])
+    if (state === 'denied') return (denied = true), rows.push([label, '', '', '', '', '', 'no permission'])
+    try {
+      const s = survey?.() ?? {}
+      rows.push([label, megabytes(sizeOf(join(options.home, path))), s.people === undefined ? '' : n(s.people), s.messages === undefined ? '' : n(s.messages), day(s.first), day(s.last), [s.items, s.remark].filter(Boolean).join('; ')])
+    } catch (err) {
+      if (!(err instanceof DeviceError)) throw err
+      denied ||= err instanceof NoAccess
+      rows.push([label, '', '', '', '', '', err.message])
+    }
+  }
+  for (const s of SOURCES) add(s.label, s.paths[0], () => s.survey(options))
+  for (const s of NOT_IMPORTED) add(`${s.label} (not imported)`, s.path, s.survey && (() => s.survey!(join(options.home, s.path), options)))
+  const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => (i === 6 ? 0 : r[i].length))))
+  for (const r of rows) console.log(r.map((cell, i) => (i === 1 || i === 2 || i === 3 ? cell.padStart(widths[i]) : cell.padEnd(widths[i]))).join('  ').trimEnd())
+  if (denied) console.log(`\n${permissionHelp()}`)
+}
+
+/** Written next to the real name first, so that a half-written file is never imported. */
+export function writePrivate(path: string, content: string) {
+  privateDir(resolve(path, '..'))
+  const temporary = `${path}.writing`
+  rmSync(temporary, { force: true })
+  writeFileSync(temporary, content, { mode: 0o600, flag: 'wx' })
+  chmodSync(temporary, 0o600)
+  renameSync(temporary, path)
+}
+
+export function toJsonl(batch: DeviceBatch) {
+  const lines = [
+    ...batch.people.map((p) => ({ type: 'person', ...p })),
+    ...batch.messages.map((m) => ({ type: 'message', ...m })),
+    ...(batch.notes ?? []).map((note) => ({ type: 'note', ...note })),
+  ]
+  return lines.map((line) => JSON.stringify(line)).join('\n') + '\n'
+}
+
+const choicesPath = (dir: string, source: string) => join(dir, `${source}-chats.txt`)
+/** Chats marked with "-". They stay left out until you change the file. */
+export function leftOut(dir: string, source: string) {
+  const path = choicesPath(dir, source)
+  if (!existsSync(path)) return new Set<string>()
+  return new Set(readFileSync(path, 'utf8').split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1).trim().split('\t')[0]))
+}
+export function chatList(chats: Chat[], out: Set<string>) {
+  const line = (c: Chat) => `${out.has(c.id) ? '-' : ' '}${c.id}\t${c.messages}\t${c.group ? 'group' : 'chat'}\t${c.name.replace(/\s+/g, ' ')}`
+  return `# Put a "-" in front of a chat to leave it out. Columns: id, messages with text, kind, name.\n${[...chats].sort((a, b) => b.messages - a.messages).map(line).join('\n')}\n`
+}
+
+/** Runs the real import and cleaning on an empty database in memory, so the numbers are the ones you will get. */
+export function rehearse(batch: DeviceBatch) {
+  const db = openDb(':memory:')
+  try {
+    const added = importBatch(db, batch)
+    runRules(db)
+    buildDocuments(db)
+    const documents = db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
+    return { ...added, people: added.people - 1, llm: estimateLlm(db), documents } // not counting you
+  } finally {
+    db.close()
+  }
+}
+
+function report(source: DeviceSource, batch: DeviceBatch) {
+  const { people, messages, notes, llm, documents } = rehearse(batch)
+  const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt)].sort()
+  const mine = batch.messages.filter((m) => m.fromMe)
+  console.log(`\n${source.label}`)
+  if (batch.people.length) console.log(`  ${n(people)} people${messages ? `, ${n(new Set(mine.map((m) => m.personId)).size)} of them you wrote to` : ''}`)
+  if (messages) console.log(`  ${n(messages)} messages, ${n(mine.length)} from you`)
+  if (notes) console.log(`  ${n(notes)} notes, all of them tagged #private`)
+  if (dates.length) console.log(`  from ${day(dates[0])} to ${day(dates.at(-1))}`)
+  for (const [reason, count] of Object.entries(batch.skipped).sort((a, b) => b[1] - a[1])) console.log(`  left out ${n(count)}: ${reason}`)
+  if (batch.maybeSame.length) console.log(`  ${n(batch.maybeSame.length)} may be one of your contacts: same full name, but no phone number or email in common. Not linked`)
+  console.log(
+    llm.requests
+      ? `  Later, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
+      : '  Later, "pnpm ingest" would send nothing of this to a model',
+  )
+  console.log(`  Later, "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
+}
+
+function clean(dir: string) {
+  const copies = removeOldCopies(dir)
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => /\.jsonl(\.writing)?$|-maybe-same\.json$/.test(f)) : []
+  for (const f of files) rmSync(join(dir, f))
+  console.log(`Deleted ${files.length} exported files${copies ? ` and ${copies} old copies` : ''}.`)
+}
+
+/** Your address book makes names better, but the other sources also work without it. */
+function bookOf(options: ReadOptions): AddressBook | undefined {
+  try {
+    return addressBook(readContacts(options).contacts)
+  } catch (err) {
+    if (!(err instanceof DeviceError)) throw err
+    console.log(`Contacts could not be read, so names come from the app only. ${err.message}`)
+  }
+}
+
+export function main(args: string[], home = homedir(), dir = deviceDir()) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' },
+      since: { type: 'string' }, country: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    },
+  })
+  if (values.clean) return clean(dir)
+  if (values.help || (!values.list && positionals.length === 0)) return console.log(USAGE)
+  if (values.since && !(/^\d{4}-\d\d-\d\d$/.test(values.since) && !Number.isNaN(Date.parse(values.since)))) throw new DeviceError('Write --since as a date, such as 2025-01-01')
+  if (values.country && !/^[A-Z]{2}$/.test(values.country)) throw new DeviceError('Write --country as two capital letters, such as DE')
+  const options: ReadOptions = { home, dir, since: values.since, groups: values.groups, country: values.country }
+  removeOldCopies(dir)
+  if (values.list) return list(options)
+
+  const chosen = positionals.map((name) => {
+    const source = SOURCES.find((s) => s.name === name)
+    if (!source) throw new DeviceError(`Unknown source "${name}". There is ${NAMES.join(', ')}.`)
+    return source
+  })
+  for (const s of chosen) {
+    const state = access(home, s.paths[0])
+    if (state === 'missing') throw new DeviceError(`${s.label} is not on this Mac.`)
+    if (state === 'denied') throw new NoAccess(`${s.label} can't be read.`)
+  }
+  options.book = chosen.some((s) => s === whatsapp || s === imessage) ? bookOf(options) : undefined
+  const written: string[] = []
+  for (const source of chosen) {
+    options.without = leftOut(dir, source.name)
+    const batch = source.read(options)
+    if (values.choose) {
+      if (!batch.chats.length) throw new DeviceError(`${source.label} has no chats to choose from.`)
+      writePrivate(choicesPath(dir, source.name), chatList(batch.chats, options.without))
+      console.log(`Open ${relative(process.cwd(), choicesPath(dir, source.name))} and put a "-" in front of every chat you want to leave out.`)
+      continue
+    }
+    report(source, batch)
+    if (values['dry-run']) continue
+    const path = join(dir, `${source.name}.jsonl`)
+    writePrivate(path, toJsonl(batch))
+    if (batch.maybeSame.length) writePrivate(join(dir, `${source.name}-maybe-same.json`), JSON.stringify(batch.maybeSame, null, 2))
+    written.push(`data/device/${source.name}.jsonl`)
+  }
+  if (!written.length) return
+  console.log('\nExported. To import with Docker running, without sending anything to a model:')
+  for (const path of written) console.log(`  docker compose run --rm ingest ${path} --no-llm`)
+  console.log('Without Docker, use "pnpm ingest" instead of "docker compose run --rm ingest".\nAfterwards delete the exported files: pnpm ingest:device --clean')
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    main(process.argv.slice(2))
+  } catch (err) {
+    // A stack trace or a value from a row could show something private.
+    console.error(err instanceof DeviceError ? err.message : err instanceof Error && (err as NodeJS.ErrnoException).code?.startsWith('ERR_PARSE_ARGS') ? err.message : `Something went wrong that this command doesn't know (${err instanceof Error ? err.name : 'error'}).`)
+    if (err instanceof NoAccess) console.error(permissionHelp())
+    process.exitCode = 1
+  }
+}

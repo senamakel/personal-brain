@@ -4,12 +4,15 @@ import { emptyBatch, type Source } from './types.ts'
 const REQUIRED = {
   person: ['source', 'id', 'name'],
   message: ['source', 'id', 'personId', 'body', 'sentAt'],
+  note: ['source', 'id', 'title', 'createdAt'],
 } as const
 
 /**
  * Generic format for anything without its own reader. One JSON object per line:
  *   {"type":"person","source":"whatsapp","id":"p1","name":"Ada"}
  *   {"type":"message","source":"whatsapp","id":"m1","personId":"p1","fromMe":false,"body":"Hi","sentAt":"2026-01-01T00:00:00Z"}
+ *   {"type":"note","source":"apple-notes","id":"n1","title":"Ideas","body":"...","createdAt":"2026-01-01T00:00:00Z"}
+ * A person can also have "phones", "emails" and "aliases" (older ids), and a message "replace": true, see types.ts.
  */
 export const jsonl: Source = {
   name: 'jsonl',
@@ -26,17 +29,29 @@ export const jsonl: Source = {
         throw fail('not valid JSON')
       }
       const required = REQUIRED[row?.type as keyof typeof REQUIRED]
-      if (!required) throw fail('"type" must be "person" or "message"')
+      if (!required) throw fail('"type" must be "person", "message" or "note"')
       for (const key of required)
         if (typeof row[key] !== 'string' || !row[key]) throw fail(`"${key}" must be a non-empty string`)
       if (row.type === 'person') {
         const { source, id, name, company, role, email } = row
-        batch.people.push({ source, id, name, company, role, email })
+        for (const key of ['phones', 'emails', 'aliases'])
+          if (row[key] !== undefined && !(Array.isArray(row[key]) && row[key].every((v: unknown) => typeof v === 'string'))) throw fail(`"${key}" must be a list of strings`)
+        const { phones, emails, aliases } = row
+        batch.people.push({ source, id, name, company, role, email, ...(phones && { phones }), ...(emails && { emails }), ...(aliases && { aliases }) })
+        return
+      }
+      const date = (key: string) => {
+        const at = new Date(row[key])
+        if (Number.isNaN(at.getTime())) throw fail(`"${key}" is not a date`)
+        return at.toISOString()
+      }
+      if (row.type === 'note') {
+        const { source, id, title, body } = row
+        if (source === 'world') throw fail('"source" can\'t be "world", which the agents read')
+        ;(batch.notes ??= []).push({ source, id, title, body: typeof body === 'string' ? body : '', createdAt: date('createdAt') })
       } else {
-        const { source, id, personId, fromMe, body } = row
-        const sentAt = new Date(row.sentAt)
-        if (Number.isNaN(sentAt.getTime())) throw fail('"sentAt" is not a date')
-        batch.messages.push({ source, id, personId, fromMe: fromMe === true, body, sentAt: sentAt.toISOString() })
+        const { source, id, personId, fromMe, body, replace } = row
+        batch.messages.push({ source, id, personId, fromMe: fromMe === true, body, sentAt: date('sentAt'), ...(replace === true && { replace }) })
       }
     })
     return batch

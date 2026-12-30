@@ -3,6 +3,7 @@ import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from './db.ts'
 import { SOURCES } from './ingest/catalog.ts'
+import { deviceSources } from './device/sources/index.ts'
 import { sources } from './ingest/sources/index.ts'
 import { pipelines } from './pipelines.ts'
 import { buildSchema } from './schema.ts'
@@ -13,17 +14,19 @@ const order = () => pipelines(db).map((p) => [p.source, p.status])
 
 test('without data, sources with a reader are ready and the others planned', () => {
   db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me')")
-  expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'planned'], ['google', 'planned'], ['twitter', 'planned']])
+  expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-notes', 'ready'], ['google', 'planned'], ['twitter', 'planned']])
   const [linkedin, , whatsapp] = pipelines(db)
+  const google = pipelines(db).find((p) => p.source === 'google')
   expect(linkedin).toMatchObject({ label: 'LinkedIn', command: 'pnpm ingest path/to/linkedin-export', people: 0, lastImportAt: null })
   expect(linkedin.stages.map((s) => s.key)).toEqual(['import', 'clean', 'extract', 'embed', 'agents'])
   expect(linkedin.stages[2].tools).toMatchObject([{ name: 'Fact extractor', output: 0 }])
-  expect(whatsapp).toMatchObject({ command: null, stages: [{ tools: [] }, {}, {}, {}, {}] })
+  expect(whatsapp).toMatchObject({ command: 'pnpm ingest:device whatsapp', stages: [{ tools: [{ name: 'WhatsApp reader' }] }, {}, {}, {}, {}] })
+  expect(google).toMatchObject({ command: null, stages: [{ tools: [] }, {}, {}, {}, {}] })
 })
 
 test('every reader is in the catalog', () => {
   const own = Object.keys(SOURCES).filter((s) => SOURCES[s].reader)
-  expect(own.sort()).toEqual(sources.map((s) => s.name).filter((s) => s !== 'jsonl').sort())
+  expect(own.sort()).toEqual([...new Set([...sources, ...deviceSources].map((s) => s.name))].filter((s) => s !== 'jsonl').sort())
 })
 
 test('counts come from the data of that source only', async () => {
@@ -60,7 +63,7 @@ test('counts come from the data of that source only', async () => {
   // A second look is the follow-up agent's work.
   expect(agents.tools[1]).toMatchObject({ name: 'Follow-up', output: 1 })
 
-  expect(whatsapp).toMatchObject({ label: 'WhatsApp', command: 'pnpm ingest path/to/whatsapp.jsonl', stages: [{ tools: [{ name: 'JSONL reader' }] }, {}, {}, {}, { pending: 1 }] })
+  expect(whatsapp).toMatchObject({ label: 'WhatsApp', command: 'pnpm ingest:device whatsapp', stages: [{ tools: [{ name: 'WhatsApp reader' }] }, {}, {}, {}, { pending: 1 }] })
   expect(other).toMatchObject({ label: 'Constructor', command: 'pnpm ingest path/to/constructor.jsonl' })
 
   const query = '{ pipelines { source label status command people messages lastImportAt stages { key label done pending failed tokens cost output tools { name kind description done pending failed output } } } }'

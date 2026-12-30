@@ -1,7 +1,7 @@
 import { decodeEntities, htmlToMarkdown, isHtml } from './html.ts'
 
 /** Raise this after changing anything here: the next run then cleans every message again, for free. */
-export const CLEAN_VERSION = 1
+export const CLEAN_VERSION = 2
 
 const CODE_LINE =
   /^\s*(?:import [\w.]+(?: as \w+)?|from [\w.]+ import .+|(?:import|export|const|let|var|function|def|class|return|if|for|while|elif|else|try|catch|except|public|private|fn|func|package|#include|SELECT|INSERT|UPDATE)\b.*[;:{}()=]|at \S+ ?\(.*\)|File ".*", line \d+|\$ \S+|[{}()[\];,]+|.*[;{}]|<\/?\w+[^>]*>)\s*$/

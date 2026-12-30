@@ -5,6 +5,11 @@ const reader = (name: string, description: string, path: string): Reader => ({
   name, kind: 'reader', description, command: `pnpm ingest ${path}`,
 })
 
+/** Exports from an app on this Mac. The result is then imported like any other file. */
+const device = (name: string, description: string, source: string): Reader => ({
+  name, kind: 'reader', description, command: `pnpm ingest:device ${source}`,
+})
+
 /** The sources worth showing before there is any data. After adding a reader to sources/, add it here too. */
 export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
   linkedin: {
@@ -15,7 +20,10 @@ export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
     label: 'Telegram',
     reader: reader('Telegram reader', 'Reads personal chats from a Telegram Desktop JSON export.', 'path/to/result.json'),
   },
-  whatsapp: { label: 'WhatsApp' },
+  whatsapp: { label: 'WhatsApp', reader: device('WhatsApp reader', 'Reads direct chats from WhatsApp on this Mac.', 'whatsapp') },
+  imessage: { label: 'Messages', reader: device('Messages reader', 'Reads iMessage and SMS chats with people from this Mac.', 'imessage') },
+  contacts: { label: 'Contacts', reader: device('Contacts reader', 'Reads names, companies, phone numbers and emails from the address book on this Mac.', 'contacts') },
+  'apple-notes': { label: 'Apple Notes', reader: device('Apple Notes reader', 'Reads your notes from this Mac. They are stored as private and no model sees them.', 'apple-notes') },
   google: { label: 'Google' },
   twitter: { label: 'Twitter / X' },
 }

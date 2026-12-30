@@ -69,6 +69,7 @@ pnpm ingest path/to/export
 | --- | --- | --- |
 | LinkedIn | Settings, Data privacy, Get a copy of your data | the unzipped folder |
 | Telegram | Telegram Desktop, Settings, Advanced, Export Telegram data, JSON format | `result.json` |
+| Contacts, WhatsApp, Messages and Apple Notes on this Mac | `pnpm ingest:device`, see [Data on this Mac](device.md) | `data/device/<source>.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | a `.jsonl` file |
 
 The stages are:
@@ -183,5 +184,5 @@ and never commit them.
 
 ## Not built yet
 
-A WhatsApp reader, and merging the same person across sources. You can also point any coding agent at
+Merging the same person across sources. You can also point any coding agent at
 this repo; `AGENTS.md` tells it how to use the data.
