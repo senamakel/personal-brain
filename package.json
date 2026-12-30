@@ -2,7 +2,7 @@
   "name": "superbrain",
   "private": true,
   "license": "GPL-3.0-only",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "type": "module",
   "engines": {
     "node": ">=26"
@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "concurrently -k -n api,web \"node --env-file-if-exists=.env --env-file-if-exists=.env.langfuse.local --watch server/index.ts\" \"vite\"",
     "stack": "node --env-file-if-exists=.env scripts/stack.ts",
-    "demo": "BRAIN_DB=data/demo.db PORT=4001 sh -c 'node server/seed.ts && exec concurrently -k -n api,web \"node --watch server/index.ts\" \"vite --port 5174 --strictPort --bypass-lock\"'",
+    "demo": "BRAIN_DB=data/demo.db PORT=4001 UPDATE_CHECK=off sh -c 'node server/seed.ts && exec concurrently -k -n api,web \"node --watch server/index.ts\" \"vite --port 5174 --strictPort --bypass-lock\"'",
     "seed": "node server/seed.ts",
     "ingest": "node --env-file-if-exists=.env --env-file-if-exists=.env.langfuse.local server/ingest/cli.ts",
     "ingest:device": "node server/device/cli.ts",

@@ -4,6 +4,7 @@ import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
 import { StarOnGitHub } from '@/components/star-on-github'
+import { UpdateNotice } from '@/components/update-notice'
 import { Brand } from '@/components/brand'
 import { GlobalSearch } from '@/components/global-search'
 import { ScopeSwitcher } from '@/components/scope-switcher'
@@ -78,7 +79,10 @@ function PhoneMenu({ current }: { current: string }) {
             </Dialog.Close>
           </div>
           <Nav current={current} />
-          <StarOnGitHub />
+          <div className="mt-auto flex flex-col gap-2">
+            <UpdateNotice />
+            <StarOnGitHub />
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -95,7 +99,10 @@ export function Shell({ current, children }: { current: string; children: ReactN
       <aside className="hidden w-52 shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 md:flex">
         <Brand />
         <Nav current={current} />
-        <StarOnGitHub />
+        <div className="mt-auto flex flex-col gap-2">
+          <UpdateNotice />
+          <StarOnGitHub />
+        </div>
       </aside>
       <div inert={covered} className="flex min-w-0 flex-1 flex-col">
         <div className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-background px-3 md:justify-between md:px-3">

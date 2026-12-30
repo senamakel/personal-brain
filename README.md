@@ -5,7 +5,7 @@
 **Your network is a galaxy. There is gold hidden in it.**
 
 Superbrain reads the messages you forgot about and maps everyone you know.<br />
-Then it tells you who is worth talking to this week, and why.
+Then it tells you who is worth talking to this week, and answers whatever you ask about them.
 
 <img src="docs/assets/logos/linkedin.svg" alt="LinkedIn" title="LinkedIn" width="34" height="34" />&nbsp;&nbsp;
 <img src="docs/assets/logos/whatsapp.svg" alt="WhatsApp" title="WhatsApp" width="34" height="34" />&nbsp;&nbsp;
@@ -29,7 +29,7 @@ Then it tells you who is worth talking to this week, and why.
  <a href="./LICENSE"><img src="https://img.shields.io/github/license/tinyhumansai/superbrain" alt="License" /></a>
 </p>
 
-[See it](#see-it) · [Get started](#get-started) · [Your privacy](#your-data-stays-yours) · [How it works](docs/how-it-works.md) · [Roadmap](ROADMAP.md)
+[Chat](#chat-with-your-own-data) · [See it](#see-it) · [Get started](#get-started) · [Your privacy](#your-data-stays-yours) · [How it works](docs/how-it-works.md) · [Roadmap](ROADMAP.md)
 
 <br />
 
@@ -51,6 +51,23 @@ Superbrain puts them in one place and reads all of it for you. It comes back wit
 
 The number says how much it's worth your time. Under every find are the messages it came from, so you can check before you write to anyone.
 It also catches what slipped: the deck you promised in June, or a "sales pitch" from somebody you would have loved to meet.
+
+## Chat with your own data
+
+Ask it the way you would ask a friend who has read everything you ever wrote.
+
+<img src="docs/assets/chat.webp" alt="The question who to talk to first about a seed round for a climate startup, answered with three people, the reason for each, and links to their messages" />
+
+It looks through your chats, mail, meetings and notes, and gives you an answer with names in it. Each name opens that person, and links lead to the messages
+behind the answer, so you can check. Then keep going: "Which of them did I talk to most?"
+
+A few to start with:
+
+- Who did I promise something and never got back to?
+- Which investors have I not talked to for six months?
+- Who could help me with a hospital pilot?
+
+The answer in the picture cost a tenth of a cent. If you already live in Claude, you can [connect your Superbrain to it](docs/mcp.md) and ask from there.
 
 ## See it
 
@@ -74,11 +91,6 @@ chat, and you carry on there.
 
 This is every need, offer and plan your contacts have mentioned, with the most promising ones on top. Old ones sink, because somebody who was hiring two years ago
 probably isn't anymore.
-
-### Ask it anything
-
-"Who did I promise something?" "Which investors have I not talked to for six months?" Ask in plain words, and it answers from your own conversations and
-shows you where it found each thing. You can also [connect it to Claude](docs/mcp.md) and ask from there.
 
 ## What it connects to
 

@@ -96,6 +96,7 @@ services:
       BRAIN_HOST: 0.0.0.0
       BRAIN_LANGFUSE_URL: http://langfuse-web:3000
       LANGFUSE_PORT: ${LANGFUSE_PORT:-3300}
+      UPDATE_CHECK:
     ports: ["127.0.0.1:${API_PORT:-4000}:4000"]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

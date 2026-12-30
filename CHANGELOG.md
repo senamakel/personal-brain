@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (2026-12-31)
+## 0.0.1 (2026-12-31)
 
 The first release.
 
@@ -9,6 +9,7 @@ The first release.
 - Several accounts per app, each with its own imports and progress
 - Agents that find introductions, promises and people worth a second look, and a critic that turns down what your messages don't support
 - Search by meaning, and a chat that answers from your own data and shows where it found it
+- A notice in the dashboard when there is a newer version
 - An MCP server for Claude and other assistants, off until you turn it on
 - You choose what AI may read, per app and per person. New apps start switched off
 - Passwords, keys and card numbers are cut out before anything is stored

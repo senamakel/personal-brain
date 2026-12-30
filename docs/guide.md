@@ -61,6 +61,18 @@ traces to it as well.
 
 `pnpm test` runs the API tests, `pnpm build` type-checks and bundles the UI.
 
+## Update
+
+The sidebar says when there is a newer version. Then, in the folder of Superbrain:
+
+```sh
+git pull
+pnpm install
+pnpm stack    # or pnpm dev, after stopping the one that runs
+```
+
+Your data stays where it is, and the database is brought up to date by itself. For a big step, copy `data/` first, while nothing is running.
+
 ## Ingest your data
 
 ```sh
@@ -275,6 +287,8 @@ evidence. Finished notes are left out, and so is any note tagged `#private` (or 
 
 The API has no authentication, so it only listens on localhost. Only the MCP server can be opened to a network, and it needs a key, see [mcp.md](mcp.md). Langfuse also only listens on localhost, with its telemetry and sign-up off. Keep exports in `data/`
 and never commit them.
+
+While the dashboard is open, the API asks GitHub twice a day which version is the newest. It sends nothing about you or your data, though GitHub sees your IP address, as with any request. `UPDATE_CHECK=off` in `.env` stops it.
 
 ## Not built yet
 

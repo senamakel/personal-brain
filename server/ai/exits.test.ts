@@ -10,8 +10,8 @@ const body = (fetch: ReturnType<typeof vi.fn>) => JSON.parse((fetch.mock.calls.a
 test('nothing in the server makes requests except through modelFetch', () => {
   const root = fileURLToPath(new URL('..', import.meta.url))
   // None of these send any text of yours: the price list, whether your own Langfuse is there and what it counted, and Notion
-  // and Slack, which are asked for your pages and messages by their ids.
-  const allowed = ['ai/model-fetch.ts', 'documents/cli.ts', 'notion/api.ts', 'slack/api.ts', 'tracing.ts', 'usage.ts']
+  // and Slack, which are asked for your pages and messages by their ids. GitHub is asked which release is the newest.
+  const allowed = ['ai/model-fetch.ts', 'documents/cli.ts', 'notion/api.ts', 'slack/api.ts', 'tracing.ts', 'updates.ts', 'usage.ts']
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
   expect(files.length).toBeGreaterThan(40)
   const read = (f: string) => readFileSync(root + f, 'utf8')
@@ -19,6 +19,8 @@ test('nothing in the server makes requests except through modelFetch', () => {
   expect(files.filter((f) => requests.test(read(f))).sort()).toEqual(allowed)
   expect(read('notion/api.ts').match(/https?:\/\/[^'"`\s/]+/g)).toEqual(['https://api.notion.com'])
   expect(read('slack/api.ts').match(/https?:\/\/[^'"`\s/]+/g)).toEqual(['https://slack.com'])
+  expect(new Set(read('updates.ts').match(/https?:\/\/[^'"`\s/]+/g))).toEqual(new Set(['https://api.github.com', 'https://github.com']))
+  expect(read('updates.ts')).not.toMatch(/body:|method:/)
   // A LangChain model makes its own requests, so there is one place that creates them, with modelFetch.
   const clients = files.filter((f) => /new ChatOpen|initChatModel|from '@langchain\/(?!core)/.test(read(f)))
   expect(clients).toEqual(['agents/model.ts'])
