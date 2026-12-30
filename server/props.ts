@@ -9,7 +9,7 @@ export type Props = Record<string, unknown>
 export const parseProps = (json: string) => JSON.parse(json) as Props
 
 /** "#Seed Round" -> "seed-round" */
-const toTag = (tag: unknown) => String(tag).trim().replace(/^#+/, '').toLowerCase().replace(/\s+/g, '-')
+export const toTag = (tag: unknown) => String(tag).trim().replace(/^#+/, '').toLowerCase().replace(/\s+/g, '-')
 
 export function tagsOf(props: Props): string[] {
   return Array.isArray(props.tags) ? props.tags.map(String) : []

@@ -1,6 +1,7 @@
 import { GraphQLError, GraphQLScalarType } from 'graphql'
 import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
+import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { transaction, type Db } from './db.ts'
 import { parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
 
@@ -112,11 +113,13 @@ const typeDefs = /* GraphQL */ `
     person(id: ID!): Person
     "Full-text search; every word must match"
     searchMessages(query: String!, scope: String, limit: Int = 50): [Message!]!
-    "In a scope, only insights about people from there"
-    insights(scope: String, limit: Int = 50): [Insight!]!
+    "In a scope, only insights about people from there. The status is props.status; 'open' means none is set."
+    insights(scope: String, status: String, limit: Int = 50): [Insight!]!
     notes(scope: String = "world"): [Note!]!
     "Newest evidence first"
-    facts(kinds: [String!], search: String, scope: String, limit: Int = 50): [Fact!]!
+    facts(kinds: [String!], search: String, scope: String, talkedTo: Boolean, offset: Int = 0, limit: Int = 50): [Fact!]!
+    "How many facts there are with the same filters"
+    factCount(kinds: [String!], search: String, scope: String, talkedTo: Boolean): Int!
     "The agents' queue, worked through by pnpm worker"
     jobs: [JobCount!]!
   }
@@ -188,6 +191,15 @@ const NOTES = 'SELECT id, scope, kind, title, body, done, created_at AS createdA
 const FACTS = `SELECT f.id, f.person_id AS personId, f.message_id AS messageId, f.kind, f.value, f.origin
   FROM facts f LEFT JOIN messages m ON m.id = f.message_id`
 
+/** Takes ?1 kinds, ?2 search, ?3 scope and ?4 talkedTo. */
+const FACT_FILTER = `(?1 IS NULL OR f.kind IN (SELECT value FROM json_each(?1)))
+  AND (?2 IS NULL OR instr(lower(f.value), lower(?2)) > 0)
+  AND (?3 IS NULL OR f.person_id IN (SELECT id FROM people WHERE source = ?3))
+  AND (?4 IS NULL OR (f.person_id IN (SELECT person_id FROM messages WHERE from_me = 1)) = ?4)`
+const factArgs = ({ kinds, search, scope, talkedTo }: Row) => [
+  kinds ? JSON.stringify(kinds) : null, search || null, scope ?? null, toFlag(talkedTo),
+]
+
 const isProps = (value: unknown): value is Props => typeof value === 'object' && value !== null && !Array.isArray(value)
 const PropsScalar = new GraphQLScalarType({
   name: 'Props',
@@ -209,8 +221,6 @@ const withProps = {
 const toFtsQuery = (q: string) =>
   q.split(/\s+/).filter(Boolean).map((w) => `"${w.replaceAll('"', '""')}"`).join(' ')
 
-const clamp = (n: number) => Math.min(Math.max(n, 0), 500)
-
 export function buildSchema(db: Db) {
   const all = (sql: string, ...args: any[]) => db.prepare(sql).all(...args) as Row[]
   const get = (sql: string, ...args: any[]) => db.prepare(sql).get(...args) as Row | undefined
@@ -218,8 +228,8 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs,
-    resolvers: {
+    typeDefs: [typeDefs, dashboardTypes],
+    resolvers: [dashboardResolvers(db), {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -229,16 +239,7 @@ export function buildSchema(db: Db) {
                GROUP BY name ORDER BY people DESC, name`),
         notes: (_: unknown, { scope }: Row) => all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope),
         graph: () => ({ people: all(PEOPLE), connections: all(CONNECTIONS) }),
-        people: (_: unknown, { search, scope, tag }: Row) =>
-          all(
-            `${PEOPLE} WHERE (?1 IS NULL OR instr(lower(concat_ws(' ', name, company, role, notes)), lower(?1)) > 0)
-               AND (?2 IS NULL OR source = ?2)
-               AND (?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(props, '$.tags') WHERE value = ?3))
-             ORDER BY name`,
-            search || null,
-            scope ?? null,
-            tag ?? null,
-          ),
+        people: (_: unknown, args: Row) => all(`${PEOPLE} WHERE ${PEOPLE_FILTER} ORDER BY name`, ...peopleArgs(args)),
         person: (_: unknown, { id }: Row) => personById(id),
         searchMessages: (_: unknown, { query, scope, limit }: Row) => {
           const fts = toFtsQuery(query)
@@ -251,25 +252,20 @@ export function buildSchema(db: Db) {
             clamp(limit),
           )
         },
-        insights: (_: unknown, { scope, limit }: Row) =>
+        insights: (_: unknown, { scope, status, limit }: Row) =>
           all(
-            `${INSIGHTS} WHERE ?1 IS NULL OR id IN
-               (SELECT insight_id FROM insight_people JOIN people p ON p.id = person_id WHERE p.source = ?1)
-             ORDER BY score DESC, id DESC LIMIT ?2`,
+            `${INSIGHTS} WHERE ${INSIGHT_IN_SCOPE} AND (?2 IS NULL OR coalesce(props ->> '$.status', 'open') = ?2)
+             ORDER BY score DESC, id DESC LIMIT ?3`,
             scope ?? null,
+            status ?? null,
             clamp(limit),
           ),
-        facts: (_: unknown, { kinds, search, scope, limit }: Row) =>
+        facts: (_: unknown, args: Row) =>
           all(
-            `${FACTS} WHERE (?1 IS NULL OR f.kind IN (SELECT value FROM json_each(?1)))
-               AND (?2 IS NULL OR instr(lower(f.value), lower(?2)) > 0)
-               AND (?4 IS NULL OR f.person_id IN (SELECT id FROM people WHERE source = ?4))
-             ORDER BY m.sent_at DESC, f.id DESC LIMIT ?3`,
-            kinds ? JSON.stringify(kinds) : null,
-            search || null,
-            clamp(limit),
-            scope ?? null,
+            `${FACTS} WHERE ${FACT_FILTER} ORDER BY m.sent_at DESC, f.id DESC LIMIT ?5 OFFSET ?6`,
+            ...factArgs(args), clamp(args.limit), toOffset(args.offset),
           ),
+        factCount: (_: unknown, args: Row) => get(`SELECT count(*) AS n FROM facts f WHERE ${FACT_FILTER}`, ...factArgs(args))!.n,
         jobs: () => Object.entries(countJobs(db)).map(([status, count]) => ({ status, count })),
       },
       Note: { ...withProps, done: (n: Row) => Boolean(n.done) },
@@ -358,6 +354,6 @@ export function buildSchema(db: Db) {
           return get(`${INSIGHTS} WHERE id = ?`, id)
         },
       },
-    },
+    }],
   })
 }

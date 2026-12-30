@@ -1,0 +1,178 @@
+import type { Db } from './db.ts'
+import { toTag } from './props.ts'
+
+/** What the dashboard needs on top of the basic queries: totals, pages and the job list. */
+export const dashboardTypes = /* GraphQL */ `
+  extend type Person {
+    messageCount: Int!
+    lastMessageAt: String
+    "Whether you ever wrote to them"
+    talkedTo: Boolean!
+  }
+  type Stats {
+    "Without you"
+    people: Int!
+    talkedTo: Int!
+    messages: Int!
+    facts: Int!
+    insights: Int!
+    "Every month from the first message to the last, in UTC"
+    activity: [Activity!]!
+    factKinds: [NameCount!]!
+  }
+  type Activity {
+    "2026-12"
+    month: String!
+    sent: Int!
+    received: Int!
+  }
+  type NameCount {
+    name: String!
+    count: Int!
+  }
+  enum PeopleSort {
+    RECENT
+    MESSAGES
+    NAME
+  }
+  type PeoplePage {
+    "On all pages together"
+    total: Int!
+    people: [Person!]!
+  }
+  "One agent's look at one person"
+  type Job {
+    id: ID!
+    "matchmaker or follow-up"
+    kind: String!
+    person: Person!
+    "queued, running, done or failed"
+    status: String!
+    attempts: Int!
+    "The last one"
+    error: String
+    tokens: Int!
+    "In dollars"
+    cost: Float!
+    updatedAt: String!
+  }
+  extend type Query {
+    stats(scope: String): Stats!
+    "Everyone but you"
+    peoplePage(search: String, scope: String, tag: String, talkedTo: Boolean, sort: PeopleSort = RECENT, offset: Int = 0, limit: Int = 50): PeoplePage!
+    "Newest first"
+    recentJobs(limit: Int = 50): [Job!]!
+    "Tags on people, most used first"
+    tags(scope: String): [NameCount!]!
+  }
+`
+
+type Row = Record<string, any>
+
+export const clamp = (n: number | null) => Math.min(Math.max(n ?? 50, 0), 500)
+export const toOffset = (n: number | null) => Math.max(n ?? 0, 0)
+/** SQLite has no booleans. */
+export const toFlag = (b: boolean | null | undefined) => (b == null ? null : Number(b))
+
+/** Takes ?1 search, ?2 scope and ?3 tag. */
+export const PEOPLE_FILTER = `(?1 IS NULL OR instr(lower(concat_ws(' ', name, company, role, notes)), lower(?1)) > 0)
+  AND (?2 IS NULL OR source = ?2)
+  AND (?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(props, '$.tags') WHERE value = ?3))`
+export const peopleArgs = ({ search, scope, tag }: Row) => [search || null, scope ?? null, toTag(tag ?? '') || null]
+
+/** Takes ?1 scope. */
+export const INSIGHT_IN_SCOPE = `(?1 IS NULL OR id IN
+  (SELECT insight_id FROM insight_people JOIN people p ON p.id = person_id WHERE p.source = ?1))`
+
+const NOT_ME = `NOT (source = 'manual' AND external_id IS 'me')`
+const TALKED_TO = 'SELECT person_id FROM messages WHERE from_me = 1'
+const PAGE = `FROM people LEFT JOIN
+    (SELECT person_id, count(*) AS messageCount, max(sent_at) AS lastMessageAt, max(from_me) AS talkedTo FROM messages GROUP BY person_id)
+    ON person_id = people.id
+  WHERE ${NOT_ME} AND ${PEOPLE_FILTER} AND (?4 IS NULL OR coalesce(talkedTo, 0) = ?4)`
+// The id last, so that nobody shows up on two pages. NULL sorts below any date.
+const SORT = {
+  RECENT: 'lastMessageAt DESC, name COLLATE NOCASE, id',
+  MESSAGES: 'messageCount DESC, name COLLATE NOCASE, id',
+  NAME: 'name COLLATE NOCASE, id',
+}
+
+const nextMonth = (month: string) => {
+  const [year, m] = month.split('-').map(Number)
+  // Date.UTC counts months from 0, so this is already the next one.
+  return new Date(Date.UTC(year, m)).toISOString().slice(0, 7)
+}
+
+/** Adds the months nobody wrote in. */
+function fillMonths(rows: Row[]) {
+  const months: Row[] = []
+  for (const row of rows) {
+    if (months.length)
+      for (let m = nextMonth(months.at(-1)!.month); m < row.month; m = nextMonth(m)) months.push({ month: m, sent: 0, received: 0 })
+    months.push(row)
+  }
+  return months
+}
+
+export function dashboardResolvers(db: Db) {
+  const all = (sql: string, ...args: any[]) => db.prepare(sql).all(...args) as Row[]
+  const count = (sql: string, ...args: any[]) => (db.prepare(`SELECT count(*) AS n ${sql}`).get(...args) as { n: number }).n
+  const messageCount = db.prepare('SELECT count(*) AS n FROM messages WHERE person_id = ?')
+  const lastMessage = db.prepare('SELECT max(sent_at) AS at FROM messages WHERE person_id = ?')
+  const talkedTo = db.prepare('SELECT EXISTS (SELECT 1 FROM messages WHERE person_id = ? AND from_me = 1) AS yes')
+
+  return {
+    Query: {
+      stats: (_: unknown, { scope = null }: Row) => ({
+        people: count(`FROM people WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1)`, scope),
+        talkedTo: count(`FROM people WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1) AND id IN (${TALKED_TO})`, scope),
+        messages: count('FROM messages WHERE ?1 IS NULL OR channel = ?1', scope),
+        facts: count('FROM facts JOIN people p ON p.id = person_id WHERE ?1 IS NULL OR p.source = ?1', scope),
+        insights: count(`FROM insights WHERE ${INSIGHT_IN_SCOPE}`, scope),
+        activity: fillMonths(
+          all(
+            `SELECT strftime('%Y-%m', sent_at) AS month, sum(from_me) AS sent, sum(NOT from_me) AS received FROM messages
+             WHERE (?1 IS NULL OR channel = ?1) GROUP BY 1 HAVING month IS NOT NULL ORDER BY 1`,
+            scope,
+          ),
+        ),
+        factKinds: all(
+          `SELECT kind AS name, count(*) AS count FROM facts JOIN people p ON p.id = person_id
+           WHERE ?1 IS NULL OR p.source = ?1 GROUP BY kind ORDER BY 2 DESC, 1`,
+          scope,
+        ),
+      }),
+      peoplePage: (_: unknown, args: Row) => {
+        const filter = [...peopleArgs(args), toFlag(args.talkedTo)]
+        const order = SORT[(args.sort ?? 'RECENT') as keyof typeof SORT]
+        return {
+          total: count(PAGE, ...filter),
+          people: all(
+            `SELECT people.*, coalesce(messageCount, 0) AS messageCount, lastMessageAt, coalesce(talkedTo, 0) AS talkedTo
+             ${PAGE} ORDER BY ${order} LIMIT ?5 OFFSET ?6`,
+            ...filter, clamp(args.limit), toOffset(args.offset),
+          ),
+        }
+      },
+      recentJobs: (_: unknown, { limit }: Row) =>
+        all(
+          `SELECT id, kind, person_id AS personId, status, attempts, error, tokens, cost, updated_at AS updatedAt
+           FROM jobs ORDER BY updated_at DESC, id DESC LIMIT ?`,
+          clamp(limit),
+        ),
+      tags: (_: unknown, { scope }: Row) =>
+        all(
+          `SELECT tag.value AS name, count(*) AS count FROM people, json_each(props, '$.tags') AS tag
+           WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1) GROUP BY 1 ORDER BY 2 DESC, 1`,
+          scope ?? null,
+        ),
+    },
+    // Already there for people that came from a page.
+    Person: {
+      messageCount: (p: Row) => p.messageCount ?? (messageCount.get(p.id) as Row).n,
+      lastMessageAt: (p: Row) => (p.lastMessageAt !== undefined ? p.lastMessageAt : (lastMessage.get(p.id) as Row).at),
+      talkedTo: (p: Row) => Boolean(p.talkedTo ?? (talkedTo.get(p.id) as Row).yes),
+    },
+    Job: { person: (j: Row) => db.prepare('SELECT * FROM people WHERE id = ?').get(j.personId) },
+  }
+}
