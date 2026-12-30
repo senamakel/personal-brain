@@ -56,8 +56,8 @@ function Lanes({ pipelines }: { pipelines: Pipeline[] }) {
   const { params } = useRoute()
   const live = pipelines.filter((p) => p.status !== 'planned')
   const planned = pipelines.filter((p) => p.status === 'planned')
-  // Opens on something useful: the chosen source, or the busiest one.
-  const source = params.get('source') ?? scope ?? live.find((p) => p.status === 'active')?.source
+  // Closed until you ask for one, here or through a link from another page.
+  const source = params.get('source')
   const stage = params.get('stage') ?? 'agents'
   return (
     <>
@@ -199,7 +199,7 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
           </>
         )}
       </span>
-      <span className="mt-auto flex w-full flex-col gap-0.5 border-t border-white/[0.07] pt-2 text-xs">
+      <span className="flex w-full flex-col gap-0.5 border-t border-white/[0.07] pt-2 text-xs">
         {stage.tools.map((t) => (
           <span key={t.name} className="flex items-center gap-1.5">
             {t.kind === 'agent' ? <Bot aria-label="Agent" className="size-3 shrink-0" /> : <span aria-hidden className="mx-1 size-1 shrink-0 bg-muted-foreground" />}
