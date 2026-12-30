@@ -7,5 +7,6 @@ CREATE TABLE imports (
   ended_at   TEXT,                       -- NULL while it runs, and for good if it was killed
   people     INTEGER NOT NULL DEFAULT 0, -- new ones
   messages   INTEGER NOT NULL DEFAULT 0, -- new ones
+  notes      INTEGER NOT NULL DEFAULT 0, -- new ones
   error      TEXT
 );

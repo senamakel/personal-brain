@@ -8,7 +8,7 @@ import { hrefTo } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type Import = { id: string; source: string | null; file: string; startedAt: string; endedAt: string | null; people: number; messages: number; error: string | null }
+type Import = { id: string; source: string | null; file: string; startedAt: string; endedAt: string | null; people: number; messages: number; notes: number; error: string | null }
 type Unrecorded = { people: number; firstAt: string; lastAt: string }
 type Source = {
   source: string
@@ -18,6 +18,7 @@ type Source = {
   people: number
   received: number
   sent: number
+  notes: number
   facts: number
   signals: number
   insights: number
@@ -31,10 +32,10 @@ type Source = {
 }
 type Data = { sources: Source[]; strayImports: Import[]; scopes: { name: string; people: number; messages: number }[] }
 
-const IMPORT = 'id source file startedAt endedAt people messages error'
+const IMPORT = 'id source file startedAt endedAt people messages notes error'
 const QUERY = `{
   sources {
-    source label status command people received sent facts signals insights openInsights firstMessageAt lastMessageAt read lastImportAt
+    source label status command people received sent notes facts signals insights openInsights firstMessageAt lastMessageAt read lastImportAt
     imports { ${IMPORT} } unrecorded { people firstAt lastAt }
   }
   strayImports { ${IMPORT} }
@@ -104,35 +105,41 @@ function SourceCard({ source: s, inScope }: { source: Source; inScope: boolean }
   const failed = Boolean(s.imports[0]?.error)
   return (
     <section aria-label={s.label} className={cn(CARD, 'min-w-0', inScope && 'border-foreground/50')}>
-      <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 pt-4 text-xs text-muted-foreground">
-        <h2 className="text-base font-semibold text-foreground">{s.label}</h2>
-        <Freshness source={s} />
-        {failed && (
-          <span className="flex items-center gap-1 text-destructive">
-            <CircleAlert aria-hidden className="size-3" /> The latest import failed
-          </span>
+      <header className="flex items-baseline gap-4 px-4 pt-4 text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h2 className="min-w-0 text-base font-semibold break-words text-foreground">{s.label}</h2>
+          <Freshness source={s} />
+          {failed && (
+            <span className="flex items-center gap-1 text-destructive">
+              <CircleAlert aria-hidden className="size-3" /> The latest import failed
+            </span>
+          )}
+          {inScope && <span className="text-foreground">Your current scope</span>}
+        </div>
+        {/* Notes don't go through it. */}
+        {s.people + messages > 0 && (
+          <a href={hrefTo('pipelines', { source: s.source })} className={cn(LINK, 'shrink-0 underline decoration-white/25 hover:text-foreground')}>
+            Pipeline<span className="sr-only"> of {s.label}</span>
+          </a>
         )}
-        {inScope && <span className="text-foreground">Your current scope</span>}
-        <a href={hrefTo('pipelines', { source: s.source })} className={cn(LINK, 'sm:ml-auto hover:text-foreground')}>
-          Pipeline<span className="sr-only"> of {s.label}</span>
-        </a>
       </header>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-4 p-4 sm:grid-cols-3 xl:grid-cols-6">
-        <Figure name="People" value={<ScopeLink {...link} to="people" label={`${plural(s.people, 'person', 'people')} from ${s.label}`}>{full(s.people)}</ScopeLink>} />
+        <Figure name="People" value={s.people ? <ScopeLink {...link} to="people" label={`${plural(s.people, 'person', 'people')} from ${s.label}`}>{full(s.people)}</ScopeLink> : '0'} />
         <Figure name="Messages" value={messages ? <ScopeLink {...link} to="people" params={{ sort: 'MESSAGES' }} label={`${plural(messages, 'message')} from ${s.label}, by person`}>{full(messages)}</ScopeLink> : '0'}>
           {messages > 0 && `${full(s.received)} received, ${full(s.sent)} sent`}
         </Figure>
-        <Figure name="Period" value={s.firstMessageAt && s.lastMessageAt ? <span className="text-sm">{span(s.firstMessageAt, s.lastMessageAt, month)}</span> : <Nothing />}>
-          {s.lastMessageAt && `Latest message ${ago(s.lastMessageAt)}`}
-        </Figure>
-        <Figure name="Read by a model" value={messages ? percent(s.read, messages) : <Nothing />}>
-          {messages > 0 && (
-            <>
-              <Meter value={s.read / messages} label={`Share of ${s.label} messages read by a model`} className="my-1 max-w-32" />
-              {s.read < messages ? `${full(messages - s.read)} to go` : 'Up to date'}
-            </>
-          )}
-        </Figure>
+        {s.notes > 0 && <Figure name="Notes" value={full(s.notes)} />}
+        {s.firstMessageAt && s.lastMessageAt && (
+          <Figure name="Period" value={<span className="text-sm">{span(s.firstMessageAt, s.lastMessageAt, month)}</span>}>
+            Latest message {ago(s.lastMessageAt)}
+          </Figure>
+        )}
+        {messages > 0 && (
+          <Figure name="Read by a model" value={percent(s.read, messages)}>
+            <Meter value={s.read / messages} label={`Share of ${s.label} messages read by a model`} className="my-1 max-w-32" />
+            {s.read < messages ? `${full(messages - s.read)} to go` : 'Up to date'}
+          </Figure>
+        )}
         {/* Those pages don't list everything, so each link says what it opens. */}
         <Figure name="Facts" value={full(s.facts)}>
           {s.signals > 0 && <ScopeLink {...link} to="signals" params={{ all: '1' }}>{plural(s.signals, 'need, offer or plan', 'needs, offers and plans')}</ScopeLink>}
@@ -147,7 +154,7 @@ function SourceCard({ source: s, inScope }: { source: Source; inScope: boolean }
           Import history
           <span className="ml-auto">{s.imports.length ? plural(s.imports.length, 'import') : 'Not recorded'}</span>
         </summary>
-        <div className="px-4 pb-4">
+        <div className="flex flex-col gap-2 px-4 pb-4">
           <History imports={s.imports} />
           {s.unrecorded && (
             <Note>
@@ -155,14 +162,12 @@ function SourceCard({ source: s, inScope }: { source: Source; inScope: boolean }
               {span(s.unrecorded.firstAt, s.unrecorded.lastAt, day)}. Which files they came from, and when their messages were added, is unknown.
             </Note>
           )}
-          {!s.unrecorded && s.imports.length === 0 && <Note>Nothing here came from an import. It was added through the API.</Note>}
+          {!s.unrecorded && s.imports.length === 0 && <Note>No import is on record. This may have been added through the API.</Note>}
         </div>
       </details>
     </section>
   )
 }
-
-const Nothing = () => <span className="text-sm font-normal text-muted-foreground">No messages</span>
 
 /** Never says 100% or 0% unless it is true. */
 function percent(part: number, whole: number) {
@@ -184,7 +189,7 @@ const Figure = ({ name, value, children }: { name: string; value: ReactNode; chi
 function Freshness({ source: { lastImportAt, unrecorded } }: { source: Source }) {
   if (lastImportAt) return <When at={lastImportAt}>Imported {ago(lastImportAt)}</When>
   if (unrecorded) return <When at={unrecorded.lastAt}>Last import not recorded, newest people added {ago(unrecorded.lastAt)}</When>
-  return <span>Never imported</span>
+  return <span>No import on record</span>
 }
 
 const When = ({ at, children }: { at: string; children: ReactNode }) => (
@@ -196,7 +201,7 @@ const When = ({ at, children }: { at: string; children: ReactNode }) => (
 function History({ imports, named }: { imports: Import[]; named?: boolean }) {
   if (imports.length === 0) return null
   return (
-    <ul className="mb-2 max-h-72 overflow-y-auto text-sm [scrollbar-width:thin]">
+    <ul className="max-h-72 overflow-y-auto text-sm [scrollbar-width:thin]">
       {imports.map((i) => (
         <li key={i.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 border-t border-white/5 py-2 first:border-t-0">
           <span className="w-28 shrink-0 text-xs text-muted-foreground">
@@ -211,9 +216,11 @@ function History({ imports, named }: { imports: Import[]; named?: boolean }) {
               ? `Failed, nothing was added. ${i.error}`
               : !i.endedAt
                 ? 'Still running, or stopped before it finished'
-                : i.people + i.messages === 0
-                  ? 'Nothing new'
-                  : `${plural(i.people, 'new person', 'new people')}, ${plural(i.messages, 'new message')}`}
+                : [
+                    i.people && plural(i.people, 'new person', 'new people'),
+                    i.messages && plural(i.messages, 'new message'),
+                    i.notes && plural(i.notes, 'new note'),
+                  ].filter(Boolean).join(', ') || 'Nothing new'}
           </span>
         </li>
       ))}

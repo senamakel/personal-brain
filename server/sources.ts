@@ -1,5 +1,5 @@
 import type { Db } from './db.ts'
-import { pipelines } from './pipelines.ts'
+import { labelOf, pipelines } from './pipelines.ts'
 
 export const sourceTypes = /* GraphQL */ `
   "What came in from one place, and how fresh it is"
@@ -14,6 +14,7 @@ export const sourceTypes = /* GraphQL */ `
     people: Int!
     received: Int!
     sent: Int!
+    notes: Int!
     facts: Int!
     "The facts that are needs, offers and plans"
     signals: Int!
@@ -45,6 +46,8 @@ export const sourceTypes = /* GraphQL */ `
     people: Int!
     "New ones"
     messages: Int!
+    "New ones"
+    notes: Int!
     "Nothing is stored when an import fails"
     error: String
   }
@@ -67,12 +70,12 @@ type FactRow = { source: string; n: number; signals: number }
 type InsightRow = { source: string; n: number; open: number }
 type Import = {
   id: number; source: string | null; file: string; startedAt: string; endedAt: string | null
-  people: number; messages: number; error: string | null
+  people: number; messages: number; notes: number; error: string | null
 }
 type Unrecorded = { source: string; people: number; firstAt: string; lastAt: string }
 
 const imports = (db: Db) =>
-  db.prepare('SELECT id, source, file, started_at AS startedAt, ended_at AS endedAt, people, messages, error FROM imports ORDER BY id DESC').all() as Import[]
+  db.prepare('SELECT id, source, file, started_at AS startedAt, ended_at AS endedAt, people, messages, notes, error FROM imports ORDER BY id DESC').all() as Import[]
 
 export function sources(db: Db) {
   const all = <T extends { source: string }>(sql: string) => new Map((db.prepare(sql).all() as T[]).map((row) => [row.source, row]))
@@ -95,13 +98,22 @@ export function sources(db: Db) {
      FROM people p LEFT JOIN (SELECT source, min(started_at) AS since FROM imports GROUP BY 1) i ON i.source = p.source
      WHERE external_id IS NOT NULL AND (since IS NULL OR created_at < since) GROUP BY 1`,
   )
+  // The world scope is what you write yourself.
+  const notes = all<{ source: string; n: number }>("SELECT scope AS source, count(*) AS n FROM notes WHERE scope NOT IN ('world', 'manual') GROUP BY 1")
   const history = imports(db)
 
-  return pipelines(db).map(({ source, label, status, command, people, stages }) => {
+  const processed = pipelines(db)
+  // Pipelines only knows sources with people or messages, but some have nothing but notes.
+  const known = new Set(processed.map((p) => p.source))
+  const onlyNotes = [...notes.keys()].filter((source) => !known.has(source))
+    .map((source) => ({ source, label: labelOf(source), status: 'active', command: null, people: 0, stages: [] }))
+  const rows = [...processed.map((p) => (notes.has(p.source) ? { ...p, status: 'active' } : p)), ...onlyNotes]
+  return [...rows.filter((p) => p.status === 'active'), ...rows.filter((p) => p.status !== 'active')].map(({ source, label, status, command, people, stages }) => {
     const { received = 0, sent = 0, first = null, last = null } = messages.get(source) ?? {}
     const mine = history.filter((i) => i.source === source)
     return {
       source, label, status, command, people, received, sent,
+      notes: notes.get(source)?.n ?? 0,
       facts: facts.get(source)?.n ?? 0,
       signals: facts.get(source)?.signals ?? 0,
       insights: insights.get(source)?.n ?? 0,
@@ -117,7 +129,7 @@ export function sources(db: Db) {
 }
 
 export function strayImports(db: Db) {
-  const active = new Set(db.prepare('SELECT source FROM people UNION SELECT channel FROM messages').all().map((row) => row.source))
+  const active = new Set(db.prepare('SELECT source FROM people UNION SELECT channel FROM messages UNION SELECT scope FROM notes').all().map((row) => row.source))
   const history = imports(db)
   return history.filter((i) =>
     i.source === null

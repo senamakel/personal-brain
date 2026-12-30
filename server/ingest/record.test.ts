@@ -64,3 +64,12 @@ test('an import that never finishes is on record from the start', () => {
   }
   expect.assertions(1)
 })
+
+test('notes count too, even from a reader whose source is not in the catalog', () => {
+  // As an importer for notes would do it: in the same transaction as the rest of its data.
+  db.exec("CREATE TEMP TRIGGER note AFTER INSERT ON main.messages BEGIN INSERT INTO notes (title, scope) VALUES ('x', 'journal'); END")
+  load('a.jsonl', [person('whatsapp', 'a'), message('whatsapp', '1', 'a')])
+  expect(db.prepare('SELECT source, people, messages, notes FROM imports ORDER BY id').all()).toEqual([
+    { source: 'whatsapp', people: 1, messages: 1, notes: 0 }, { source: 'journal', people: 0, messages: 0, notes: 1 },
+  ])
+})

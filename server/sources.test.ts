@@ -9,8 +9,8 @@ beforeEach(() => void (db = openDb(':memory:')))
 
 async function ask() {
   const query = `{
-    sources { source label status command people received sent facts signals insights openInsights firstMessageAt lastMessageAt read lastImportAt
-      imports { id source file startedAt endedAt people messages error } unrecorded { people firstAt lastAt } }
+    sources { source label status command people received sent notes facts signals insights openInsights firstMessageAt lastMessageAt read lastImportAt
+      imports { id source file startedAt endedAt people messages notes error } unrecorded { people firstAt lastAt } }
     strayImports { file source error }
   }`
   const res = await createYoga({ schema: buildSchema(db), logging: false }).fetch(`http://test/graphql?query=${encodeURIComponent(query)}`)
@@ -44,7 +44,7 @@ test('each source has its own numbers, and what you added yourself is not a sour
   // The match has two people from here, and counts once. Broken dates count as messages, not as a period.
   expect(telegram).toEqual({
     source: 'telegram', label: 'Telegram', status: 'active', command: 'pnpm ingest path/to/result.json',
-    people: 2, received: 4, sent: 1, facts: 3, signals: 2, insights: 3, openInsights: 2,
+    people: 2, received: 4, sent: 1, notes: 0, facts: 3, signals: 2, insights: 3, openInsights: 2,
     firstMessageAt: '2024-03-01T10:00:00Z', lastMessageAt: '2025-06-01T10:00:00Z', read: 2,
     lastImportAt: null, imports: [], unrecorded: { people: 2, firstAt: '2026-01-02 00:00:00', lastAt: '2026-01-05 00:00:00' },
   })
@@ -79,6 +79,20 @@ test('failed imports without a source stay visible until the same file goes in',
     { file: 'export', source: 'linkedin', error: 'who are you' },
     { file: 'other.jsonl', source: null, error: 'bad line' },
   ])
+})
+
+test('a source can have nothing but notes, or only people', async () => {
+  db.exec(`
+    INSERT INTO notes (title, scope) VALUES ('mine', 'world'), ('a', 'journal'), ('b', 'journal'), ('c', 'google');
+    INSERT INTO people (name, source, external_id) VALUES ('Ada', 'contacts', 'a');
+    INSERT INTO imports (source, file, ended_at, notes) VALUES ('journal', 'notes.db', '2026-01-02 00:00:00', 2);`)
+  const { sources, strayImports } = await ask()
+  expect(sources.map((s: any) => [s.label, s.status, s.people, s.notes])).toEqual([
+    ['Contacts', 'active', 1, 0], ['Google', 'active', 0, 1], ['Journal', 'active', 0, 2],
+    ['LinkedIn', 'ready', 0, 0], ['Telegram', 'ready', 0, 0], ['WhatsApp', 'planned', 0, 0], ['Twitter / X', 'planned', 0, 0],
+  ])
+  expect(sources[2]).toMatchObject({ lastImportAt: '2026-01-02 00:00:00', imports: [{ notes: 2 }] })
+  expect(strayImports).toEqual([])
 })
 
 test('a new brain has nothing but what it could import', async () => {
