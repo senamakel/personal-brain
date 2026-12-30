@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { Color } from 'three'
 import { createScene, type Intro } from '@/components/galaxy-scene'
 import type { FactWithPerson } from '@/lib/api'
 import { ago } from '@/lib/format'
@@ -63,13 +64,16 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
   useEffect(() => {
     // A handful of stars can be bigger than thousands.
     const scale = people.length < 400 ? 1.5 : 1
+    const hues = new Map(galaxy.constellations.map((c) => [c.name, new Color(c.color)]))
+    // Paler than its arm, so that needs, offers and plans still stand out.
+    const pale = (topic: string, light: number) => `#${hues.get(topic)!.clone().lerp(new Color('#ffffff'), light).getHexString()}`
     scene.current?.setGalaxy(galaxy, (s) => {
       if (s.place === 'me') return { color: '#ffffff', size: 19 }
       const signal = signalOf.get(s.id)
-      if (s.place === 'quiet') return { color: '#6a6a6a', size: 0.95 * scale }
+      if (s.place === 'quiet') return { color: '#56698f', size: 0.95 * scale }
       const talk = Math.min(Math.log2(1 + people[s.index].messageCount), 6)
       const size = (s.place === 'heard' ? 1.7 : 2.2 + 0.75 * talk) * scale
-      return signal ? { color: SIGNALS[signal].color, size: size + 1.6 } : { color: s.place === 'heard' ? '#7c7c7c' : s.topic ? '#d6d6d6' : '#929292', size }
+      return signal ? { color: SIGNALS[signal].color, size: size + 1.6 } : { color: s.topic ? pale(s.topic, s.place === 'heard' ? 0 : 0.35) : s.place === 'heard' ? '#6f7d99' : '#a3adc2', size }
     })
   }, [galaxy, signalOf, people])
 
@@ -113,8 +117,9 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
             type="button"
             aria-pressed={topic === c.name}
             onClick={() => setTopic(topic === c.name ? null : c.name)}
+            style={{ borderColor: c.color }}
             className={cn(
-              'pointer-events-auto cursor-pointer bg-[#060606]/70 px-2 py-0.5 text-xs font-medium tracking-wide text-[#ededed] transition-colors hover:bg-white/10 hover:text-white',
+              'pointer-events-auto cursor-pointer border-l-2 bg-[#060606]/70 px-2 py-0.5 text-xs font-medium tracking-wide text-[#ededed] transition-colors hover:bg-white/10 hover:text-white',
               topic === c.name && 'bg-white/10 text-white',
               topic && topic !== c.name && 'text-[#ededed]/45',
             )}

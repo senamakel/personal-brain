@@ -14,7 +14,7 @@ import {
   WebGLRenderer,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { chance, EDGE, twist, type Galaxy, type Ring, type Star } from '@/lib/galaxy'
+import { armColor, chance, EDGE, twist, type Arm, type Galaxy, type Ring, type Star } from '@/lib/galaxy'
 
 const DUST = 16_000
 const CLOUDS = 420
@@ -80,23 +80,31 @@ const geometryOf = (a: ReturnType<typeof attributes>) => {
   return geometry
 }
 
+const WHITE = new Color('#ffffff')
+/** Arms of equal width, for when there are no constellations to follow. */
+const evenArms = (n: number): Arm[] => Array.from({ length: n }, (_, i) => ({ angle: ((i + 0.5) / n) * Math.PI * 2, width: (Math.PI * 2) / n, color: armColor(i) }))
+
 /** Dust and soft clouds that follow the same arms as the people. Pure scenery. */
-function dust(arms: number, grains = DUST) {
+function dust(arms: Arm[], grains = DUST) {
   const a = attributes(grains + CLOUDS)
   const color = new Color()
-  const [core, middle, rim] = [new Color('#ffffff'), new Color('#a8a8a8'), new Color('#6e6e6e')]
+  // Old stars make the middle of a galaxy warm, young ones its arms blue.
+  const core = new Color('#ffe2b0')
+  const hues = arms.map((a) => new Color(a.color))
   for (let i = 0; i < grains + CLOUDS; i++) {
     const id = String(i)
     const cloud = i >= grains
     const radius = cloud ? 14 + 100 * chance(id, 1) : 3 + 125 * chance(id, 1) ** 1.15
     const lean = (chance(id, 2) + chance(id, 3) + chance(id, 4)) / 1.5 - 1
-    const angle = ((Math.floor(chance(id, 5) * arms) + 0.5 + lean * 0.5) / arms) * Math.PI * 2 + twist(Math.max(radius, 6))
+    const arm = Math.floor(chance(id, 5) * arms.length)
+    const angle = arms[arm].angle + lean * 0.5 * arms[arm].width + twist(Math.max(radius, 6))
     a.position.set([Math.cos(angle) * radius, (chance(id, 6) + chance(id, 7) - 1) * (3 + 11 * Math.exp(-radius / 16)), Math.sin(angle) * radius], i * 3)
-    if (radius < 40) color.lerpColors(core, middle, radius / 40)
-    else color.lerpColors(middle, rim, Math.min((radius - 40) / 80, 1))
+    color.lerpColors(core, hues[arm], Math.min(Math.max(radius - 8, 0) / 34, 1))
+    // A few bright grains stay white, or it would look painted.
+    if (!cloud && chance(id, 10) > 0.8) color.lerp(WHITE, 0.6)
     a.tint.set(color.toArray(), i * 3)
     a.size[i] = cloud ? 20 + 26 * chance(id, 8) : 0.8 + 1.6 * chance(id, 8) ** 3
-    a.lit[i] = cloud ? 0.085 * (1 - radius / 135) : 0.5 * (1 - radius / 140)
+    a.lit[i] = cloud ? 0.15 * (1 - radius / 135) : 0.7 * (1 - radius / 140)
   }
   return new Points(geometryOf(a), points('glow'))
 }
@@ -121,7 +129,6 @@ const ringSegments = (rings: Ring[]) =>
     }),
   )
 const RING = new Color('#3a3a3a')
-const LINE = new Color('#c4c4c4')
 const ARC = new Color('#ffffff')
 
 export type Look = { color: string; size: number }
@@ -233,9 +240,10 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
       }
     },
     setGalaxy(next: Galaxy, look: (star: Star) => Look) {
-      if (haze === undefined || next.constellations.length !== galaxy.constellations.length) {
+      const arms = (g: Galaxy) => JSON.stringify(g.constellations.map((c) => [c.angle, c.width]))
+      if (haze === undefined || arms(next) !== arms(galaxy)) {
         drop(haze)
-        haze = show(dust(Math.max(next.constellations.length, 5)))
+        haze = show(dust(next.constellations.length ? next.constellations : evenArms(5)))
       }
       galaxy = next
       drop(stars)
@@ -259,8 +267,9 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
       if (haze) (haze.material as ShaderMaterial).uniforms.uFade.value = selected ? 0.25 : lit ? 0.6 : 1
       setLines(lines, [
         ...galaxy.constellations.flatMap((c) => {
-          const strength = topic === c.name ? 0.9 : selected ? 0.015 : lit ? 0.05 : 0.3
-          return c.lines.map(([a, b]): Segment => ({ a, b, color: LINE, from: strength, to: strength }))
+          const strength = topic === c.name ? 1 : selected ? 0.03 : lit ? 0.08 : 0.55
+          const color = new Color(c.color)
+          return c.lines.map(([a, b]): Segment => ({ a, b, color, from: strength, to: strength }))
         }),
         ...friends.flatMap((id): Segment[] => {
           const [a, b] = [selected && galaxy.byId.get(selected), galaxy.byId.get(id)]
@@ -348,7 +357,7 @@ export function createLogo(canvas: HTMLCanvasElement, still: boolean) {
   // The bright one in the middle.
   a.tint.set([1, 1, 1], 0)
   a.size[0] = 54
-  const layers = [dust(LOGO_ARMS, 7_000), new Points(geometryOf(a), points('core + glow * 0.6'))]
+  const layers = [dust(evenArms(LOGO_ARMS), 7_000), new Points(geometryOf(a), points('core + glow * 0.6'))]
   for (const layer of layers) {
     layer.frustumCulled = false
     scene.add(layer)

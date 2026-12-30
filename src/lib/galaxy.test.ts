@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { GraphPerson } from './api.ts'
-import { layOut, type Star } from './galaxy.ts'
+import { armColor, layOut, type Star } from './galaxy.ts'
+import { SIGNALS } from './signals'
 
 const NOW = Date.parse('2026-12-30T00:00:00Z')
 const person = (id: string, lastMessageAt: string | null, talkedTo = true): GraphPerson => ({
@@ -40,4 +41,13 @@ test('a constellation joins its people with one line fewer than it has stars, an
 test('nobody at all, or only you, is fine', () => {
   expect(layOut([], [], NOW)).toMatchObject({ stars: [], constellations: [], rings: [] })
   expect(layOut([person('me', null)], [], NOW).stars).toHaveLength(1)
+})
+
+test('constellations next to each other differ in colour, and none looks like a need, an offer or a plan', () => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const apart = (a: string, b: string) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]))
+  for (let i = 0; i < 12; i++) {
+    expect(apart(armColor(i), armColor(i + 1))).toBeGreaterThan(50)
+    for (const { color } of Object.values(SIGNALS)) expect(apart(armColor(i), color)).toBeGreaterThan(90)
+  }
 })
