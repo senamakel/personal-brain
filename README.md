@@ -2,7 +2,7 @@
 
 # Superbrain
 
-**A personal, private, local superbrain to analyze everything about your life.**
+**A personal, private, local superbrain that understands your whole life.**
 
 Your chats, mail, meetings and notes, together in one place that only you can open.<br />
 It runs on your computer, the code is open, and you decide what the AI gets to read.
