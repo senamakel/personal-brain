@@ -20,12 +20,14 @@ type BrainState = {
   signal: SignalKind | null
   loaded: boolean
   selectedId: string | null
+  /** Others to light up with the selected person, such as the other half of a match */
+  alsoLit: string[]
   selected: PersonDetail | null
   search: string
   hits: MessageHit[]
   error: string | null
   load: () => Promise<void>
-  select: (id: string | null) => Promise<void>
+  select: (id: string | null, alsoLit?: string[]) => Promise<void>
   setSearch: (search: string) => Promise<void>
   setSignal: (signal: SignalKind | null) => void
 }
@@ -41,6 +43,7 @@ export const useBrain = create<BrainState>((set, get) => {
     signal: null,
     loaded: false,
     selectedId: null,
+    alsoLit: [],
     selected: null,
     search: '',
     hits: [],
@@ -57,7 +60,7 @@ export const useBrain = create<BrainState>((set, get) => {
             people { id name company role source isMe }
             connections { id source target strength }
           }
-          insights { id title body score person { id name } }
+          insights { id title body score people { id name } }
           facts(kinds: ["need", "offer", "plan"], limit: 500) { id kind value person { id name } }
         }`)
         set({ ...data.graph, insights: data.insights, leads: data.facts, loaded: true, error: null })
@@ -66,8 +69,8 @@ export const useBrain = create<BrainState>((set, get) => {
       }
     },
 
-    select: async (id) => {
-      set({ selectedId: id, selected: null })
+    select: async (id, alsoLit = []) => {
+      set({ selectedId: id, alsoLit, selected: null })
       if (!id) return
       try {
         const { person } = await gql<{ person: PersonDetail | null }>(
@@ -114,11 +117,11 @@ export function matchPeople(people: Person[], search: string) {
 
 /** The people to light up in the 3D view, or null for everyone. */
 export function useFocus(): Set<string> | null {
-  const { people, connections, leads, hits, search, signal, selectedId } = useBrain()
+  const { people, connections, leads, hits, search, signal, selectedId, alsoLit } = useBrain()
   return useMemo(() => {
     if (search.trim()) return new Set([...matchPeople(people, search).map((p) => p.id), ...hits.map((m) => m.person.id)])
     if (selectedId) {
-      const ids = new Set([selectedId])
+      const ids = new Set([selectedId, ...alsoLit])
       for (const c of connections) {
         if (c.source === selectedId) ids.add(c.target)
         if (c.target === selectedId) ids.add(c.source)
@@ -131,5 +134,5 @@ export function useFocus(): Set<string> | null {
       return ids
     }
     return null
-  }, [people, connections, leads, hits, search, signal, selectedId])
+  }, [people, connections, leads, hits, search, signal, selectedId, alsoLit])
 }

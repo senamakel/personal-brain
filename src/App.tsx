@@ -134,16 +134,17 @@ function Discoveries() {
 
       {!signal && insights.length > 0 && <SectionTitle>Insights</SectionTitle>}
       {!signal &&
-        insights.map(({ id, title, body, person }) => (
+        insights.map(({ id, title, body, people: [person, ...others] }) => (
           <button
             key={id}
             type="button"
             disabled={!person}
             className={cn(ROW, 'mb-1 bg-white/5 enabled:hover:bg-white/10')}
-            onClick={() => person && void select(person.id)}
+            onClick={() => person && void select(person.id, others.map((p) => p.id))}
           >
             <span className="block font-medium">{title}</span>
             <span className="text-muted-foreground">{body}</span>
+            {person && <span className="mt-1 block text-xs text-muted-foreground">{[person, ...others].map((p) => p.name).join(' and ')}</span>}
           </button>
         ))}
 

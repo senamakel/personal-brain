@@ -31,10 +31,11 @@ const SIGNALS: [string, string, string, string][] = [
   ['Elif', 'offer', 'Pricing workshops for early startups', 'I run pricing workshops for early startups now, send people my way.'],
   ['Noor', 'plan', 'Moving to Berlin in February', 'Moving to Berlin in February, big news!'],
 ]
-const INSIGHTS: [string, string, string, number][] = [
-  ['Ada', 'Introduce Ada to Bruno', 'Ada is raising in March and Bruno is looking for developer tools companies.', 0.9],
-  ['Yusuf', 'Rosa has the lab space Yusuf needs', 'Yusuf wants a bench for three months and Rosa has space until summer.', 0.85],
-  ['Idris', 'Keiko can open doors for Idris', 'Idris needs pilot hospitals and Keiko sold into hospitals for ten years.', 0.8],
+/** [person, other person, title, body, score] */
+const INSIGHTS: [string, string, string, string, number][] = [
+  ['Ada', 'Bruno', 'Introduce Ada to Bruno', 'Ada is raising in March and Bruno is looking for developer tools companies.', 0.9],
+  ['Yusuf', 'Rosa', 'Rosa has the lab space Yusuf needs', 'Yusuf wants a bench for three months and Rosa has space until summer.', 0.85],
+  ['Idris', 'Keiko', 'Keiko can open doors for Idris', 'Idris needs pilot hospitals and Keiko sold into hospitals for ten years.', 0.8],
 ]
 
 const insertPerson = db.prepare('INSERT INTO people (name, company, role, source, external_id) VALUES (?, ?, ?, ?, ?)')
@@ -45,6 +46,7 @@ const insertMessage = db.prepare(`
   VALUES (?1, ?2, ?3, ?4, ?4, ?5, CURRENT_TIMESTAMP)`)
 const insertFact = db.prepare("INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (?, ?, ?, ?, 'demo')")
 const insertInsight = db.prepare('INSERT INTO insights (person_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?)')
+const linkPerson = db.prepare('INSERT INTO insight_people VALUES (?, ?)')
 
 transaction(db, () => {
   const me = insertPerson.run('Me', null, null, 'manual', 'me').lastInsertRowid
@@ -68,6 +70,9 @@ transaction(db, () => {
     const message = insertMessage.run(idOf(name), channel, 0, body, `2026-11-${day}T10:00:00Z`).lastInsertRowid
     insertFact.run(idOf(name), message, kind, value)
   })
-  for (const [name, title, body, score] of INSIGHTS) insertInsight.run(idOf(name), title, body, score, 'demo')
+  for (const [name, other, title, body, score] of INSIGHTS) {
+    const insight = insertInsight.run(idOf(name), title, body, score, 'demo').lastInsertRowid
+    linkPerson.run(insight, idOf(other))
+  }
 })
 console.log(`Seeded ${NAMES.length} fictional people.`)

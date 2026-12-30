@@ -1,4 +1,5 @@
 import { createSchema } from 'graphql-yoga'
+import { countJobs } from './agents/queue.ts'
 import { transaction, type Db } from './db.ts'
 
 const typeDefs = /* GraphQL */ `
@@ -45,14 +46,24 @@ const typeDefs = /* GraphQL */ `
   }
   type Insight {
     id: ID!
+    "The main person"
     person: Person
+    "Everyone involved: a match has two people"
+    people: [Person!]!
     messageId: ID
+    "All the messages that back it up"
+    messageIds: [ID!]!
     title: String!
     body: String!
     "0 to 1: how valuable this looks"
     score: Float!
     createdBy: String!
     createdAt: String!
+  }
+  type JobCount {
+    "queued, running, done or failed"
+    status: String!
+    count: Int!
   }
   type Graph {
     people: [Person!]!
@@ -68,6 +79,8 @@ const typeDefs = /* GraphQL */ `
     insights(limit: Int = 50): [Insight!]!
     "Newest evidence first"
     facts(kinds: [String!], search: String, limit: Int = 50): [Fact!]!
+    "The agents' queue, worked through by pnpm worker"
+    jobs: [JobCount!]!
   }
 
   input PersonInput {
@@ -94,6 +107,8 @@ const typeDefs = /* GraphQL */ `
   }
   input InsightInput {
     personId: ID
+    "Anyone else involved, such as the other half of a match"
+    otherPersonIds: [ID!] = []
     messageId: ID
     title: String!
     body: String!
@@ -164,12 +179,14 @@ export function buildSchema(db: Db) {
             search || null,
             clamp(limit),
           ),
+        jobs: () => Object.entries(countJobs(db)).map(([status, count]) => ({ status, count })),
       },
       Person: {
         isMe: (p: Row) => p.source === 'manual' && p.external_id === 'me',
         messages: (p: Row, { limit }: Row) =>
           all(`${MESSAGES} WHERE m.person_id = ? ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
-        insights: (p: Row) => all(`${INSIGHTS} WHERE person_id = ? ORDER BY score DESC`, p.id),
+        insights: (p: Row) => 
+          all(`${INSIGHTS} WHERE id IN (SELECT insight_id FROM insight_people WHERE person_id = ?) ORDER BY score DESC`, p.id),
         facts: (p: Row) => all(`${FACTS} WHERE f.person_id = ? ORDER BY f.kind, m.sent_at DESC`, p.id),
       },
       Fact: { person: (f: Row) => personById(f.personId) },
@@ -179,6 +196,11 @@ export function buildSchema(db: Db) {
       },
       Insight: {
         person: (i: Row) => (i.personId == null ? null : personById(i.personId)),
+        people: (i: Row) =>
+          // The main person first.
+          all(`${PEOPLE} WHERE id IN (SELECT person_id FROM insight_people WHERE insight_id = ?) ORDER BY id <> ?`, i.id, i.personId),
+        messageIds: (i: Row) =>
+          all('SELECT message_id AS id FROM insight_messages WHERE insight_id = ?', i.id).map((m) => m.id),
       },
       Mutation: {
         addPerson: (_: unknown, { input: i }: Row) => {
@@ -206,11 +228,16 @@ export function buildSchema(db: Db) {
           return input.length
         },
         addInsight: (_: unknown, { input: i }: Row) => {
-          const { lastInsertRowid } = run(
-            'INSERT INTO insights (person_id, message_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-            i.personId ?? null, i.messageId ?? null, i.title, i.body, i.score, i.createdBy,
-          )
-          return get(`${INSIGHTS} WHERE id = ?`, lastInsertRowid)
+          const id = transaction(db, () => {
+            const { lastInsertRowid } = run(
+              'INSERT INTO insights (person_id, message_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+              i.personId ?? null, i.messageId ?? null, i.title, i.body, i.score, i.createdBy,
+            )
+            for (const other of i.otherPersonIds)
+              run('INSERT INTO insight_people VALUES (?, ?) ON CONFLICT DO NOTHING', lastInsertRowid, other)
+            return lastInsertRowid
+          })
+          return get(`${INSIGHTS} WHERE id = ?`, id)
         },
       },
     },

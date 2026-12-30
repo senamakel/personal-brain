@@ -39,12 +39,14 @@ async function main() {
   if (values.enqueue) console.log(`Queued ${enqueueExisting(db)} jobs`)
   const model = createModel()
   if (!model) throw new Error('Set OPENROUTER_API_KEY, or LLM_BASE_URL for a local model')
-  console.log(`${countJobs(db).queued} jobs waiting, using ${model.model}`)
+  const before = countJobs(db)
+  console.log(`${before.queued} jobs waiting, using ${model.model}`)
 
   const budget = new Int32Array(new SharedArrayBuffer(4))
   budget[0] = limit
   const total = { jobs: 0, insights: 0, rejected: 0, errors: 0, tokens: 0, cost: 0 }
   let fatal = ''
+  let crashed = false
 
   const workerData: ThreadOptions = { once: values.once, budget }
   const threads = Array.from({ length: Math.min(concurrency, limit) }, () => new Worker(new URL('./thread.ts', import.meta.url), { workerData }))
@@ -62,11 +64,12 @@ async function main() {
       (thread) =>
         new Promise<void>((resolve) => {
           thread.on('message', (r: Report) => {
+            total.tokens += r.usage.tokens
+            total.cost += r.usage.cost
+            if (r.stopped) return
             total.jobs++
             total.insights += r.insights
             total.rejected += r.rejected.length
-            total.tokens += r.usage.tokens
-            total.cost += r.usage.cost
             if (r.error) total.errors++
             console.log(`${r.kind} for person ${r.personId}: ${r.error ? `failed, ${r.error}` : `${r.insights} insights, ${r.rejected.length} rejected`}`)
             if (values.verbose) for (const reason of r.rejected) console.log(`  rejected ${reason}`)
@@ -77,7 +80,7 @@ async function main() {
           })
           // Its job is picked up again once the lease runs out.
           thread.on('error', (err) => {
-            total.errors++
+            crashed = true
             console.error('A worker thread crashed:', err)
           })
           thread.on('exit', () => resolve())
@@ -91,7 +94,8 @@ async function main() {
       `${total.tokens} tokens, $${total.cost.toFixed(4)}. ${queued} jobs waiting, ${failed} failed.`,
   )
   if (fatal) throw new Error(`Stopped: ${fatal}`)
-  if (total.errors) process.exitCode = 1
+  // Errors that a retry fixed don't count.
+  if (crashed || failed > before.failed) process.exitCode = 1
 }
 
 main().catch((err) => {

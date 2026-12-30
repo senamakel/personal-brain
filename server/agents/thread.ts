@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { parentPort, workerData } from 'node:worker_threads'
 import { openDb } from '../db.ts'
 import { runJob } from './agents.ts'
@@ -17,6 +18,8 @@ export type Report = {
   insights: number
   rejected: string[]
   usage: Usage
+  /** We were told to stop, and it went back in the queue. */
+  stopped?: boolean
   error?: string
   /** This will fail for every job, so the pool should stop. */
   fatal?: boolean
@@ -28,11 +31,7 @@ const port = parentPort!
 const stop = new AbortController()
 port.once('message', () => stop.abort())
 
-const pause = (ms: number) =>
-  new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms)
-    stop.signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true })
-  })
+const pause = (ms: number) => sleep(ms, undefined, { signal: stop.signal }).catch(() => {})
 
 const db = openDb()
 const model = createModel()!
@@ -48,8 +47,10 @@ async function work(job: Job) {
     })
     report.rejected = rejected.map(({ proposal, reason }) => `${proposal.title}: ${reason}`)
   } catch (err) {
-    if (stop.signal.aborted) release(db, job, usage)
-    else {
+    if (stop.signal.aborted) {
+      report.stopped = true
+      release(db, job, usage)
+    } else {
       report.error = err instanceof Error ? err.message : String(err)
       // Bad key, no credit or unknown model: not this job's fault.
       report.fatal = [401, 402, 403, 404].includes((err as { status?: number })?.status ?? 0)

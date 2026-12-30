@@ -16,7 +16,8 @@ export type Insight = {
   title: string
   body: string
   score: number
-  person: { id: string; name: string } | null
+  /** Everyone involved, the main person first */
+  people: { id: string; name: string }[]
 }
 export type Fact = { id: string; kind: string; value: string }
 export type FactWithPerson = Omit<Fact, 'kind'> & { kind: SignalKind } & { person: { id: string; name: string } }

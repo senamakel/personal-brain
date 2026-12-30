@@ -1,6 +1,7 @@
 import './no-tracing.ts'
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
-import { createAgent, createMiddleware, modelCallLimitMiddleware, tool, type ClientTool } from 'langchain'
+import type { ClientTool } from '@langchain/core/tools'
+import { createAgent, createMiddleware, modelCallLimitMiddleware, tool } from 'langchain'
 import { z } from 'zod'
 import type { Db } from '../db.ts'
 import { problemWith, type Proposal } from './insights.ts'
