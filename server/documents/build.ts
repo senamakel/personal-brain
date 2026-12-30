@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { isPlanted } from '../agents/planted.ts'
 import { transaction, type Db } from '../db.ts'
 import { SOURCES } from '../ingest/catalog.ts'
+import { openGroup } from '../groups.ts'
 import { isPrivate, parseProps, tagsOf, type Props } from '../props.ts'
 import { cleaned, estimateTokens, label, line, pieces, quote, safe } from './text.ts'
 
@@ -13,6 +14,7 @@ type Doc = {
   personId?: number
   insightId?: number
   noteId?: number
+  groupId?: number
   title: string
   /** Everything after the title, which becomes its heading. */
   text: string
@@ -32,7 +34,7 @@ const PROFILE_CHARS = 4_000
 const DAY_MS = 86_400_000
 
 export const NOT_ME = `NOT (p.source = 'manual' AND p.external_id IS 'me')`
-/** The same messages the agents can read. */
+/** The messages in a chat with somebody that the agents can read. For direct_messages m, never for groups. */
 export const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND ${NOT_ME}`
 
 export const sourceLabel = (source: string) => (Object.hasOwn(SOURCES, source) ? SOURCES[source].label : label(source.charAt(0).toUpperCase() + source.slice(1)))
@@ -40,48 +42,66 @@ export const day = (at: string) => at.slice(0, 10)
 const period = (first: string, last: string) => (day(first) === day(last) ? day(first) : `${day(first)} to ${day(last)}`)
 const hasWords = (text: string) => text.replace(/\[(?:code|blob|secret|hidden|email|phone)\]|https?:\/\/\S+|[^\p{L}]/gu, '').length >= 10
 
-type MessageRow = { id: number; personId: number; name: string; source: string; fromMe: number; sentAt: string; text: string }
+type MessageRow = { id: number; groupId: number | null; groupName: string | null; personId: number; name: string; source: string; fromMe: number; sentAt: string; text: string }
 type Piece = { id: number; key: string; at: string; words: string; block: string }
 
-/** Chats, cut where they went quiet or got long. Only the last chunk changes when new messages arrive. */
 function* conversations(db: Db): Generator<Doc> {
   const rows = db
     .prepare(
-      `SELECT m.id, p.id AS personId, p.name, p.source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
-       FROM messages m JOIN people p ON p.id = m.person_id WHERE ${READABLE} ORDER BY p.id, m.sent_at, m.id`,
+      `SELECT m.id, NULL AS groupId, NULL AS groupName, p.id AS personId, p.name, p.source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
+       FROM direct_messages m JOIN people p ON p.id = m.person_id WHERE ${READABLE} ORDER BY p.id, m.sent_at, m.id`,
     )
     .iterate() as Iterable<MessageRow>
+  yield* chunks(rows)
+}
 
-  let person: MessageRow | undefined
-  let name = ''
+/** What was said in groups. A document of its own, and never part of the chat with one of them. */
+function* groupChats(db: Db, id: number | null = null): Generator<Doc> {
+  const rows = db
+    .prepare(
+      `SELECT m.id, g.id AS groupId, g.name AS groupName, p.id AS personId, p.name, g.source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
+       FROM messages m JOIN groups g ON g.id = m.group_id JOIN people p ON p.id = m.person_id
+       WHERE (?1 IS NULL OR g.id = ?1) AND m.clean_body <> '' AND ${openGroup('g.id')} ORDER BY g.id, m.sent_at, m.id`,
+    )
+    .iterate(id) as Iterable<MessageRow>
+  yield* chunks(rows)
+}
+
+/** Chats, cut where they went quiet or got long. Only the last chunk changes when new messages arrive. */
+function* chunks(rows: Iterable<MessageRow>): Generator<Doc> {
+
+  /** Any message of the chat */
+  let chat: MessageRow | undefined
   let chunk: Piece[] = []
   let size = 0
   /** Whether the first piece is a repeat from the chunk before. */
   let repeats = false
 
   const finish = (): Doc[] => {
-    if (!person || !chunk.some((c) => hasWords(c.words))) return []
+    if (!chat || !chunk.some((c) => hasWords(c.words))) return []
     const [first, last] = [chunk[0].at, chunk.at(-1)!.at]
+    const { groupId, groupName, personId, source } = chat
+    const from = chunk[repeats ? 1 : 0].key
     return [{
-      key: `chat:${person.personId}:${chunk[repeats ? 1 : 0].key}`,
-      kind: 'conversation', scope: person.source, personId: person.personId,
-      title: `Chat with ${name} on ${sourceLabel(person.source)}, ${period(first, last)}`,
+      ...(groupId === null
+        ? { key: `chat:${personId}:${from}`, personId, title: `Chat with ${label(chat.name)} on ${sourceLabel(source)}, ${period(first, last)}` }
+        : { key: `group:${groupId}:${from}`, groupId, title: `Group ${label(groupName!)} on ${sourceLabel(source)}, ${period(first, last)}` }),
+      kind: 'conversation', scope: source,
       text: chunk.map((c) => c.block).join('\n\n'),
       firstAt: first, lastAt: last, messageIds: [...new Set(chunk.map((c) => c.id))],
     }]
   }
   for (const row of rows) {
-    if (row.personId !== person?.personId) {
+    if (!chat || row.groupId !== chat.groupId || (row.groupId === null && row.personId !== chat.personId)) {
       yield* finish()
-      person = row
-      name = label(row.name)
+      chat = row
       chunk = []
       size = 0
       repeats = false
     }
     // Checked as a whole, before cutting it could split the telling words.
     for (const [i, words] of pieces(safe(row.text), CHUNK_CHARS - 200).entries()) {
-      const block = `**${row.fromMe ? 'Me' : name}** ${day(row.sentAt)}\n${quote(words)}`
+      const block = `**${row.fromMe ? 'Me' : label(row.name)}** ${day(row.sentAt)}\n${quote(words)}`
       const piece = { id: row.id, key: i ? `${row.id}.${i}` : `${row.id}`, at: row.sentAt, words, block }
       const last = chunk.at(-1)
       const quiet = last !== undefined && Date.parse(row.sentAt) - Date.parse(last.at) > GAP_DAYS * DAY_MS
@@ -119,7 +139,7 @@ export function* profiles(db: Db, id: number | null = null): Generator<Doc> {
     .prepare(
       `SELECT f.person_id AS personId, f.kind, f.value, m.sent_at AS sentAt, coalesce(m.clean_body, '') AS text
        FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id AND m.channel = p.source
-       WHERE f.kind NOT IN ('email', 'phone', 'link') AND (?1 IS NULL OR p.id = ?1) ORDER BY m.sent_at DESC, f.id DESC`,
+       WHERE ${openGroup('m.group_id')} AND f.kind NOT IN ('email', 'phone', 'link') AND (?1 IS NULL OR p.id = ?1) ORDER BY m.sent_at DESC, f.id DESC`,
     )
     .iterate(id) as Iterable<{ personId: number; kind: string; value: string; sentAt: string; text: string }>
   for (const f of rows) {
@@ -189,14 +209,14 @@ function* notes(db: Db, id: number | null = null): Generator<Doc> {
   }
 }
 
-const hashOf = (d: Doc) => createHash('sha256').update(JSON.stringify([d.kind, d.scope, d.personId, d.title, d.text, d.firstAt, d.lastAt, d.messageIds])).digest('base64url')
+const hashOf = (d: Doc) => createHash('sha256').update(JSON.stringify([d.kind, d.scope, d.personId ?? d.groupId, d.title, d.text, d.firstAt, d.lastAt, d.messageIds])).digest('base64url')
 
 /** Stores what is new or different and removes what is no longer made. The rest keeps its vector. */
 function store(db: Db, docs: Iterable<Doc>, existing: { key: string; hash: string }[]) {
   const old = new Map(existing.map((d) => [d.key, d.hash]))
   const upsert = db.prepare(`
-    INSERT INTO documents (key, kind, scope, person_id, insight_id, note_id, title, body, hash, tokens, first_at, last_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO documents (key, kind, scope, person_id, insight_id, note_id, title, body, hash, tokens, first_at, last_at, group_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (key) DO UPDATE SET scope = excluded.scope, person_id = excluded.person_id, title = excluded.title, body = excluded.body,
       hash = excluded.hash, tokens = excluded.tokens, first_at = excluded.first_at, last_at = excluded.last_at
     RETURNING id`)
@@ -213,7 +233,7 @@ function store(db: Db, docs: Iterable<Doc>, existing: { key: string; hash: strin
     result.changed++
     const body = d.text ? `# ${d.title}\n\n${d.text}` : `# ${d.title}`
     const { id } = upsert.get(
-      d.key, d.kind, d.scope, d.personId ?? null, d.insightId ?? null, d.noteId ?? null, d.title, body, hash, estimateTokens(body), d.firstAt ?? null, d.lastAt ?? null,
+      d.key, d.kind, d.scope, d.personId ?? null, d.insightId ?? null, d.noteId ?? null, d.title, body, hash, estimateTokens(body), d.firstAt ?? null, d.lastAt ?? null, d.groupId ?? null,
     ) as { id: number }
     unlink.run(id)
     for (const message of d.messageIds ?? []) link.run(id, message)
@@ -228,6 +248,7 @@ export function buildDocuments(db: Db) {
     const all = function* () {
       yield* profiles(db)
       yield* conversations(db)
+      yield* groupChats(db)
       yield* insights(db)
       yield* notes(db)
     }
@@ -235,9 +256,9 @@ export function buildDocuments(db: Db) {
   })
 }
 
-const ONE = { PERSON: [profiles, 'person_id', 'profile'], INSIGHT: [insights, 'insight_id', 'insight'], NOTE: [notes, 'note_id', 'note'] } as const
+const ONE = { PERSON: [profiles, 'person_id', 'profile'], INSIGHT: [insights, 'insight_id', 'insight'], NOTE: [notes, 'note_id', 'note'], GROUP: [groupChats, 'group_id', 'conversation'] } as const
 
-/** The same for one person's profile, insight or note, right after it changed. Call it in the same transaction as the change. */
+/** The same for one person's profile, insight, note or group, right after it changed. Call it in the same transaction as the change. */
 export function rebuild(db: Db, what: keyof typeof ONE, id: number | bigint | string) {
   const [make, column, kind] = ONE[what]
   const existing = db.prepare(`SELECT key, hash FROM documents WHERE ${column} = ? AND kind = ?`).all(id, kind)

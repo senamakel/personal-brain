@@ -55,8 +55,8 @@ export function mergePeople(db: Db, from: number, into: number) {
     AND ((o.source_id = ?1 AND o.target_id = c.target_id) OR (o.target_id = ?1 AND o.source_id = c.source_id))), 0)) WHERE ?2 IN (source_id, target_id)`).run(from, into)
   // A job that still waits, or that is running with half of the messages, has to run for both.
   const waiting = db.prepare("SELECT kind FROM jobs WHERE person_id = ? AND status IN ('queued', 'running')").all(from) as { kind: string }[]
-  // Documents are made again from the messages.
-  db.prepare("DELETE FROM documents WHERE person_id IN (?, ?) AND kind <> 'insight'").run(from, into)
+  // These are made again from the messages.
+  db.prepare("DELETE FROM documents WHERE person_id = ? AND kind <> 'insight'").run(from)
 
   const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'").all() as { name: string }[]
   for (const { name } of tables)

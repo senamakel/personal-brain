@@ -30,7 +30,7 @@ const kindsFor = (job: JobKind) => Object.keys(TRIGGERS).filter((k) => TRIGGERS[
  * Queues the agents interested in a new fact. A job that is already waiting covers it. What somebody wrote in a
  * group is not addressed to you, so there is nothing to follow up on.
  */
-export function enqueueFor(db: Db, personId: number, factKind: string, { now = Date.now(), group = false } = {}) {
+export function enqueueFor(db: Db, personId: number, factKind: string, now = Date.now(), group = false) {
   const upsert = db.prepare(`
     INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE ?1 <> 'matchmaker' OR ${worthMatching('?2')}
     ON CONFLICT (kind, person_id) DO UPDATE SET

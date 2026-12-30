@@ -213,7 +213,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
             if (groupId !== null && fromMe) continue
             const { changes } = insertFact.run(personId, id, f.kind, f.value, extractor.model)
             result.facts += Number(changes)
-            if (changes) enqueueFor(db, personId, f.kind, { group: groupId !== null })
+            if (changes) enqueueFor(db, personId, f.kind, Date.now(), groupId !== null)
           }
           for (const m of chunk) markDone.run(m.id)
         })
