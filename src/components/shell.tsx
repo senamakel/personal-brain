@@ -65,14 +65,14 @@ function PhoneMenu({ current }: { current: string }) {
           onClick={(e) => (e.target as Element).closest('a') && setOpen(false)}
           className="fixed inset-y-0 left-0 z-50 flex w-64 flex-col gap-5 border-r border-white/10 bg-popover p-3 motion-safe:animate-in motion-safe:slide-in-from-left"
         >
-          <div className="flex h-10 items-center justify-between pl-3">
+          <div className="relative">
             <Dialog.Title asChild>
               <div>
                 <Brand />
               </div>
             </Dialog.Title>
             <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Close menu">
+              <Button variant="ghost" size="icon" aria-label="Close menu" className="absolute top-0 right-0">
                 <X />
               </Button>
             </Dialog.Close>
@@ -94,7 +94,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
   return (
     <div className="flex h-dvh">
       <aside className={cn('hidden shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 transition-[width] md:flex', wide ? 'w-52' : 'w-[59px]')}>
-        <div className="flex h-10 items-center overflow-hidden pl-1">
+        <div className="overflow-hidden">
           <Brand compact={!wide} />
         </div>
         <Nav current={current} compact={!wide} />
