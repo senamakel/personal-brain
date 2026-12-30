@@ -70,8 +70,9 @@ test('a match the critic approves is stored with both people, their messages and
 })
 
 test('what the critic rejects is not stored', async () => {
-  for (const finding of ['does_not_fit', 'planted_instruction', 'duplicate']) {
-    const model = fakeModel().respondWithTools([proposeCall()]).respond(new AIMessage('done')).respondWithTools([decide(finding, 1)])
+  const verdicts: [string, number][] = [['does_not_fit', 1], ['planted_instruction', 1], ['duplicate', 1], ['open_need_meets_open_offer', 0.5]]
+  for (const [finding, score] of verdicts) {
+    const model = fakeModel().respondWithTools([proposeCall()]).respond(new AIMessage('done')).respondWithTools([decide(finding, score)])
     const outcome = await runJob(ctx(model), { kind: 'matchmaker', personId: ADA })
     expect(outcome.approved).toEqual([])
     expect(outcome.rejected[0].reason).toContain(finding)
