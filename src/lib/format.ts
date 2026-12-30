@@ -19,6 +19,13 @@ export const duration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : ms
 /** SQLite writes UTC as "2026-12-30 10:00:00", which browsers would read as local time. */
 export const toDate = (at: string) => new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(at) ? `${at.replace(' ', 'T')}Z` : at)
 
+export const dateOf = (at: string) => toDate(at).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })
+/** Counts days for longer than ago() does, because for a need the difference between 20 and 50 days matters. */
+export function daysAgo(at: string) {
+  const days = Math.floor((Date.now() - toDate(at).getTime()) / 86_400_000)
+  return days >= 1 && days < 100 ? (days === 1 ? 'yesterday' : `${days} days ago`) : days === 0 ? 'today' : ago(at)
+}
+
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 31_557_600],

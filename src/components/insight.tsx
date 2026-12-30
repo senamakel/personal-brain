@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Check, ChevronDown, RotateCcw, X } from 'lucide-react'
+import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
 import { InsightIcon } from '@/components/kind-icon'
 import { Answer, Meter, Note } from '@/components/panel'
@@ -7,6 +8,7 @@ import { PersonLink } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceIcon } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
+import { When } from '@/components/when'
 import type { Insight, Message, PersonRef } from '@/lib/api'
 import { ago, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -33,14 +35,14 @@ export const People = ({ people }: { people: Insight['people'] }) => (
 
 const typeName = (createdBy: string) => createdBy.charAt(0).toUpperCase() + createdBy.slice(1)
 
-export function Score({ value }: { value: number }) {
+export function Score({ value, label = 'Score' }: { value: number; label?: string }) {
   return (
     <span className="flex w-10 shrink-0 flex-col gap-1.5 pt-0.5">
       <span className="text-sm leading-none font-semibold tabular-nums">
-        <span className="sr-only">Score </span>
+        <span className="sr-only">{label} </span>
         {Math.round(value * 100)}
       </span>
-      <Meter value={value} label="Score" className="h-1" />
+      <Meter value={value} label={label} className="h-1" />
     </span>
   )
 }
@@ -48,7 +50,7 @@ export function Score({ value }: { value: number }) {
 export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (insight: Insight, status: string | null) => void }) {
   const editProps = useBrain((s) => s.editProps)
   const [open, setOpen] = useState(false)
-  const { id, title, body, score, createdBy, createdAt, messageIds, people, props } = insight
+  const { id, title, body, score, createdBy, createdAt, evidenceAt, messageIds, people, props } = insight
   const status = typeof props.status === 'string' ? props.status : null
   const move = async (to: string | null) => {
     if (await editProps('INSIGHT', id, () => ({ status: to }))) onMoved(insight, to)
@@ -60,7 +62,7 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
         <Score value={score} />
         <div className="min-w-0 flex-1">
           <h3 className="font-medium text-pretty break-words">{title}</h3>
-          <p className="mt-0.5 max-w-3xl text-sm text-pretty break-words text-muted-foreground">{body}</p>
+          <p className="mt-0.5 max-w-3xl text-sm text-pretty break-words text-muted-foreground"><LinkedText>{body}</LinkedText></p>
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5 bg-white/[0.07] px-1.5 py-0.5 text-foreground"><InsightIcon createdBy={createdBy} />{typeName(createdBy)}</span>
             {people.length > 0 && (
@@ -68,7 +70,8 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
                 <People people={people} />
               </span>
             )}
-            <span>{ago(createdAt)}</span>
+            {evidenceAt && <span>Last message <When at={evidenceAt} /></span>}
+            <span>Found {ago(createdAt)}</span>
             {tagsOf(props).map((t) => (
               <span key={t}>#{t}</span>
             ))}
@@ -77,15 +80,15 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
         <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-start">
           {status ? (
             <Button variant="outline" size="sm" onClick={() => void move(null)} aria-label={`Reopen: ${title}`}>
-              <RotateCcw /> Reopen
+              <RotateCcw className="text-again" /> Reopen
             </Button>
           ) : (
             <>
               <Button variant="outline" size="sm" onClick={() => void move('done')} aria-label={`Mark as done: ${title}`}>
-                <Check /> Done
+                <Check className="text-confirm" /> Done
               </Button>
               <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => void move('dismissed')} aria-label={`Dismiss: ${title}`}>
-                <X /> Dismiss
+                <X className="text-remove" /> Dismiss
               </Button>
             </>
           )}

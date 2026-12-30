@@ -1,7 +1,9 @@
+import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.ts'
 import { GraphQLError, GraphQLScalarType } from 'graphql'
 import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
+import { chatResolvers, chatTypes } from './chat/schema.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
 import { rebuild } from './documents/build.ts'
@@ -43,6 +45,14 @@ const typeDefs = /* GraphQL */ `
     messageId: ID
     "'rule', or the name of the model that found it"
     origin: String!
+    "When that message was sent"
+    saidAt: String
+    "From 1 down to 0 as a need, offer or plan gets older. Always 1 for other kinds."
+    freshness: Float!
+    "What they are ranked by, from 0 to 1: freshness, times how much you wrote to this person"
+    weight: Float!
+    "It is so old that it has probably passed"
+    stale: Boolean!
   }
   type Connection {
     id: ID!
@@ -74,6 +84,8 @@ const typeDefs = /* GraphQL */ `
     score: Float!
     createdBy: String!
     createdAt: String!
+    "When the newest message it is based on was sent"
+    evidenceAt: String
     tags: [String!]!
     props: Props!
   }
@@ -130,10 +142,10 @@ const typeDefs = /* GraphQL */ `
     insights(scope: String, status: String, limit: Int = 50): [Insight!]!
     "With private: false, without those tagged private. Coding agents should always ask for that."
     notes(scope: String = "world", private: Boolean): [Note!]!
-    "Newest evidence first"
-    facts(kinds: [String!], search: String, scope: String, talkedTo: Boolean, offset: Int = 0, limit: Int = 50): [Fact!]!
+    "Highest weight first, or newest first. With fresh: true, without the stale ones; with days, only what was said in that many last days."
+    facts(kinds: [String!], search: String, scope: String, talkedTo: Boolean, fresh: Boolean, days: Int, newestFirst: Boolean = false, offset: Int = 0, limit: Int = 50): [Fact!]!
     "How many facts there are with the same filters"
-    factCount(kinds: [String!], search: String, scope: String, talkedTo: Boolean): Int!
+    factCount(kinds: [String!], search: String, scope: String, talkedTo: Boolean, fresh: Boolean, days: Int): Int!
     "The agents' queue, worked through by pnpm worker"
     jobs: [JobCount!]!
   }
@@ -200,18 +212,24 @@ const PEOPLE = 'SELECT * FROM people'
 const CONNECTIONS = 'SELECT id, source_id AS source, target_id AS target, kind, strength FROM connections'
 const MESSAGES = 'SELECT m.id, m.person_id AS personId, m.channel, m.from_me AS fromMe, m.body, m.sent_at AS sentAt FROM messages m'
 const INSIGHTS = `SELECT id, person_id AS personId, message_id AS messageId, title, body, score,
-  created_by AS createdBy, created_at AS createdAt, props FROM insights`
+  created_by AS createdBy, created_at AS createdAt, props,
+  (SELECT max(m.sent_at) FROM insight_messages c JOIN messages m ON m.id = c.message_id WHERE c.insight_id = insights.id) AS evidenceAt FROM insights`
 const NOTES = 'SELECT id, scope, kind, title, body, done, created_at AS createdAt, props FROM notes'
-const FACTS = `SELECT f.id, f.person_id AS personId, f.message_id AS messageId, f.kind, f.value, f.origin
-  FROM facts f LEFT JOIN messages m ON m.id = f.message_id`
+const FRESHNESS = freshnessSql('f.kind', 'm.sent_at')
+const FACTS = `SELECT f.id, f.person_id AS personId, f.message_id AS messageId, f.kind, f.value, f.origin, m.sent_at AS saidAt, ${FRESHNESS} AS freshness,
+  ${weightSql(FRESHNESS, 'coalesce(mine.n, 0)')} AS weight
+  FROM facts f LEFT JOIN messages m ON m.id = f.message_id
+  LEFT JOIN (SELECT person_id, count(*) AS n FROM messages WHERE from_me = 1 GROUP BY person_id) mine ON mine.person_id = f.person_id`
 
-/** Takes ?1 kinds, ?2 search, ?3 scope and ?4 talkedTo. */
+/** Takes ?1 kinds, ?2 search, ?3 scope, ?4 talkedTo, ?5 fresh and ?6 days. */
 const FACT_FILTER = `(?1 IS NULL OR f.kind IN (SELECT value FROM json_each(?1)))
   AND (?2 IS NULL OR instr(lower(f.value), lower(?2)) > 0)
   AND (?3 IS NULL OR f.person_id IN (SELECT id FROM people WHERE source = ?3))
-  AND (?4 IS NULL OR (f.person_id IN (SELECT person_id FROM messages WHERE from_me = 1)) = ?4)`
-const factArgs = ({ kinds, search, scope, talkedTo }: Row) => [
-  kinds ? JSON.stringify(kinds) : null, search || null, scope ?? null, toFlag(talkedTo),
+  AND (?4 IS NULL OR (f.person_id IN (SELECT person_id FROM messages WHERE from_me = 1)) = ?4)
+  AND (?5 IS NULL OR (${FRESHNESS} >= ${STALE_BELOW}) = ?5)
+  AND (?6 IS NULL OR julianday(m.sent_at) >= julianday('now') - ?6)`
+const factArgs = ({ kinds, search, scope, talkedTo, fresh, days }: Row) => [
+  kinds ? JSON.stringify(kinds) : null, search || null, scope ?? null, toFlag(talkedTo), toFlag(fresh), days ?? null,
 ]
 
 const isProps = (value: unknown): value is Props => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -242,8 +260,8 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, documentTypes, pipelineTypes, sourceTypes, usageTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db), usageResolvers(db), {
+    typeDefs: [typeDefs, dashboardTypes, documentTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes],
+    resolvers: [dashboardResolvers(db), documentResolvers(db), usageResolvers(db), chatResolvers(db), {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -272,17 +290,17 @@ export function buildSchema(db: Db) {
         insights: (_: unknown, { scope, status, limit }: Row) =>
           all(
             `${INSIGHTS} WHERE ${INSIGHT_IN_SCOPE} AND (?2 IS NULL OR coalesce(props ->> '$.status', 'open') = ?2)
-             ORDER BY score DESC, (SELECT max(m.sent_at) FROM insight_messages c JOIN messages m ON m.id = c.message_id WHERE c.insight_id = insights.id) DESC, id DESC LIMIT ?3`,
+             ORDER BY ${insightWeightSql('score', 'coalesce(evidenceAt, created_at)')} DESC, evidenceAt DESC, id DESC LIMIT ?3`,
             scope ?? null,
             status ?? null,
             clamp(limit),
           ),
         facts: (_: unknown, args: Row) =>
           all(
-            `${FACTS} WHERE ${FACT_FILTER} ORDER BY m.sent_at DESC, f.id DESC LIMIT ?5 OFFSET ?6`,
+            `${FACTS} WHERE ${FACT_FILTER} ORDER BY ${args.newestFirst ? '' : 'weight DESC,'} m.sent_at DESC, f.id DESC LIMIT ?7 OFFSET ?8`,
             ...factArgs(args), clamp(args.limit), toOffset(args.offset),
           ),
-        factCount: (_: unknown, args: Row) => get(`SELECT count(*) AS n FROM facts f WHERE ${FACT_FILTER}`, ...factArgs(args))!.n,
+        factCount: (_: unknown, args: Row) => get(`SELECT count(*) AS n FROM facts f LEFT JOIN messages m ON m.id = f.message_id WHERE ${FACT_FILTER}`, ...factArgs(args))!.n,
         pipelines: () => pipelines(db),
         sources: () => sources(db),
         strayImports: () => strayImports(db),
@@ -298,7 +316,9 @@ export function buildSchema(db: Db) {
           all(`${INSIGHTS} WHERE id IN (SELECT insight_id FROM insight_people WHERE person_id = ?) ORDER BY score DESC`, p.id),
         facts: (p: Row) => all(`${FACTS} WHERE f.person_id = ? ORDER BY f.kind, m.sent_at DESC`, p.id),
       },
-      Fact: { person: (f: Row) => personById(f.personId) },
+      Fact: {
+        stale: (f: Row) => (f.freshness as number) < STALE_BELOW,
+        person: (f: Row) => personById(f.personId) },
       Message: {
         person: (m: Row) => personById(m.personId),
         fromMe: (m: Row) => Boolean(m.fromMe),

@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { ColumnChart, COST, RECEIVED, SENT, type Series } from '@/components/charts'
+import { LangfuseStatus } from '@/components/langfuse-status'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, Chip, LINK, Note, PageHeader, Panel, Total } from '@/components/panel'
 import { PersonLink } from '@/components/person'
@@ -21,12 +22,12 @@ type Traced = {
   url: string; since: string | null; medianLatency: number | null; p95Latency: number | null
   unpriced: number; insights: number; groups: Group[]; series: Point[]; costliest: Call[]; failed: Call[]
 }
-type Untraced = { jobs: number; tokens: number; cost: number; messages: number }
+type Untraced = { jobs: number; tokens: number; cost: number; messages: number; answers: number; answersCost: number }
 type UsageData = { status: 'ready' | 'off' | 'down' | 'refused'; problem: string | null; traced: Traced | null; untraced: Untraced }
 
 const CALL = 'id url agent model source person { id name } at latency tokens cost error'
 const USAGE = `query ($range: UsageRange, $scope: String) { usage(range: $range, scope: $scope) {
-  status problem untraced { jobs tokens cost messages }
+  status problem untraced { jobs tokens cost messages answers answersCost }
   traced {
     url since medianLatency p95Latency unpriced insights
     groups { stage agent model source calls errors inputTokens outputTokens cost }
@@ -37,7 +38,7 @@ const USAGE = `query ($range: UsageRange, $scope: String) { usage(range: $range,
 const REFRESH_MS = 15_000
 
 const NAMES: Record<string, string> = {
-  extract: 'Extract facts', agents: 'Find insights',
+  extract: 'Extract facts', embed: 'Embed', search: 'Search by meaning', agents: 'Find insights', chat: 'Chat',
   'fact-extractor': 'Fact extractor', matchmaker: 'Matchmaker', 'follow-up': 'Follow-up', 'second-look': 'Second look', critic: 'Critic',
 }
 const nameOf = (key: string) => NAMES[key] ?? key
@@ -63,6 +64,7 @@ export function Usage() {
       <Answer query={query} className="flex flex-col gap-3">
         {({ usage }) => (
           <>
+            {usage.traced && <LangfuseStatus />}
             {usage.traced ? <Numbers traced={usage.traced} range={range} /> : <Missing status={usage.status} problem={usage.problem} />}
             <NotCounted untraced={usage.untraced} />
           </>
@@ -180,7 +182,7 @@ const Calls = ({ title, calls, empty, langfuse }: { title: string; calls: Call[]
     title={title}
     action={
       <a href={langfuse} target="_blank" rel="noreferrer" className={cn(LINK, 'flex items-center gap-1 text-xs')}>
-        Langfuse <ExternalLink aria-hidden className="size-3" />
+        Langfuse <ExternalLink aria-hidden className="size-3 text-edit" />
       </a>
     }
   >
@@ -223,14 +225,19 @@ const Calls = ({ title, calls, empty, langfuse }: { title: string; calls: Call[]
 )
 
 /** Never mixed into the other numbers: nobody knows when this was, or what the reading cost. */
-function NotCounted({ untraced: { jobs, tokens, cost, messages } }: { untraced: Untraced }) {
-  if (jobs === 0 && messages === 0) return null
+function NotCounted({ untraced: { jobs, tokens, cost, messages, answers, answersCost } }: { untraced: Untraced }) {
+  if (jobs === 0 && messages === 0 && answers === 0) return null
   return (
     <Panel title="Not in Langfuse">
       {jobs > 0 && (
         <Note>
           Agent jobs that ran without Langfuse: <strong className="font-medium text-foreground">{dollars(cost)}</strong> and {short(tokens)} tokens over{' '}
           {plural(jobs, 'job')}, all time. Only the total per job was stored, so there is no date, model or trace, and it is not counted anywhere else here.
+        </Note>
+      )}
+      {answers > 0 && (
+        <Note>
+          Chat answers without Langfuse: <strong className="font-medium text-foreground">{dollars(answersCost)}</strong> for {plural(answers, 'answer')}, all time.
         </Note>
       )}
       {messages > 0 && (

@@ -1,10 +1,10 @@
 <div align="center">
 
-# Personal Brain
+# Superbrain
 
 **Your network is a galaxy. There is gold hidden in it.**
 
-Personal Brain reads the messages you forgot about, maps everyone you know,<br />
+Superbrain reads the messages you forgot about, maps everyone you know,<br />
 and sends small AI agents to find the intros, promises and people worth your time.
 
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-ffffff?style=flat-square&labelColor=000000)](LICENSE)
@@ -22,6 +22,18 @@ and sends small AI agents to find the intros, promises and people worth your tim
 
 </div>
 
+## Let Claude set it up
+
+Open [Claude Code](https://claude.com/claude-code), or another coding agent, and paste this:
+
+```text
+Read https://raw.githubusercontent.com/senamakel/superbrain/main/llms.txt and set up Superbrain with me.
+```
+
+It goes with you from an empty folder to a dashboard with your own chats in it, and asks before anything costs money.
+This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/senamakel/superbrain/main/llms.txt)
+it gets, or do it [by hand](#try-it-in-a-minute).
+
 ## What it finds
 
 You have talked to thousands of people. Somewhere in there:
@@ -30,7 +42,7 @@ You have talked to thousands of people. Somewhere in there:
 - you **promised** something in June and never sent it
 - a message you took for a sales pitch came from a person you **would have loved to meet**
 
-Personal Brain goes through all of it, and brings back a short list. Each find is scored and comes with the
+Superbrain goes through all of it, and brings back a short list. Each find is scored and comes with the
 messages behind it, so you can check it before you act on it.
 
 > **90 · Introduce Ada to Bruno**<br />
@@ -58,14 +70,20 @@ What they need, what they offer, what the agents found, and every word you excha
 
 Pulled out of your chats and linked to who said it. People you never wrote to stay hidden until you ask.
 
+### Ask it anything
+
+"Who did I promise something?" "Which investors have I not talked to for six months?" The chat looks it up in your
+own data, links the people and messages behind every answer, and lights them up in the galaxy. It can suggest changes,
+but nothing is saved until you confirm. [How the chat works](docs/chat.md)
+
 ## Try it in a minute
 
 You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This starts a made-up network of 1,850
 people. No account, no API key, nothing sent anywhere.
 
 ```sh
-git clone https://github.com/senamakel/personal-brain.git
-cd personal-brain
+git clone https://github.com/senamakel/superbrain.git
+cd superbrain
 pnpm install
 pnpm demo      # http://localhost:5174
 ```

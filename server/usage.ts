@@ -35,7 +35,7 @@ export const usageTypes = /* GraphQL */ `
     failed: [ModelCall!]!
   }
   type UsageGroup {
-    "extract, embed, search or agents"
+    "extract, embed, search, agents or chat"
     stage: String!
     agent: String!
     model: String!
@@ -69,6 +69,9 @@ export const usageTypes = /* GraphQL */ `
     cost: Float!
     "Messages a model read before tracing started. What that cost was never stored."
     messages: Int!
+    "Chat answers, which belong to no source"
+    answers: Int!
+    answersCost: Float!
   }
   extend type Query {
     usage(range: UsageRange = MONTH, scope: String): Usage!
@@ -211,7 +214,13 @@ export function untraced(db: Db, scope: string | null, since: string | null) {
        AND EXISTS (SELECT 1 FROM facts WHERE origin NOT IN ('rule', 'demo'))`,
     )
     .get(scope, since) as { n: number }
-  return { ...jobs, messages: n }
+  const chat = db
+    .prepare(
+      `SELECT count(*) AS answers, coalesce(sum(max(cost - traced_cost, 0)), 0) AS answersCost
+       FROM chat_usage WHERE tokens > traced_tokens AND ?1 IS NULL`,
+    )
+    .get(scope) as { answers: number; answersCost: number }
+  return { ...jobs, messages: n, ...chat }
 }
 
 const foundBetween = (db: Db, from: string, scope: string | null) =>

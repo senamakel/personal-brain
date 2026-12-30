@@ -6,7 +6,7 @@ export type LangfuseDay = {
   traced: { last: { at: string } | null; groups: { calls: number; errors: number; cost: number }[] } | null
 }
 
-/** What the sidebar says about Langfuse and the last 24 hours. */
+/** What the Usage page says about Langfuse and the last 24 hours. */
 export function describe({ status, problem, traced }: LangfuseDay): { level: 'good' | 'warn' | 'bad' | 'off'; title: string; lines: string[] } {
   if (status === 'off') return { level: 'off', title: 'Langfuse not set up', lines: ['Model calls aren\'t recorded'] }
   if (status === 'down') return { level: 'bad', title: 'Langfuse is down', lines: ['Model calls aren\'t recorded'] }

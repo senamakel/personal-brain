@@ -65,7 +65,7 @@ export function Answer<T>({ query, children, className }: { query: Query<T>; chi
       <div role="alert" className="flex flex-col items-start gap-3 border border-destructive/30 p-4 text-sm">
         <p>This didn't load. {query.error}</p>
         <Button variant="outline" size="sm" onClick={retry}>
-          <RotateCw /> Try again
+          <RotateCw className="text-again" /> Try again
         </Button>
       </div>
     )

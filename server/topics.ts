@@ -22,13 +22,13 @@ const MIN_PEOPLE = 3
 
 export type Topic = { name: string; people: string[] }
 
-/** Each person is in one topic at most: their own "topic" property, or else what most of their facts are about. */
-export function topics(db: Db): Topic[] {
+/** Each person is in one topic at most: their own "topic" property, or else what most of their facts are about. `schema` is where the tables are. */
+export function topics(db: Db, schema: 'main' | 'brain' = 'main'): Topic[] {
   const rows = db
     .prepare(
       `SELECT p.id, p.props, json_array(p.role, p.company) AS job,
-         (SELECT json_group_array(value) FROM facts WHERE person_id = p.id AND kind NOT IN ('email', 'phone', 'link', 'location', 'relationship')) AS facts
-       FROM people p WHERE NOT (p.source = 'manual' AND p.external_id IS 'me')`,
+         (SELECT json_group_array(value) FROM ${schema}.facts WHERE person_id = p.id AND kind NOT IN ('email', 'phone', 'link', 'location', 'relationship')) AS facts
+       FROM ${schema}.people p WHERE NOT (p.source = 'manual' AND p.external_id IS 'me')`,
     )
     .all() as { id: number; props: string; job: string; facts: string }[]
   const found = new Map<string, Topic & { chosen: boolean }>()
