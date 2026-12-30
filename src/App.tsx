@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ChatPage } from '@/chat/panel'
 import { PersonDrawer } from '@/components/person-drawer'
 import { PAGES, Shell } from '@/components/shell'
 import { useRoute } from '@/lib/router'
@@ -12,7 +13,7 @@ import { Usage } from '@/pages/usage'
 import { World } from '@/pages/world'
 import { useBrain } from '@/store'
 
-const VIEWS: Record<string, () => React.ReactNode> = { insights: Insights, people: People, signals: Signals, world: World, sources: Sources, pipelines: Pipelines, usage: Usage }
+const VIEWS: Record<string, () => React.ReactNode> = { chat: ChatPage, insights: Insights, people: People, signals: Signals, world: World, sources: Sources, pipelines: Pipelines, usage: Usage }
 
 export default function App() {
   const load = useBrain((s) => s.load)

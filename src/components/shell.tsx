@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Database, Gauge, Lightbulb, Menu, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
+import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
+import { ChatButton, ChatPanel } from '@/chat/panel'
+import { useChatPanel } from '@/chat/state'
 import { GlobalSearch } from '@/components/global-search'
 import { LangfuseStatus } from '@/components/langfuse-status'
 import { ScopeSwitcher } from '@/components/scope-switcher'
@@ -11,6 +13,7 @@ import { useBrain } from '@/store'
 
 export const PAGES = [
   { path: '', name: 'Overview', icon: Orbit },
+  { path: 'chat', name: 'Chat', icon: MessageCircle },
   { path: 'insights', name: 'Insights', icon: Lightbulb },
   { path: 'people', name: 'People', icon: Users },
   { path: 'signals', name: 'Signals', icon: Radio },
@@ -92,6 +95,9 @@ function PhoneMenu({ current }: { current: string }) {
 export function Shell({ current, children }: { current: string; children: ReactNode }) {
   const wide = useBrain((s) => s.sidebarOpen)
   const error = useBrain((s) => s.error)
+  // On its own page the chat needs no panel.
+  const fullPage = current === 'chat'
+  const asking = useChatPanel((s) => s.open) && !fullPage
   return (
     <div className="flex h-dvh">
       <aside className={cn('hidden shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 transition-[width] md:flex', wide ? 'w-52' : 'w-[59px]')}>
@@ -112,17 +118,21 @@ export function Shell({ current, children }: { current: string; children: ReactN
           {wide ? <PanelLeftClose /> : <PanelLeftOpen />}
         </Button>
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div inert={asking && !wideEnough} className="flex min-w-0 flex-1 flex-col">
         <div className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-background px-3 md:justify-between md:px-3">
           <PhoneMenu current={current} />
           <GlobalSearch />
-          <ScopeSwitcher />
+          <div className="flex items-center gap-2">
+            {!fullPage && <ChatButton />}
+            <ScopeSwitcher />
+          </div>
         </div>
         {/* A page starts at its top, so each gets its own scroll container. */}
         <main key={current} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
-          <div className="mx-auto flex max-w-[1500px] flex-col gap-2 p-2 pb-10 md:p-3">{children}</div>
+          {fullPage ? children : <div className="mx-auto flex max-w-[1500px] flex-col gap-2 p-2 pb-10 md:p-3">{children}</div>}
         </main>
       </div>
+      {!fullPage && <ChatPanel />}
       {/* Above everything, because the drawer covers most of a phone. */}
       {error && (
         <div role="alert" className="fixed inset-x-3 top-3 z-[60] mx-auto flex max-w-lg items-center gap-3 border border-destructive/40 bg-[#2a1418] py-2 pr-2 pl-4 text-sm shadow-2xl shadow-black/60">
