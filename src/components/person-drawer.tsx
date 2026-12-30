@@ -53,7 +53,7 @@ function Body({ id }: { id: string }) {
   return (
     <>
       <DrawerHeader
-        icon={<Initials name={person?.nameSource === 'none' ? '?' : (person?.name ?? '')} className="size-11 text-sm" />}
+        icon={<Initials name={person?.name ?? ''} className="size-11 text-sm" />}
         title={person?.name ?? (query.data ? 'Nobody here' : 'Loading')}
         action={person && !person.isMe && <Rename id={id} name={person.nameSource === 'none' ? '' : person.name} />}
       >

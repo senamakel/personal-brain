@@ -2,6 +2,7 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js/min'
 import { GraphQLError } from 'graphql'
 import { clamp, toOffset } from './dashboard.ts'
 import type { Db } from './db.ts'
+import { parseProps, tagsOf } from './props.ts'
 
 /** For a query on messages: not from a group you tagged #private. Every query that can end up at a model needs it. */
 export const openGroup = (groupId: string) =>
@@ -82,6 +83,8 @@ export function groupResolvers(db: Db, MESSAGES: string) {
       group: (_: unknown, { id }: Row) => byId(id),
     },
     Group: {
+      props: (g: Row) => parseProps(g.props),
+      tags: (g: Row) => tagsOf(parseProps(g.props)),
       memberCount: (g: Row) => g.members,
       members: (g: Row) => all('SELECT p.* FROM people p JOIN group_members ON person_id = p.id WHERE group_id = ? ORDER BY p.name COLLATE NOCASE, p.id', g.id),
       messages: (g: Row, { limit }: Row) => all(`${MESSAGES} WHERE m.group_id = ? ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`, g.id, clamp(limit)),
