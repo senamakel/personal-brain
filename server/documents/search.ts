@@ -1,0 +1,126 @@
+import type { Db } from '../db.ts'
+import type { Kind } from './build.ts'
+import { createEmbedder, type Embedder } from './client.ts'
+import { embedConfig } from './config.ts'
+import { hasVectors, nearest } from './index-cache.ts'
+import { cleaned, safe } from './text.ts'
+
+export type SearchOptions = {
+  query: string
+  scope?: string | null
+  person?: number | string | null
+  kinds?: Kind[] | null
+  limit?: number
+  /** More conditions on documents d, for the agents. Never from user input. */
+  where?: string
+}
+export type Hit = {
+  id: number
+  kind: Kind
+  scope: string | null
+  personId: number | null
+  title: string
+  body: string
+  snippet: string
+  /** 1 if it is first by both words and meaning */
+  score: number
+  byWords: boolean
+  byMeaning: boolean
+  messageIds: number[]
+  firstAt: string | null
+  lastAt: string | null
+}
+
+/** Taken from each list before they are merged */
+const CANDIDATES = 50
+/** Reciprocal rank fusion with its usual constant. It needs only the order, as the two kinds of score can't be compared. */
+const RANK_OFFSET = 60
+const SNIPPET_CHARS = 240
+const QUERY_CHARS = 1_000
+const QUERY_TIMEOUT_MS = 6_000
+
+/** Two letters are enough here, for "AI" and "VC". Longer words also match with another ending. */
+const wordsOf = (query: string) => [...new Set(query.toLowerCase().match(/[\p{L}\p{M}\p{N}]{2,}/gu))].slice(0, 20)
+const stem = (word: string) => (word.length < 5 ? word : word.slice(0, Math.max(4, Math.ceil(word.length * 0.7))))
+
+/** The part of a document that has the most of the words, without its heading and marks. */
+export function snippetOf(body: string, words: string[]) {
+  const parts = body.replace(/^# .*\n*/, '').split(/\n\n(?=\*\*)/)
+  const hits = (part: string) => words.filter((w) => part.toLowerCase().includes(stem(w))).length
+  const best = parts.reduce((a, b) => (hits(b) > hits(a) ? b : a))
+  const text = best.replace(/^\*\*(.*?)\*\* \d{4}-\d\d-\d\d$/m, '$1:').replace(/^> ?/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
+  // Start near the first word, not at the top of a long message.
+  const first = Math.min(...words.map((w) => text.toLowerCase().indexOf(stem(w))).filter((i) => i >= 0), text.length)
+  const from = first < text.length && first > SNIPPET_CHARS * 0.7 ? text.lastIndexOf(' ', first - 60) + 1 : 0
+  return `${from ? '…' : ''}${text.slice(from, from + SNIPPET_CHARS)}${text.length > from + SNIPPET_CHARS ? '…' : ''}`
+}
+
+/** Searches documents by words, and by meaning if given the query's vector. */
+export function searchDocuments(db: Db, options: SearchOptions, embedder?: Pick<Embedder, 'model' | 'dimensions'>, vector?: Float32Array | null): Hit[] {
+  const { query, scope = null, person = null, kinds = null, limit = 10, where = 'true' } = options
+  const filter = `(?1 IS NULL OR d.scope = ?1) AND (?3 IS NULL OR d.kind IN (SELECT value FROM json_each(?3))) AND ${where}
+    AND (?2 IS NULL OR d.person_id = ?2 OR d.insight_id IN (SELECT insight_id FROM insight_people WHERE person_id = ?2))`
+  const args = [scope, person, kinds ? JSON.stringify(kinds) : null]
+  const words = wordsOf(query)
+  // OR, so that a whole sentence finds something. The rarest words count most.
+  const fts = words.map((w) => (w.length < 5 ? `"${w}"` : `"${stem(w)}"*`)).join(' OR ')
+  const ids = (sql: string, ...more: (string | number)[]) => (db.prepare(sql).all(...args, ...more) as { id: number }[]).map((r) => r.id)
+
+  const byWords = fts
+    ? ids(`SELECT d.id FROM documents_fts f JOIN documents d ON d.id = f.rowid WHERE documents_fts MATCH ?4 AND ${filter} ORDER BY f.rank LIMIT ${CANDIDATES}`, fts)
+    : []
+  const everything = scope === null && person === null && !kinds && where === 'true'
+  const byMeaning = embedder && vector
+    ? nearest(db, embedder, vector, CANDIDATES, everything ? null : new Set(ids(`SELECT d.id FROM documents d WHERE ${filter}`)))
+    : []
+
+  const scores = new Map<number, number>()
+  for (const list of [byWords, byMeaning]) list.forEach((id, i) => scores.set(id, (scores.get(id) ?? 0) + (RANK_OFFSET + 1) / (RANK_OFFSET + 1 + i) / 2))
+  const best = [...scores].sort((a, b) => b[1] - a[1]).slice(0, limit)
+  const read = db.prepare(
+    `SELECT id, kind, scope, person_id AS personId, title, body, first_at AS firstAt, last_at AS lastAt,
+       (SELECT json_group_array(message_id) FROM document_messages WHERE document_id = d.id) AS messageIds FROM documents d WHERE id = ?`,
+  )
+  const [inWords, inMeaning] = [new Set(byWords), new Set(byMeaning)]
+  return best.map(([id, score]) => {
+    const row = read.get(id) as Omit<Hit, 'messageIds'> & { messageIds: string }
+    return { ...row, messageIds: JSON.parse(row.messageIds), snippet: snippetOf(row.body, words), score, byWords: inWords.has(id), byMeaning: inMeaning.has(id) }
+  })
+}
+
+/** Search by meaning as it is set up now, or null if it isn't: no key, or "pnpm embed" never ran with this model. */
+export function meaningSearch(db: Db, env = process.env) {
+  const config = embedConfig(env)
+  if (!config || !hasVectors(db, config)) return null
+  return createEmbedder(config)
+}
+
+const asked = new Map<string, Float32Array>()
+const MAX_ASKED = 200
+
+/** The query's vector, or null if the service doesn't answer: words alone will do then. Contact details in it stay here. */
+export async function embedQuery(embedder: Embedder, query: string, signal?: AbortSignal) {
+  const text = safe(cleaned(query)).slice(0, QUERY_CHARS)
+  if (!/\p{L}{2}/u.test(text.replace(/\[\w+\]/g, ''))) return null
+  const key = `${embedder.model} ${embedder.dimensions} ${text}`
+  let vector = asked.get(key)
+  if (!vector) {
+    try {
+      const { vectors: [found] } = await embedder.embed([text], { use: 'query', attempts: 1, timeout: QUERY_TIMEOUT_MS, signal })
+      if (found instanceof Error) throw found
+      vector = found
+    } catch (err) {
+      if (signal?.aborted) throw err
+      console.warn('Searching by words only:', err instanceof Error ? err.message : err)
+      return null
+    }
+    if (asked.size >= MAX_ASKED) asked.delete(asked.keys().next().value!)
+    asked.set(key, vector)
+  }
+  return vector
+}
+
+/** Words and meaning if possible, otherwise words alone. */
+export async function search(db: Db, options: SearchOptions, embedder = meaningSearch(db)) {
+  return searchDocuments(db, options, embedder ?? undefined, embedder && (await embedQuery(embedder, options.query)))
+}

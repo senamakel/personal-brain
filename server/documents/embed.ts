@@ -5,6 +5,8 @@ import type { EmbedConfig } from './config.ts'
 /** Most models and hosts take this much at once. OpenRouter counts the whole batch against the model's context, 8K for some. */
 const BATCH = { texts: 64, tokens: 6_000 }
 
+const MAX_FAILED_BATCHES = 4
+
 type Space = Pick<EmbedConfig, 'model' | 'dimensions'>
 type Waiting = { id: number; hash: string; tokens: number }
 
@@ -64,11 +66,11 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
 
   let next = 0
   let stop = false
+  let failedInARow = 0
   const fail = (err: unknown, count: number) => {
     result.failed += count
     result.error ||= err instanceof Error ? err.message : String(err)
-    // If nothing works at all, don't pay to find that out for every batch.
-    if (err instanceof Fatal || result.saved === 0) stop = true
+    if (err instanceof Fatal) stop = true
   }
   const worker = async () => {
     while (!stop && next < todo.length) {
@@ -84,9 +86,10 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
         const { vectors, tokens, cost } = await embedder.embed(texts.map((t) => t.body))
         result.tokens += tokens
         result.cost += cost
-        const good = vectors.find((v) => !(v instanceof Error)) as Float32Array | undefined
-        dimensions ??= good?.length
-        if (good && good.length !== dimensions) throw new Fatal(`${model} gave ${good.length} dimensions, but the stored vectors have ${dimensions}`)
+        const lengths = vectors.flatMap((v) => (v instanceof Error ? [] : v.length))
+        dimensions ??= lengths[0]
+        const odd = lengths.find((n) => n !== dimensions)
+        if (odd) throw new Fatal(`${model} gave ${odd} dimensions, but the others have ${dimensions}. To change that, set EMBED_DIMENSIONS.`)
         transaction(db, () => {
           vectors.forEach((v, i) => {
             if (v instanceof Error) return
@@ -97,9 +100,13 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
         })
         const refused = vectors.filter((v) => v instanceof Error)
         if (refused.length) fail(refused[0], refused.length)
+        failedInARow = lengths.length ? 0 : failedInARow + 1
       } catch (err) {
         fail(err, texts.length)
+        failedInARow++
       }
+      // The service is down or wants something else. The rest can wait for the next run.
+      if (failedInARow >= MAX_FAILED_BATCHES) stop = true
       onProgress?.(result.saved + result.failed + result.skipped, queue.length)
     }
   }
