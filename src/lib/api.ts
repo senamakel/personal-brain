@@ -33,6 +33,9 @@ export type Insight = {
 export type Fact = { id: string; kind: string; value: string }
 export type FactWithPerson = Fact & { origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> }
 export type Contact = { messageCount: number; lastMessageAt: string | null; talkedTo: boolean }
+export type GraphPerson = Person & Contact
+/** People with something in common */
+export type Topic = { name: string; people: string[] }
 export type Activity = { month: string; sent: number; received: number }
 export type Stats = {
   people: number

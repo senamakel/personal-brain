@@ -2,6 +2,7 @@ import { GraphQLError, GraphQLScalarType } from 'graphql'
 import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
+import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
 import { isPrivate, parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
@@ -105,6 +106,13 @@ const typeDefs = /* GraphQL */ `
   type Graph {
     people: [Person!]!
     connections: [Connection!]!
+    "Biggest first. Nobody is in more than one."
+    topics: [Topic!]!
+  }
+  "People with something in common, from their facts or their 'topic' property"
+  type Topic {
+    name: String!
+    people: [ID!]!
   }
 
   type Query {
@@ -243,7 +251,7 @@ export function buildSchema(db: Db) {
           all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope ?? 'world').filter(
             (n) => wanted == null || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }) === wanted,
           ),
-        graph: () => ({ people: all(PEOPLE), connections: all(CONNECTIONS) }),
+        graph: () => ({ people: all(PEOPLE), connections: all(CONNECTIONS), topics: () => topics(db) }),
         people: (_: unknown, args: Row) => all(`${PEOPLE} WHERE ${PEOPLE_FILTER} ORDER BY name`, ...peopleArgs(args)),
         person: (_: unknown, { id }: Row) => personById(id),
         searchMessages: (_: unknown, { query, scope, limit }: Row) => {

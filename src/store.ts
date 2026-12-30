@@ -1,13 +1,14 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { gql, type Connection, type MessageHit, type Note, type Person, type Props, type Scope, type Taggable } from '@/lib/api'
+import { gql, type Connection, type GraphPerson, type MessageHit, type Note, type Props, type Scope, type Taggable, type Topic } from '@/lib/api'
 import { fromSource, matchPeople, type Network, type TagIndex } from '@/lib/filter'
 import { setParams, useRoute } from '@/lib/router'
 import { tagsOf } from '@/lib/tags'
 
 type BrainState = Network & {
   graphLoaded: boolean
+  topics: Topic[]
   /** Each person's tags. Not on the people themselves, so tagging one doesn't lay the 3D view out again. */
   tags: TagIndex
   scopes: Scope[]
@@ -34,6 +35,7 @@ type BrainState = Network & {
   editProps: (on: Taggable, id: string, change: (props: Props) => Props) => Promise<boolean>
 }
 
+const TOPICS = 'topics { name people }'
 const NOTE = 'id kind title body done props'
 
 const setProps = async (on: Taggable, id: string, props: Props) => {
@@ -70,13 +72,19 @@ export const useBrain = create<BrainState>()(
         // Changing nothing returns what is there now, which may be newer than what is on screen.
         const props = await setProps(on, id, change(await setProps(on, id, {})))
         if (on === 'NOTE') set((s) => ({ notes: s.notes.map((n) => (n.id === id ? { ...n, props } : n)) }))
-        if (on === 'PERSON') set((s) => ({ tags: new Map(s.tags).set(id, tagsOf(props)) }))
+        if (on === 'PERSON') {
+          set((s) => ({ tags: new Map(s.tags).set(id, tagsOf(props)) }))
+          // Their "topic" may have changed, which moves them to another constellation.
+          const { topics } = (await gql<{ graph: { topics: Topic[] } }>(`{ graph { ${TOPICS} } }`)).graph
+          if (JSON.stringify(topics) !== JSON.stringify(get().topics)) set({ topics })
+        }
       }
 
       return {
         people: [],
         connections: [],
         graphLoaded: false,
+        topics: [],
         tags: new Map(),
         scopes: [],
         scope: null,
@@ -107,12 +115,13 @@ export const useBrain = create<BrainState>()(
         loadGraph: async () => {
           if (get().graphLoaded) return
           try {
-            const { graph } = await gql<{ graph: { people: (Person & { tags: string[] })[]; connections: Connection[] } }>(
-              '{ graph { people { id name company role source isMe tags } connections { id source target strength } } }',
+            const { graph } = await gql<{ graph: { people: (GraphPerson & { tags: string[] })[]; connections: Connection[]; topics: Topic[] } }>(
+              `{ graph { people { id name company role source isMe tags messageCount lastMessageAt talkedTo } connections { id source target strength } ${TOPICS} } }`,
             )
             set({
               people: graph.people.map(({ tags: _, ...p }) => p),
               connections: graph.connections,
+              topics: graph.topics,
               tags: new Map(graph.people.map((p) => [p.id, p.tags])),
               graphLoaded: true,
             })
