@@ -1,7 +1,7 @@
 import { toBatch, type RawChat, type RawMessage } from '../device/chats.ts'
 import { DeviceError } from '../device/snapshot.ts'
 import type { ReadOptions } from '../device/types.ts'
-import { canonical } from './mail.ts'
+import { canonical } from '../mail/mailbox.ts'
 import type { Entry } from './zip.ts'
 
 type User = { name?: string; email?: string; user_type?: string }

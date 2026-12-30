@@ -1,7 +1,7 @@
 import { DeviceError } from '../device/snapshot.ts'
-import { Mailbox, type Place } from './mail.ts'
+import { Mailbox, type Place } from '../mail/mailbox.ts'
 import { readMbox } from './mbox.ts'
-import { Mail } from './mime.ts'
+import { Mail } from '../mail/mime.ts'
 import type { Entry } from './zip.ts'
 
 /** Where Gmail had it. Takeout writes labels in English, or in the language of the account. */

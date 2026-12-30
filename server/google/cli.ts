@@ -9,7 +9,7 @@ import type { Contact, DeviceBatch } from '../device/types.ts'
 import { readGoogleChat } from './chat.ts'
 import { readCards, readGoogleContacts } from './contacts.ts'
 import { readGmail } from './gmail.ts'
-import { canonical } from './mail.ts'
+import { canonical } from '../mail/mailbox.ts'
 import { openTakeout } from './takeout.ts'
 
 const LABELS: Record<string, string> = { gmail: 'Gmail', 'google-contacts': 'Google Contacts', 'google-chat': 'Google Chat' }

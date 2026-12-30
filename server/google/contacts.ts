@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { nameFrom, toEmail, toPhone } from '../device/people.ts'
 import { emptyDeviceBatch, type Contact } from '../device/types.ts'
 import { skip } from '../ingest/sources/types.ts'
-import { decodeQuotedPrintable } from './mime.ts'
+import { decodeQuotedPrintable } from '../mail/mime.ts'
 import type { Entry } from './zip.ts'
 
 type Card = Contact & { /** Whether you saved it, or Google did after you wrote to that address. */ saved: boolean }
