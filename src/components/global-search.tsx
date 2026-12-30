@@ -18,7 +18,7 @@ const QUERY = `query ($search: String! = "", $tag: String, $scope: String, $mess
 
 type Option = { key: string; group: string; run: () => void; content: ReactNode }
 
-/** Finds people, messages and #tags from any page. On the overview, the brain lights up what it finds. */
+/** Finds people, messages and #tags from any page. On the overview, the galaxy lights up what it finds. */
 export function GlobalSearch() {
   const search = useBrain((s) => s.search)
   const [open, setOpen] = useState(false)

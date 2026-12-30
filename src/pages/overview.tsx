@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
 import { ActivityChart, KindBars } from '@/components/charts'
 import { People, Score } from '@/components/insight'
 import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
@@ -11,13 +11,14 @@ import { SIGNAL_KINDS, SIGNALS } from '@/lib/signals'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-const NetworkGraph = lazy(() => import('@/components/network-graph'))
+const Galaxy = lazy(() => import('@/components/galaxy'))
 
-type Data = { stats: Stats; insights: Insight[]; leads: FactWithPerson[] }
+type Data = { stats: Stats; insights: Insight[]; leads: FactWithPerson[]; matches: Pick<Insight, 'people'>[] }
 const QUERY = `query ($scope: String) {
   stats(scope: $scope) { people talkedTo messages facts insights activity { month sent received } factKinds { name count } }
   insights(scope: $scope, status: "open", limit: 5) { ${INSIGHT} }
   leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { ${FACT} }
+  matches: insights(scope: $scope, status: "open", limit: 500) { people { id name } }
 }`
 
 /** Keeps the rest of the page usable if the 3D view can't start (no WebGL). */
@@ -48,13 +49,15 @@ export function Overview() {
   const selected = useRoute().params.has('person')
   const empty = data?.stats.people === 0 && !scope
 
+  const intros = useMemo(() => (data?.matches ?? []).flatMap(({ people: [a, b, ...more] }) => (b && !more.length ? [{ a: a.id, b: b.id }] : [])), [data])
+
   useEffect(() => void loadGraph(), [loadGraph])
 
   return (
     <>
       <div className="grid gap-4 md:gap-5 xl:grid-cols-3">
         <section className={cn(CARD, 'relative flex flex-col overflow-hidden bg-[#070c13] xl:col-span-2')}>
-          {/* Beside the brain where there is room, above it on a phone. */}
+          {/* Beside the galaxy where there is room, above it on a phone. */}
           <div className={cn('pointer-events-none z-10 px-5 pt-4 transition-opacity md:absolute md:p-7', selected && 'md:opacity-0')}>
             <h1 className="sr-only">Overview</h1>
             {data && !empty && (
@@ -64,23 +67,29 @@ export function Overview() {
               </p>
             )}
           </div>
-          <div className={cn('relative flex-1 md:min-h-[440px]', empty ? 'min-h-[480px]' : 'min-h-[300px]')}>
+          <div className={cn('relative flex-1 md:min-h-[540px]', empty ? 'min-h-[480px]' : 'min-h-[380px]')}>
             {graphLoaded && (
               <SceneBoundary>
                 <Suspense>
-                  <NetworkGraph leads={data?.leads ?? NO_LEADS} />
+                  <Galaxy leads={data?.leads ?? NO_LEADS} intros={intros} />
                 </Suspense>
               </SceneBoundary>
             )}
             {empty && <Welcome />}
             {!empty && (
-              <ul aria-label="Colours in the brain" className="pointer-events-none absolute bottom-4 left-5 flex gap-4 text-xs text-muted-foreground md:left-7">
+              <ul aria-label="What the galaxy shows" className="pointer-events-none absolute bottom-4 left-5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground md:left-7">
                 {SIGNAL_KINDS.map((kind) => (
                   <li key={kind} className="flex items-center gap-2">
                     <Dot kind={kind} />
                     {SIGNALS[kind].label}
                   </li>
                 ))}
+                {intros.length > 0 && (
+                  <li className="flex items-center gap-2">
+                    <span className="h-2 w-4 rounded-t-full border border-b-0 border-[#cfe3f7]" />
+                    Suggested introductions
+                  </li>
+                )}
               </ul>
             )}
           </div>
@@ -222,7 +231,7 @@ function WorldPanel() {
 const Welcome = () => (
   <div className="absolute inset-x-4 bottom-4 flex max-w-sm flex-col gap-2 rounded-2xl border border-white/10 bg-[#0a121b]/80 p-5 backdrop-blur-xl md:bottom-7 md:left-7">
     <p className="text-lg font-semibold">Nothing in here yet</p>
-    <Note>Import a LinkedIn or Telegram export and the people in it appear inside the brain.</Note>
+    <Note>Import a LinkedIn or Telegram export and the people in it appear here as stars, closer to you the sooner you talked.</Note>
     <Command>pnpm ingest path/to/export</Command>
     <Note>Or look around a made-up network first.</Note>
     <Command>pnpm demo</Command>
