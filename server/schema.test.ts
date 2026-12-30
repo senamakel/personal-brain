@@ -1,8 +1,12 @@
 // @vitest-environment node
 import { createYoga } from 'graphql-yoga'
-import { beforeEach, expect, test } from 'vitest'
+import { createRequire } from 'node:module'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { openDb, type Db } from './db.ts'
 import { buildSchema } from './schema.ts'
+
+// Vitest loads a second copy of graphql for our own files, and Yoga hides errors that aren't from its copy.
+vi.mock('graphql', () => createRequire(import.meta.url)('graphql'))
 
 let db: Db
 let gql: (query: string, variables?: object) => Promise<any>

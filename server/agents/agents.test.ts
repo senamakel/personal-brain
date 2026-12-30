@@ -190,7 +190,7 @@ async function prompts() {
   const model = fakeModel().respondWithTools([proposeCall()]).respond(new AIMessage('done')).respondWithTools([decide('open_need_meets_open_offer')])
   await runJob(ctx(model), { kind: 'matchmaker', personId: ADA })
   expect(model.callCount).toBe(3)
-  return [model.calls[0], model.calls[2]].map((c) => c.messages.map((m) => String(m.content)))
+  return [model.calls[0], model.calls[2]].map((c) => c.messages.map((m) => m.text))
 }
 
 test('the agent and the critic both see the open world notes', async () => {
