@@ -86,6 +86,7 @@ type Found = {
   sent: boolean
   sentAt: Date
   text: string
+  sensitive: boolean
   /** Why it may be automatic. Doesn't count for somebody you wrote to. */
   doubt?: string
 }
@@ -151,8 +152,8 @@ export class Mailbox {
     if (body.types.has('multipart/encrypted') || body.types.has('application/pkcs7-mime') || body.types.has('application/x-pkcs7-mime')) return this.#skip('encrypted')
     const letter = letterText(body)
     const subject = mail.text('subject')
-    // Before anything is cut away, because the telling words may be in what gets cut.
-    if (isSensitiveMail(`${subject}\n${letter.text}`)) return this.#skip('security code, bank, health or other sensitive mail')
+    // What a mail program sends when you click its "Unsubscribe".
+    if (place.sent && (/^\W*unsubscribe\b/i.test(subject) || (letter.text.length < 200 && /\bunsubscribe\b/i.test(letter.text)))) return this.#skip('from you to an automatic address')
     if (!letter.text) return this.#skip(letter.forwarded || IS_FORWARD.test(subject) ? 'only forwarded something' : 'no text of its own')
 
     const direct = mail.addresses('to')
@@ -175,6 +176,7 @@ export class Mailbox {
       id, from, to, direct: Math.min(direct.length, to.length), subject, opens: !parent && !IS_REPLY.test(subject),
       parent: parent && createHash('sha256').update(parent.slice(1, -1).replace(/\s+/g, '')).digest('base64url').slice(0, 24),
       sent: place.sent === true, sentAt, text: letter.text, doubt,
+      sensitive: isSensitiveMail(`${subject}\n${letter.text}`),
     })
   }
 
@@ -256,6 +258,7 @@ export class Mailbox {
       const id = canonical(found.with.email)
       count(totals, id)
       if (without?.has(id)) skip(batch, 'in a chat you left out')
+      else if (m.sensitive) skip(batch, 'security code, bank, health or other sensitive mail')
       else if (since && m.sentAt.toISOString() < since) skip(batch, 'older than --since')
       else {
         if (!emails.has(id)) emails.set(id, found.with.email)

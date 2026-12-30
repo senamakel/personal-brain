@@ -56,6 +56,17 @@ const FORWARDED = /forward|weitergeleitet|transf[ée]r|réexp|reenvi|encaminh|in
 const FROM_LINE = new RegExp(String.raw`^${MARK}(?:from|von|de|da|van|från|fra|od|от|kimden|发件人|寄件者|差出人|보낸 사람)${MARK}[:：]${MARK}\S`, 'iu')
 const OTHER_LINE = new RegExp(String.raw`^${MARK}(?:sent|date|to|subject|cc|reply-to|gesendet|datum|an|betreff|envoyé|date|à|objet|enviado(?: el)?|fecha|para|asunto|assunto|data|inviato|a|oggetto|verzonden|aan|onderwerp|skickat|till|ämne|дата|кому|тема|发送时间|收件人|主题|日期|宛先|件名)${MARK}[:：]`, 'iu')
 
+/** How many lines from this one on are "On Tue, Ada wrote:", which can be broken into up to three. */
+function attribution(lines: string[], i: number) {
+  for (let n = 1; n <= 3; n++) {
+    const rows = lines.slice(i, i + n).map((l) => l.trim())
+    // What stands above it, in a line of its own, is somebody's answer.
+    if (rows.some((r) => !r) || (n > 1 && !/\d|@/.test(rows[0]))) return 0
+    if (ATTRIBUTION.test(rows.join(' '))) return n
+  }
+  return 0
+}
+
 /** Keeps what this person wrote, above, below and between what they answered. */
 function stripQuotes(text: string) {
   const lines = text.split('\n')
@@ -77,21 +88,18 @@ function stripQuotes(text: string) {
       forwarded = FORWARDED.test(line)
       break
     }
-    if (FROM_LINE.test(line) && [1, 2, 3, 4, 5, 6].filter((n) => OTHER_LINE.test(lines[i + n] ?? '')).length >= 2) {
-      // The line drawn above it.
-      while (out.length && /^[\s_*-]*$/.test(out.at(-1)!)) out.pop()
-      break
+    if (FROM_LINE.test(line) || OTHER_LINE.test(line)) {
+      const block = lines.slice(i, i + 7)
+      if (block.some((l) => FROM_LINE.test(l)) && block.filter((l) => FROM_LINE.test(l) || OTHER_LINE.test(l)).length >= 3) {
+        // The line drawn above it.
+        while (out.length && /^[\s_*-]*$/.test(out.at(-1)!)) out.pop()
+        break
+      }
     }
-    // It can be broken into up to three lines.
-    const rows = [1, 2, 3].find((n) => ATTRIBUTION.test(lines.slice(i, i + n).map((l) => l.trim()).join(' ')))
-    const after = rows ? next(i + rows) : 0
-    if (rows && !quoted(after)) {
-      // Nothing marks where the old mail ends, so all of it goes.
-      if (out.some((l) => l.trim())) break
-      i += rows - 1
-      continue
-    }
+    const rows = attribution(lines, i)
     if (rows) {
+      // Nothing marks where the old mail ends, so all of it goes.
+      if (!quoted(next(i + rows)) && out.some((l) => l.trim())) break
       i += rows - 1
       continue
     }
@@ -102,7 +110,10 @@ function stripQuotes(text: string) {
   return { text: out.join('\n'), forwarded }
 }
 
-const SIGN_OFF = new RegExp(String.raw`^${MARK}(?:(?:(?:kind|best|warm|warmest|many|with|all|my|the) )*(?:regards|wishes|best|thanks|cheers)|thanks(?: (?:again|so much|a lot|and regards|in advance|you))*|thank you(?: (?:so|very) much| again| in advance)?|cheers|sincerely|yours(?: (?:truly|sincerely|faithfully))?|respectfully|talk soon|take care|br|rgds|ciao|(?:mit )?(?:freundliche[nr]?|viele[n]?|beste[n]?|liebe|herzliche[n]?|schöne) grü(?:ß|ss)en?|mfg|vg|lg|cordialement|bien (?:à vous|cordialement)|(?:un )?(?:cordial )?saludos?(?: cordiales)?|atentamente|abrazos?|atenciosamente|abraços?|obrigad[oa]|cordiali saluti|distinti saluti|met vriendelijke groet(?:en)?|groeten|с уважением|спасибо)[\s,.!*_-]*$`, 'iu')
+const SIGN_OFF = new RegExp(String.raw`^${MARK}(?:(?:(?:kind|best|warm|warmest|many|with|all|my|the) )*(?:regards|wishes|best|thanks|cheers)|thanks(?: (?:again|so much|a lot|and regards|in advance|you))*|thank you(?: (?:so|very) much| again| in advance)?|cheers|sincerely|yours(?: (?:truly|sincerely|faithfully))?|respectfully|talk soon|take care|br|rgds|ciao|(?:mit )?(?:freundliche[nr]?|viele[n]?|beste[n]?|liebe|herzliche[n]?|schöne) grü(?:ß|ss)en?|mfg|vg|lg|cordialement|bien (?:à vous|cordialement)|(?:un )?(?:cordial )?saludos?(?: cordiales)?|atentamente|abrazos?|atenciosamente|abraços?|obrigad[oa]|cordiali saluti|distinti saluti|met vriendelijke groet(?:en)?|groeten|с уважением|спасибо)[\s,.!*_-]*$|^${MARK}(?:(?:kind|best|warm|many) )?regards[\s,.-]+(?:[\p{L}.'-]+ ?){1,4}$`, 'iu')
+/** Says nothing by itself, unlike "Thanks!". */
+const ONLY_POLITE = /regards|wishes|grü(?:ß|ss)|mfg|cordial|saludo|atentamente|saluti|groet|sincerely|yours|уважением/i
+const SENT_FROM = new RegExp(String.raw`^${MARK}(?:sent from (?:my |a |mail |outlook|yahoo|proton)|get outlook for |von meinem [^\n]{1,30} gesendet|gesendet (?:von|mit) |envoyé (?:de(?:puis)? |à partir )|enviado desde |enviado do )[^\n]{0,120}$`, 'iu')
 const MARKER = /^\s*(?:-- ?|—|–|_{2,}|-{3,}|\*{3,}|={3,})\s*$/
 const FOOTER = /\b(?:unsubscribe|opt[- ]out|manage (?:your )?(?:preferences|subscription)|view (?:this )?(?:email |it )?in (?:your |a )?browser|virus-free|scanned (?:by|for)|consider the environment|sent (?:from|via|with|using) |get outlook for|abmelden|abbestellen|se désabonner|darse de baja|cancelar inscrição|отписаться)/i
 const LEGAL = /\b(?:confidential(?:ity)?|privileged|intended (?:solely |only )?(?:for|recipient)|vertraulich|confidentiel|confidencial|riservat[eo]|vertrouwelijk|disclaimer)\b/i
@@ -116,11 +127,14 @@ function stripSignature(text: string) {
   const lines = paragraphs.join('\n\n').trimEnd().split('\n')
   // Footers come one below the other, so only from the end.
   while (lines.length > 1 && (!lines.at(-1)!.trim() || (lines.at(-1)!.length < 250 && FOOTER.test(lines.at(-1)!)) || MARKER.test(lines.at(-1)!))) lines.pop()
-  const from = Math.max(1, lines.length - 25)
-  for (let i = from; i < lines.length; i++) {
-    const rest = lines.slice(i + 1)
-    if (lines[i].trimEnd() === '--' || (MARKER.test(lines[i]) && rest.length <= 15 && !rest.some(isSentence))) return lines.slice(0, i).join('\n')
-    if (SIGN_OFF.test(lines[i]) && !rest.some(isSentence)) return lines.slice(0, i).join('\n')
+  for (let i = Math.max(0, lines.length - 60); i < lines.length; i++) {
+    const rest = lines.slice(i + 1).filter((l) => l.trim())
+    if (lines[i].trimEnd() === '--') return lines.slice(0, i).join('\n')
+    // A "PS" comes right after the name. What comes later is a slogan or a warning.
+    if (rest.slice(0, 4).some(isSentence)) continue
+    const above = lines.slice(0, i).join('\n')
+    if (SENT_FROM.test(lines[i]) || (MARKER.test(lines[i]) && rest.length <= 15)) return above
+    if (SIGN_OFF.test(lines[i])) return above.trim() || ONLY_POLITE.test(lines[i]) ? above : lines[i]
   }
   return lines.join('\n')
 }
@@ -129,6 +143,9 @@ function stripSignature(text: string) {
 const MAX_URL = 120
 export const shortLinks = (text: string) =>
   text
+    // "example.com<https://example.com/>", as Outlook writes a link in plain text.
+    .replace(/(https?:\/\/[^\s<>]+)\s?<https?:\/\/[^\s<>]*>/g, '$1')
+    .replace(/\s?<(?:mailto|tel):[^\s<>]*>/g, '')
     .replace(/\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g, (all, label: string, url: string) => (url.length > MAX_URL ? label : all))
     .replace(/<?(https?:\/\/[^\s<>)\]]+)>?/g, (all, url: string) => (url.length > MAX_URL ? '[link]' : all))
     .replace(/[?&](?:utm_\w+|mc_[ce]id|fbclid|gclid|_hs\w+|trk)=[^\s&)>\]]*/gi, '')
