@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { createScene, type Intro } from '@/components/galaxy-scene'
 import type { FactWithPerson } from '@/lib/api'
 import { ago } from '@/lib/format'
-import { layOut, type Star } from '@/lib/galaxy'
+import { inTouch, layOut, type Star } from '@/lib/galaxy'
 import { openPerson, useRoute } from '@/lib/router'
 import { isSignal, SIGNALS, type SignalKind } from '@/lib/signals'
 import { cn } from '@/lib/utils'
