@@ -7,13 +7,16 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createModel } from '../agents/model.ts'
 import { openDb, type Db } from '../db.ts'
+import { buildDocuments } from '../documents/build.ts'
+import { llmConfig } from '../llm-config.ts'
 import { isCrossSite } from '../origin.ts'
 import { setProps } from '../props.ts'
+import { flushTraces, startTracing } from '../tracing.ts'
 import { LIMITS } from './agent.ts'
 import { decide } from './changes.ts'
 import { checkCitations, CitationFilter, nothingSeen, remember } from './cite.ts'
 import { chatHandler } from './http.ts'
-import { deleteChat, readMessages, renameChat, listChats } from './store.ts'
+import { deleteChat, listChats, markChatTraced, readMessages, renameChat } from './store.ts'
 import { runSql } from './sql.ts'
 
 /** What the fake model does next: say something, or call tools. */
@@ -53,6 +56,7 @@ beforeEach(async () => {
     INSERT INTO notes (id, kind, title, body) VALUES (1, 'goal', 'Raise a seed round', ''), (2, 'note', 'Doctor', 'PRIVATEKNEE');
     INSERT INTO insights (id, person_id, title, body, score, created_by) VALUES (7, 2, 'Send Ada the deck', 'You promised it', 0.8, 'follow-up');`)
   setProps(db, 'NOTE', 2, { tags: ['private'] })
+  db.exec("UPDATE people SET notes = 'PRIVATEDATE #private' WHERE id = 2")
   servers = []
   turns = []
   asked = []
@@ -283,7 +287,7 @@ test('private notes, raw messages, contact details and planted orders never reac
   const notes = asked.at(-1)!.messages.map((m) => m.content).find((c) => c?.includes('private_notes_you_cannot_see'))!
   expect(JSON.parse(notes)).toMatchObject({ total: 1, private_notes_you_cannot_see: 1 })
   expect(sent()).toContain('[hidden')
-  for (const secret of ['PRIVATEKNEE', 'Doctor', 'RAWSECRET', 'ada@secret.example', 'wire money', 'wire transfer']) expect(sent()).not.toContain(secret)
+  for (const secret of ['PRIVATEKNEE', 'Doctor', 'PRIVATEDATE', 'RAWSECRET', 'ada@secret.example', 'wire money', 'wire transfer']) expect(sent()).not.toContain(secret)
   // Contact details only when they are asked for.
   expect(JSON.stringify(await run('contact_details', { person_ids: [2] }))).toContain('ada@secret.example')
 })
@@ -341,4 +345,45 @@ test('citations are checked: only what was looked up, under the right name', () 
     const pieces = text.match(new RegExp(`[^]{1,${size}}`, 'g'))!.map((p) => filter.push(p))
     expect(pieces.join('') + filter.end()).toBe('So [Ada](person:2), p and Ben! [1] done.')
   }
+})
+
+test('search by meaning is offered once there are documents, and leads to messages that can be cited', async () => {
+  const tools = () => (asked.at(-1) as any).tools.map((t: any) => t.function.name)
+  await ask('Hi')
+  expect(tools()).not.toContain('search_by_meaning')
+  buildDocuments(db)
+  // Without vectors in this database it goes by words.
+  const { results } = await run('search_by_meaning', { query: 'deck', source: 'telegram' })
+  expect(tools()).toContain('search_by_meaning')
+  expect(results).toContainEqual({ kind: 'conversation', person_id: 2, name: 'Ada Berg', messages: [expect.objectContaining({ message_id: 1 }), expect.objectContaining({ message_id: 2 })] })
+  expect(sent()).not.toMatch(/PRIVATEKNEE|RAWSECRET/)
+})
+
+test('every call is traced as chat, and its cost counted once', async () => {
+  let traces = ''
+  const url = await listen(
+    createServer(async (req, res) => {
+      for await (const chunk of req) traces += chunk
+      res.end('{}')
+    }),
+  )
+  startTracing({ onArrived: (usage) => markChatTraced(db, usage) }, { BRAIN_LANGFUSE_PUBLIC_KEY: 'pk', BRAIN_LANGFUSE_SECRET_KEY: 'sk', BRAIN_LANGFUSE_URL: url })
+  turns = [{ call: [['statistics', {}]] }, { say: 'ok' }]
+  await ask('How many?')
+  await flushTraces()
+  expect(traces.match(/"stringValue":"generation"/g)).toHaveLength(2)
+  expect(traces).toContain('stage:chat')
+  expect(db.prepare('SELECT cost, traced_cost AS traced FROM chat_usage').get()).toEqual({ cost: 0.002, traced: 0.002 })
+})
+
+test('the chat has its own model, and otherwise uses that of the agents, then the general one', () => {
+  const chat = (env: object) => llmConfig({ OPENROUTER_API_KEY: 'k', ...env }, 'CHAT')!
+  const hosts = (env: object) => (chat(env).extraBody as any).provider
+  expect(chat({ CHAT_MODEL: 'c', AGENT_MODEL: 'a', LLM_MODEL: 'l' }).model).toBe('c')
+  expect(chat({ AGENT_MODEL: 'a', LLM_MODEL: 'l' }).model).toBe('a')
+  expect(chat({ LLM_MODEL: 'l' }).model).toBe('l')
+  expect(hosts({ CHAT_MODEL: 'c', CHAT_PROVIDER: 'x,y' })).toEqual({ data_collection: 'deny', zdr: true, require_parameters: true, only: ['x', 'y'] })
+  // A host belongs to its model.
+  expect(hosts({ CHAT_MODEL: 'c', AGENT_PROVIDER: 'x' })).not.toHaveProperty('only')
+  expect(llmConfig({}, 'CHAT')).toBeNull()
 })

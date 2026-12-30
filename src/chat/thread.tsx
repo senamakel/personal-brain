@@ -189,6 +189,9 @@ function useDraft() {
 
 function Composer() {
   useDraft()
+  // autoFocus leaves the focus on the button that opened the panel.
+  const field = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => field.current?.focus({ preventScroll: true }), [])
   const ready = useChat((s) => s.ready)
   const model = useChat((s) => s.model)
   const scope = useBrain((s) => s.scope)
@@ -196,6 +199,7 @@ function Composer() {
     <>
       <ComposerPrimitive.Root className="flex items-end gap-2 border border-white/15 bg-card p-2 pl-3 focus-within:border-white/40">
         <ComposerPrimitive.Input
+          ref={field}
           autoFocus
           rows={1}
           maxLength={MAX_QUESTION}

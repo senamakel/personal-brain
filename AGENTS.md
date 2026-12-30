@@ -60,6 +60,9 @@ money, so only run it when asked. They follow the rules below, enforced in code 
 `clean_body` and open world notes that aren't private go to a model, tools only read and stay within one
 source, every proposal cites messages from the people involved, and nothing becomes an insight without the critic. Keep it that way when you change them.
 
+The chat (`server/chat/`, see `docs/chat.md`) answers the user's questions over all sources. Its tools only read. What it
+suggests is stored in `chat_changes`, and only the user may confirm it: never call `decideChange` yourself.
+
 Every model call goes through `server/tracing.ts`, which records it in the local Langfuse. Traces hold private chats: put ids in
 their metadata, never names, and never send them to another computer. Tracing must not break or slow down a run.
 
