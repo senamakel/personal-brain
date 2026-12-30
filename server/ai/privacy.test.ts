@@ -265,13 +265,15 @@ test('marking takes effect at once: documents, vectors, jobs and what a model wr
 
 // Several of these are also stopped elsewhere, so the tests above would not notice if one of them was missing.
 test('each reader leaves private people out by itself', async () => {
+  const proposal = { agent: 'matchmaker' as const, personIds: [BEN, ZOE], messageIds: [2, 4], title: 'Something new', body: 'b' }
+  expect(problemWith(db, proposal)).toBeFalsy()
   hide()
+  expect(problemWith(db, proposal)).toBeTruthy()
   expect(readPerson(db, TODAY, ZOE)).toBeNull()
   expect(scopeOf(db, ZOE)).toBeUndefined()
   // Others may mention her name here, which is hidden where it is sent.
   expect(hideNames(db)(JSON.stringify([['t', 'walrus-app'].map((scope) => searchFacts(db, TODAY, { words: 'design', scope })), searchMessages(db, TODAY, { words: 'design' }), readInsights(db, [ADA, BEN], 'matchmaker'), agentMessages(db, TODAY, [4, 6])]))).not.toMatch(MARKERS)
   expect(hideNames(db)(JSON.stringify([...profiles(db)]))).not.toMatch(MARKERS)
-  expect(problemWith(db, { agent: 'matchmaker', personIds: [ADA, ZOE], messageIds: [1, 4], title: 't', body: 'b' })).toBeTruthy()
   // Left behind by an older program, for instance.
   db.exec("INSERT INTO documents (key, kind, scope, insight_id, title, body, hash, tokens) VALUES ('i', 'insight', 't', 1, 't', 'zebrafish', 'h', 1)")
   await embedDocuments(db, embedder())
