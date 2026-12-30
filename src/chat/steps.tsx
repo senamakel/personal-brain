@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Check, ChevronRight, LoaderCircle, X } from 'lucide-react'
 import { SourceIcon } from '@/components/source-icon'
 import { plural } from '@/lib/format'
@@ -17,23 +18,37 @@ const Row = ({ step }: { step: Step }) => {
   )
 }
 
-/** What was looked up, in plain words. Many lookups fold up once they are done. */
+/** More than this start folded up. */
+const SHORT = 3
+
+/** What was looked up, in plain words. Once you open or close the list it stays that way, whatever is looked up next. */
 export function Steps({ steps }: { steps: Step[] }) {
-  const list = (
-    <ul aria-label="Looked up" className="flex flex-col gap-1">
-      {steps.map((s) => (
-        <Row key={s.id} step={s} />
-      ))}
-    </ul>
-  )
-  if (steps.length < 4 || steps.some((s) => s.running)) return <div className="text-xs text-muted-foreground">{list}</div>
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const open = chosen ?? steps.length <= SHORT
+  const now = steps.findLast((s) => s.running)
   return (
-    <details className="group text-xs text-muted-foreground">
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
-        <ChevronRight aria-hidden className="size-3 transition-transform group-open:rotate-90" />
-        {plural(steps.length, 'lookup')}
+    <details open={open} className="group text-xs text-muted-foreground">
+      <summary
+        onClick={(e) => {
+          e.preventDefault()
+          setChosen(!open)
+        }}
+        className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <ChevronRight aria-hidden className="size-3 shrink-0 transition-transform group-open:rotate-90" />
+        <span className="shrink-0">{plural(steps.length, 'lookup')}</span>
+        {now && !open && (
+          <>
+            <LoaderCircle aria-hidden className="size-3 shrink-0 motion-safe:animate-spin" />
+            <span className="truncate">{now.summary}</span>
+          </>
+        )}
       </summary>
-      <div className="mt-1.5 pl-5">{list}</div>
+      <ul aria-label="Looked up" className="mt-1.5 flex flex-col gap-1 pl-5">
+        {steps.map((s) => (
+          <Row key={s.id} step={s} />
+        ))}
+      </ul>
     </details>
   )
 }
