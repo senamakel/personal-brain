@@ -15,7 +15,14 @@ export type Insight = {
   score: number
   person: { id: string; name: string } | null
 }
-export type PersonDetail = Person & { email: string | null; notes: string | null; messages: Message[] }
+export type Fact = { id: string; kind: string; value: string }
+export type FactWithPerson = Fact & { person: { id: string; name: string } }
+export type PersonDetail = Person & {
+  email: string | null
+  notes: string | null
+  facts: Fact[]
+  messages: Message[]
+}
 
 export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
   const res = await fetch('/graphql', {

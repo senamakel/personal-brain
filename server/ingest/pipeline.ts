@@ -1,0 +1,162 @@
+import { transaction, type Db } from '../db.ts'
+import { compact, stripCode } from './clean.ts'
+import type { ChatLine, Extractor } from './llm.ts'
+import { extractRules } from './rules.ts'
+import type { Batch } from './sources/types.ts'
+
+const CHUNK_CHARS = 12_000
+const MESSAGE_CHARS = 4_000
+const RULES_BATCH = 1_000
+
+const addFact = (db: Db) =>
+  db.prepare('INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
+
+/** Stage 1: stores people and messages. Importing the same data again changes nothing. */
+export function importBatch(db: Db, batch: Batch) {
+  return transaction(db, () => {
+    const count = (table: 'people' | 'messages') =>
+      (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n
+    const before = { people: count('people'), messages: count('messages') }
+
+    const upsertPerson = db.prepare(`
+      INSERT INTO people (source, external_id, name, company, role, email) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (source, external_id) DO UPDATE SET
+        name = excluded.name,
+        company = coalesce(excluded.company, company),
+        role = coalesce(excluded.role, role),
+        email = coalesce(excluded.email, email)
+      RETURNING id`)
+    const findPerson = db.prepare('SELECT id FROM people WHERE source = ? AND external_id = ?')
+    const insertMessage = db.prepare(`
+      INSERT INTO messages (person_id, channel, external_id, from_me, body, sent_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (channel, external_id) DO NOTHING`)
+
+    const me = (upsertPerson.get('manual', 'me', 'Me', null, null, null) as { id: number }).id
+    const touched = new Set<number>()
+    for (const p of batch.people) {
+      const row = upsertPerson.get(p.source, p.id, p.name, p.company ?? null, p.role ?? null, p.email ?? null)
+      touched.add((row as { id: number }).id)
+    }
+    for (const m of batch.messages) {
+      const person = findPerson.get(m.source, m.personId) as { id: number } | undefined
+      if (!person) throw new Error(`Message ${m.id} refers to unknown ${m.source} person ${m.personId}`)
+      touched.add(person.id)
+      insertMessage.run(person.id, m.source, m.id, m.fromMe ? 1 : 0, m.body, m.sentAt)
+    }
+
+    // Link everyone to me; more messages make a stronger tie (1 to about 5).
+    const connect = db.prepare(`
+      INSERT INTO connections (source_id, target_id, strength)
+      SELECT ?1, ?2, 1 + log10(1 + count(*)) FROM messages WHERE person_id = ?2
+      ON CONFLICT (source_id, target_id, kind) DO UPDATE SET strength = excluded.strength`)
+    for (const id of touched) if (id !== me) connect.run(me, id)
+
+    return { people: count('people') - before.people, messages: count('messages') - before.messages }
+  })
+}
+
+/** Stage 2: strips code and noise, and runs the rule-based extractors. */
+export function runRules(db: Db) {
+  const pending = db.prepare('SELECT id, person_id, from_me, body FROM messages WHERE clean_body IS NULL ORDER BY id LIMIT ?')
+  const setClean = db.prepare('UPDATE messages SET clean_body = ? WHERE id = ?')
+  const insertFact = addFact(db)
+  let messages = 0
+  let facts = 0
+  for (;;) {
+    const rows = pending.all(RULES_BATCH) as { id: number; person_id: number; from_me: number; body: string }[]
+    if (rows.length === 0) return { messages, facts }
+    transaction(db, () => {
+      for (const row of rows) {
+        const prose = stripCode(row.body)
+        // My own email or links say nothing about the other person.
+        if (!row.from_me)
+          for (const f of extractRules(prose))
+            facts += Number(insertFact.run(row.person_id, row.id, f.kind, f.value, 'rule').changes)
+        setClean.run(compact(prose), row.id)
+      }
+    })
+    messages += rows.length
+  }
+}
+
+type Pending = { id: number; personId: number; fromMe: number; sentAt: string; text: string }
+
+/** Groups unprocessed messages into per-person chunks small enough for one request. */
+function pendingChunks(db: Db): Pending[][] {
+  const rows = db
+    .prepare(
+      `SELECT id, person_id AS personId, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
+       FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL ORDER BY person_id, sent_at, id`,
+    )
+    .iterate() as Iterable<Pending>
+  const chunks: Pending[][] = []
+  let size = 0
+  for (const row of rows) {
+    const current = chunks.at(-1)
+    if (!current || current[0].personId !== row.personId || size + row.text.length > CHUNK_CHARS) {
+      chunks.push([row])
+      size = row.text.length
+    } else {
+      current.push(row)
+      size += row.text.length
+    }
+  }
+  return chunks
+}
+
+/** Whether a chunk has any real words from the other person. */
+const worthReading = (chunk: Pending[]) =>
+  chunk.filter((m) => !m.fromMe).map((m) => m.text.replace(/\[(?:code|blob|secret)\]|https?:\/\/\S+|[^\p{L}]/gu, '')).join('').length >= 15
+
+export type ExtractOptions = {
+  /** Most LLM requests to make. */
+  limit?: number
+  concurrency?: number
+  onProgress?: (done: number, total: number) => void
+}
+
+/** Stage 3: asks the LLM for facts. Failed chunks stay pending, so running again resumes. */
+export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptions = {}) {
+  const { limit = Infinity, concurrency = 6, onProgress } = options
+  const insertFact = addFact(db)
+  const markDone = db.prepare('UPDATE messages SET extracted_at = CURRENT_TIMESTAMP WHERE id = ?')
+
+  const all = pendingChunks(db)
+  const useful = all.filter(worthReading)
+  transaction(db, () => {
+    for (const chunk of all) if (!worthReading(chunk)) for (const m of chunk) markDone.run(m.id)
+  })
+
+  const queue = useful.slice(0, limit)
+  const result = { requests: queue.length, facts: 0, failed: 0, remaining: 0, tokens: 0, cost: 0, error: '' }
+  let next = 0
+  let done = 0
+  let stop = false
+  const worker = async () => {
+    while (!stop && next < queue.length) {
+      const chunk = queue[next++]
+      const lines: ChatLine[] = chunk.map((m) => ({ fromMe: Boolean(m.fromMe), sentAt: m.sentAt, text: m.text }))
+      try {
+        const { facts, tokens, cost } = await extractor.extract(lines)
+        transaction(db, () => {
+          for (const f of facts) {
+            const { personId, id } = chunk[f.line]
+            result.facts += Number(insertFact.run(personId, id, f.kind, f.value, extractor.model).changes)
+          }
+          for (const m of chunk) markDone.run(m.id)
+        })
+        result.tokens += tokens
+        result.cost += cost
+      } catch (err) {
+        result.failed++
+        result.error ||= err instanceof Error ? err.message : String(err)
+        // A bad key or model name will fail every time, so don't work through the queue.
+        if ((err as { fatal?: boolean })?.fatal) stop = true
+      }
+      onProgress?.(++done, queue.length)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker))
+  result.remaining = pendingChunks(db).length
+  return result
+}

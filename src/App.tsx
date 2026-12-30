@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { Fragment, lazy, Suspense, useEffect } from 'react'
 import { X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -39,7 +39,7 @@ export default function App() {
         </Suspense>
         {people.length === 0 && !error && (
           <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">
-            No people yet. Run "pnpm seed" for demo data.
+            No people yet. Run "pnpm ingest" on an export, or "pnpm seed" for demo data.
           </p>
         )}
       </main>
@@ -49,6 +49,7 @@ export default function App() {
 
 function Insights() {
   const insights = useBrain((s) => s.insights)
+  const leads = useBrain((s) => s.leads)
   const select = useBrain((s) => s.select)
   return (
     <>
@@ -71,6 +72,21 @@ function Insights() {
             </div>
           </CardContent>
         </Card>
+      ))}
+      {leads.length > 0 && <h2 className="text-sm text-muted-foreground">Needs, offers and plans</h2>}
+      {leads.map(({ id, kind, value, person }) => (
+        <button
+          key={id}
+          type="button"
+          className="flex flex-col items-start gap-1 rounded-md p-2 text-left text-sm hover:bg-accent"
+          onClick={() => void select(person.id)}
+        >
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <Badge variant="outline">{kind}</Badge>
+            {person.name}
+          </span>
+          {value}
+        </button>
       ))}
     </>
   )
@@ -125,6 +141,16 @@ function PersonPanel() {
       </div>
       {person?.email && <p className="text-sm">{person.email}</p>}
       {person?.notes && <p className="text-sm">{person.notes}</p>}
+      {person && person.facts.length > 0 && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          {person.facts.map((f) => (
+            <Fragment key={f.id}>
+              <dt className="text-muted-foreground">{f.kind}</dt>
+              <dd className="min-w-0 break-words">{f.value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
       {person?.messages.length === 0 && <p className="text-sm">No messages.</p>}
       {person?.messages.map((m) => <MessageCard key={m.id} message={m} from={person.name} />)}
     </>

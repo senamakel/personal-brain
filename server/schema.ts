@@ -1,5 +1,5 @@
 import { createSchema } from 'graphql-yoga'
-import type { Db } from './db.ts'
+import { transaction, type Db } from './db.ts'
 
 const typeDefs = /* GraphQL */ `
   type Person {
@@ -12,6 +12,19 @@ const typeDefs = /* GraphQL */ `
     notes: String
     messages(limit: Int = 50): [Message!]!
     insights: [Insight!]!
+    facts: [Fact!]!
+  }
+  "Something the ingestion pipeline learned about a person"
+  type Fact {
+    id: ID!
+    person: Person!
+    "email, phone, link, role, company, location, skill, interest, need, offer, plan or relationship"
+    kind: String!
+    value: String!
+    "The message this came from"
+    messageId: ID
+    "'rule', or the name of the model that found it"
+    origin: String!
   }
   type Connection {
     id: ID!
@@ -51,6 +64,8 @@ const typeDefs = /* GraphQL */ `
     "Full-text search; every word must match"
     searchMessages(query: String!, limit: Int = 50): [Message!]!
     insights(limit: Int = 50): [Insight!]!
+    "Newest evidence first"
+    facts(kinds: [String!], search: String, limit: Int = 50): [Fact!]!
   }
 
   input PersonInput {
@@ -99,6 +114,8 @@ const CONNECTIONS = 'SELECT id, source_id AS source, target_id AS target, kind, 
 const MESSAGES = 'SELECT m.id, m.person_id AS personId, m.channel, m.from_me AS fromMe, m.body, m.sent_at AS sentAt FROM messages m'
 const INSIGHTS = `SELECT id, person_id AS personId, message_id AS messageId, title, body, score,
   created_by AS createdBy, created_at AS createdAt FROM insights`
+const FACTS = `SELECT f.id, f.person_id AS personId, f.message_id AS messageId, f.kind, f.value, f.origin
+  FROM facts f LEFT JOIN messages m ON m.id = f.message_id`
 
 /** Quotes each word so user input can't be parsed as FTS5 query syntax. */
 const toFtsQuery = (q: string) =>
@@ -136,12 +153,23 @@ export function buildSchema(db: Db) {
         },
         insights: (_: unknown, { limit }: Row) =>
           all(`${INSIGHTS} ORDER BY score DESC, id DESC LIMIT ?`, clamp(limit)),
+        facts: (_: unknown, { kinds, search, limit }: Row) =>
+          all(
+            `${FACTS} WHERE (?1 IS NULL OR f.kind IN (SELECT value FROM json_each(?1)))
+               AND (?2 IS NULL OR instr(lower(f.value), lower(?2)) > 0)
+             ORDER BY m.sent_at DESC, f.id DESC LIMIT ?3`,
+            kinds ? JSON.stringify(kinds) : null,
+            search || null,
+            clamp(limit),
+          ),
       },
       Person: {
         messages: (p: Row, { limit }: Row) =>
           all(`${MESSAGES} WHERE m.person_id = ? ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
         insights: (p: Row) => all(`${INSIGHTS} WHERE person_id = ? ORDER BY score DESC`, p.id),
+        facts: (p: Row) => all(`${FACTS} WHERE f.person_id = ? ORDER BY f.kind, m.sent_at DESC`, p.id),
       },
+      Fact: { person: (f: Row) => personById(f.personId) },
       Message: {
         person: (m: Row) => personById(m.personId),
         fromMe: (m: Row) => Boolean(m.fromMe),
@@ -165,18 +193,13 @@ export function buildSchema(db: Db) {
             i.source, i.target, i.kind, i.strength,
           ),
         addMessages: (_: unknown, { input }: Row) => {
-          db.exec('BEGIN')
-          try {
+          transaction(db, () => {
             for (const m of input)
               run(
                 'INSERT INTO messages (person_id, channel, from_me, body, sent_at) VALUES (?, ?, ?, ?, ?)',
                 m.personId, m.channel, m.fromMe ? 1 : 0, m.body, m.sentAt,
               )
-            db.exec('COMMIT')
-          } catch (err) {
-            db.exec('ROLLBACK')
-            throw err
-          }
+          })
           return input.length
         },
         addInsight: (_: unknown, { input: i }: Row) => {

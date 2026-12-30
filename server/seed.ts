@@ -8,7 +8,6 @@ if (db.prepare('SELECT 1 FROM people LIMIT 1').get()) {
 }
 
 const people = [
-  ['Me', null, null, 'manual'],
   ['Ada Example', 'Orbit Labs', 'Founder', 'linkedin'],
   ['Ben Sample', 'Northwind Capital', 'Partner', 'linkedin'],
   ['Chen Demo', 'Orbit Labs', 'Engineer', 'telegram'],
@@ -28,6 +27,7 @@ const link = db.prepare('INSERT INTO connections (source_id, target_id, strength
 const message = db.prepare('INSERT INTO messages (person_id, channel, body, sent_at) VALUES (?, ?, ?, ?)')
 
 db.exec('BEGIN')
+db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me')")
 for (const row of people) person.run(...row)
 for (const row of links) link.run(...row)
 for (const row of messages) message.run(...row)
@@ -35,4 +35,4 @@ db.prepare('INSERT INTO insights (person_id, message_id, title, body, score) VAL
   2, 1, 'Introduce Ada to Ben', 'Ada is raising a seed round and Ben is looking for developer tools companies.', 0.9,
 )
 db.exec('COMMIT')
-console.log(`Seeded ${people.length} people, ${links.length} connections, ${messages.length} messages.`)
+console.log(`Seeded ${people.length + 1} people, ${links.length} connections, ${messages.length} messages.`)

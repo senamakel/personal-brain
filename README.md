@@ -17,9 +17,31 @@ pnpm dev    # UI on http://localhost:5173, GraphQL on http://localhost:4000/grap
 
 `pnpm test` runs the API tests, `pnpm build` type-checks and bundles the UI.
 
+## Ingest your data
+
+```sh
+pnpm ingest path/to/export
+```
+
+| Source | How to get it | Path to pass |
+| --- | --- | --- |
+| LinkedIn | Settings, Data privacy, Get a copy of your data | the unzipped folder |
+| Telegram | Telegram Desktop, Settings, Advanced, Export Telegram data, JSON format | `result.json` |
+| Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | a `.jsonl` file |
+
+The stages are:
+
+1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent.
+2. **Rules** strip code, markup, blobs and common credential formats, then pull out emails, phone numbers and links.
+3. **LLM** (`openai/gpt-oss-20b` by default) extracts roles, needs, offers, plans and so on, each linked to its message.
+
+Stage 3 sends cleaned chat text to OpenRouter, restricted to hosts that don't retain or train
+on it. Use `--no-llm` to skip it, or point it at a local model (see `.env.example`). Use
+`--limit 5` to try a few requests first. If it stops partway, `pnpm ingest` continues.
+
 ## Layout
 
-- `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `schema.sql`.
+- `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`.
 - `src/`: Vite, React, shadcn/ui, a Zustand store, and a three.js graph (`react-force-graph-3d`).
 - `data/`: your database and raw exports. Gitignored. Set `BRAIN_DB` to use another path.
 
@@ -30,7 +52,7 @@ and never commit them.
 
 ## Not built yet
 
-Importers (LinkedIn, Telegram, WhatsApp, etc.) and a built-in agent runner. For now, point
+A WhatsApp reader, merging the same person across sources, and a built-in agent runner. For now, point
 any coding agent at this repo; `AGENTS.md` tells it how to use the data.
 
 ## License

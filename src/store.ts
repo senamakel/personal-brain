@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import {
   gql,
   type Connection,
+  type FactWithPerson,
   type Insight,
   type MessageHit,
   type Person,
@@ -12,6 +13,7 @@ type BrainState = {
   people: Person[]
   connections: Connection[]
   insights: Insight[]
+  leads: FactWithPerson[]
   selectedId: string | null
   selected: PersonDetail | null
   search: string
@@ -29,6 +31,7 @@ export const useBrain = create<BrainState>((set, get) => {
     people: [],
     connections: [],
     insights: [],
+    leads: [],
     selectedId: null,
     selected: null,
     search: '',
@@ -40,14 +43,16 @@ export const useBrain = create<BrainState>((set, get) => {
         const data = await gql<{
           graph: { people: Person[]; connections: Connection[] }
           insights: Insight[]
+          facts: FactWithPerson[]
         }>(`{
           graph {
             people { id name company role source }
             connections { id source target strength }
           }
           insights { id title body score person { id name } }
+          facts(kinds: ["need", "offer", "plan"], limit: 30) { id kind value person { id name } }
         }`)
-        set({ ...data.graph, insights: data.insights, error: null })
+        set({ ...data.graph, insights: data.insights, leads: data.facts, error: null })
       } catch (err) {
         fail(err)
       }
@@ -61,6 +66,7 @@ export const useBrain = create<BrainState>((set, get) => {
           `query ($id: ID!) {
             person(id: $id) {
               id name company role email source notes
+              facts { id kind value }
               messages { id channel fromMe body sentAt }
             }
           }`,

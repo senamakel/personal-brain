@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "concurrently -k -n api,web \"node --watch server/index.ts\" \"vite\"",
     "seed": "node server/seed.ts",
+    "ingest": "node --env-file-if-exists=.env server/ingest/cli.ts",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.ts",
     "typecheck": "tsc --noEmit",
@@ -19,6 +20,7 @@
     "@fontsource-variable/geist": "^6.0.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "csv-parse": "^7.0.3",
     "graphql": "^17.2.0",
     "graphql-yoga": "^6.2.1",
     "lucide-react": "^1.96.0",

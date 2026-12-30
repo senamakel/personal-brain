@@ -10,6 +10,6 @@ export default defineConfig({
   test: { include: ['{server,src}/**/*.test.{ts,tsx}'] },
   server: {
     host: '127.0.0.1',
-    proxy: { '/graphql': 'http://127.0.0.1:4000' },
+    proxy: { '/graphql': `http://127.0.0.1:${process.env.PORT ?? 4000}` },
   },
 })

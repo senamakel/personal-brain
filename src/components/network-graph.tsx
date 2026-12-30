@@ -29,15 +29,21 @@ function label(text: string) {
   return sprite
 }
 
-function personObject(person: Person) {
+// Drawing a text label per person gets slow in large networks; those show names on hover.
+const MAX_LABELS = 300
+const sphere = new SphereGeometry(4, 16, 12)
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+function personObject(person: Person, withLabel: boolean) {
   const group = new Group()
   group.add(
     new Mesh(
-      new SphereGeometry(4, 24, 24),
+      sphere,
       new MeshLambertMaterial({ color: colorFor(person.company ?? person.source) }),
     ),
-    label(person.name),
   )
+  if (withLabel) group.add(label(person.name))
   return group
 }
 
@@ -45,6 +51,7 @@ export default function NetworkGraph() {
   const people = useBrain((s) => s.people)
   const connections = useBrain((s) => s.connections)
   const select = useBrain((s) => s.select)
+  const showLabels = people.length <= MAX_LABELS
   const container = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
 
@@ -71,9 +78,9 @@ export default function NetworkGraph() {
           graphData={graphData}
           backgroundColor="#0a0a0a"
           showNavInfo={false}
-          // The built-in tooltip renders names as HTML; imported names aren't trusted.
-          nodeLabel={() => ''}
-          nodeThreeObject={personObject}
+          // The tooltip renders HTML, and imported names aren't trusted.
+          nodeLabel={(person) => (showLabels ? '' : escapeHtml(person.name))}
+          nodeThreeObject={(person: Person) => personObject(person, showLabels)}
           linkColor={() => '#a3a3a3'}
           linkOpacity={0.5}
           linkWidth={(link) => link.strength / 2}
