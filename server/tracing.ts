@@ -55,6 +55,18 @@ export function startTracing(options: { onArrived?: typeof onArrived; quiet?: bo
   }
 }
 
+/** A line to show before a run that won't be traced, or null. Waits a second at most. */
+export async function tracingProblem(env = process.env) {
+  try {
+    const config = langfuseConfig(env)
+    if (!config) return 'Not traced: Langfuse is not set up. "pnpm stack" starts it.'
+    const { ok } = await fetch(`${config.url}/api/public/health`, { signal: AbortSignal.timeout(1_000) }).catch(() => ({ ok: false }))
+    return ok ? null : 'Not traced: Langfuse is not running. "pnpm stack" starts it.'
+  } catch (err) {
+    return (err as Error).message
+  }
+}
+
 /** Sends what is left, but never waits long. Call it before the process or thread ends. */
 export async function flushTraces(wait = FLUSH_MS) {
   if (!processor) return

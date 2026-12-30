@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util'
 import { countJobs } from '../agents/queue.ts'
 import { openDb } from '../db.ts'
+import { flushOnSignal, flushTraces, startTracing, tracingProblem } from '../tracing.ts'
 import { createExtractor } from './llm.ts'
 import { importBatch, runLlm, runRules } from './pipeline.ts'
 import { detectSource } from './sources/index.ts'
@@ -47,12 +48,16 @@ async function main() {
     console.log('LLM: skipped, set OPENROUTER_API_KEY (or LLM_BASE_URL for a local model) and run "pnpm ingest"')
     return
   }
+  const untraced = await tracingProblem()
+  if (untraced) console.log(untraced)
+  if (startTracing({ quiet: true })) flushOnSignal()
   const llm = await runLlm(db, extractor, {
     limit,
     onProgress: (done, total) => {
       if (process.stderr.isTTY) process.stderr.write(`\rLLM: ${done}/${total}${done === total ? '\n' : ''}`)
     },
   })
+  await flushTraces()
   console.log(`LLM (${extractor.model}): ${llm.facts} facts from ${llm.requests} requests, ${llm.tokens} tokens, $${llm.cost.toFixed(4)}`)
   const { queued } = countJobs(db)
   if (queued) console.log(`Agents: ${queued} jobs waiting, run "pnpm worker"`)

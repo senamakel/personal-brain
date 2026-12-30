@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util'
 import { Worker } from 'node:worker_threads'
 import { openDb } from '../db.ts'
+import { tracingProblem } from '../tracing.ts'
 import { createModel } from './model.ts'
 import { countJobs, enqueueExisting } from './queue.ts'
 import type { Report, ThreadOptions } from './thread.ts'
@@ -39,6 +40,8 @@ async function main() {
   if (values.enqueue) console.log(`Queued ${enqueueExisting(db)} jobs`)
   const model = createModel()
   if (!model) throw new Error('Set OPENROUTER_API_KEY, or LLM_BASE_URL for a local model')
+  const untraced = await tracingProblem()
+  if (untraced) console.log(untraced)
   const before = countJobs(db)
   console.log(`${before.queued} jobs waiting, using ${model.model}`)
 
