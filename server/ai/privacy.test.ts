@@ -158,7 +158,7 @@ async function ask(text: string, chatId: number | null = null) {
 const work = (kind: 'matchmaker' | 'follow-up', personId: number, trace = startTrace(kind, { stage: 'agents', source: 't' })) =>
   runJob({ db, model: createModel(ENV)!, today: TODAY, usage: { tokens: 0, cost: 0 }, embedder: embedder(), trace }, { kind, personId }).finally(() => trace.end())
 
-const EVERYTHING = `{ people { name role company email notes tags props facts { value } messages { body } insights { title body } } facts { value person { name } } insights { title body people { name } messages { body } }
+const EVERYTHING = `{ people { name role company email notes tags props facts { value } messages { body } insights { title body } } facts { value person { name } } insights { title body people { name } messageIds }
   scopes { name } searchMessages(query: "zebrafish") { body } walrus: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
   stats { people } chats { title } }`
 async function askApi(query: string) {
