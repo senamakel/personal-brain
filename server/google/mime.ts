@@ -157,6 +157,8 @@ export type Body = {
   /** The first text part, as it was sent. */
   plain?: string
   html?: string
+  /** Whether lines of the plain text were broken only to fit on a screen. */
+  flowed?: boolean
   /** Types of the parts that are neither. Their content is never decoded. */
   attachments: string[]
   /** Every content type in the mail. */
@@ -233,6 +235,7 @@ export class Mail {
         return
       }
       const text = readText(bytes, (headers.get('content-transfer-encoding')?.[0] ?? '').trim().toLowerCase(), params.charset)
+      if (key === 'plain') body.flowed ??= params.format?.toLowerCase() === 'flowed'
       // A text with a picture in the middle is several parts.
       if (body[key] === undefined) body[key] = text
       else if (body[key].length < MAX_TEXT) body[key] += `\n${text}`
