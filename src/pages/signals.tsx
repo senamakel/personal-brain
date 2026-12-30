@@ -51,7 +51,7 @@ export function Signals() {
             </Chip>
           ))}
         </div>
-        <select aria-label="Other kinds" className={cn(SELECT, OTHER_KINDS.includes(kind ?? '') && 'border-[#4aa3ff]/60')} value={OTHER_KINDS.includes(kind ?? '') ? kind! : ''} onChange={(e) => show(e.target.value || null)}>
+        <select aria-label="Other kinds" className={cn(SELECT, OTHER_KINDS.includes(kind ?? '') && 'border-foreground/60')} value={OTHER_KINDS.includes(kind ?? '') ? kind! : ''} onChange={(e) => show(e.target.value || null)}>
           <option value="">Other facts</option>
           {OTHER_KINDS.map((k) => (
             <option key={k} value={k}>
@@ -61,7 +61,7 @@ export function Signals() {
         </select>
         <FilterInput label="Search facts" />
         <label className="flex h-8 items-center gap-2 text-sm text-muted-foreground lg:ml-auto">
-          <input type="checkbox" checked={everyone} onChange={() => setParams({ all: everyone ? null : 1, page: null })} className="size-4 accent-[#4aa3ff]" />
+          <input type="checkbox" checked={everyone} onChange={() => setParams({ all: everyone ? null : 1, page: null })} className="size-4 accent-foreground" />
           Include people I never wrote to
         </label>
       </div>

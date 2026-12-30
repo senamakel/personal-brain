@@ -2,7 +2,7 @@
 
 A personal brain to analyze everything about your life (contacts, messages, socials, etc.).
 
-It stores your network in a local SQLite file, shows it as a 3D graph, and exposes
+It stores your network in a local SQLite file, shows it as a 3D galaxy, and exposes
 everything over GraphQL so agents can search it and write back what they find.
 
 ## Run it
@@ -15,7 +15,11 @@ pnpm dev    # UI on http://localhost:5173, GraphQL on http://localhost:4000/grap
 pnpm demo   # the same with a made-up network, on http://localhost:5174 (separate database)
 ```
 
-In the 3D view, amber people need something, green ones offer something and red ones have plans.
+In the galaxy, you are the star in the middle and the sooner you last talked to someone, the closer
+they are. People with something in common share an arm, joined as a constellation: click its name to
+light it up. Give someone a `topic: Climate` property to put them in a constellation of your own.
+Amber people need something, green ones offer something and red ones have plans. Arcs are introductions
+the agents suggest.
 Stronger connections tend to sit closer to you. Click someone to fly to them.
 
 `pnpm test` runs the API tests, `pnpm build` type-checks and bundles the UI.
@@ -85,7 +89,7 @@ evidence. Finished notes are left out, and so is any note tagged `#private` (or 
 ## Layout
 
 - `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`, the agents and their queue in `agents/`.
-- `src/`: Vite, React, shadcn/ui, a Zustand store, and a three.js graph (`react-force-graph-3d`).
+- `src/`: Vite, React, shadcn/ui, a Zustand store, and a three.js galaxy.
 - `data/`: your database and raw exports. Gitignored. Set `BRAIN_DB` to use another path.
 
 ## Privacy

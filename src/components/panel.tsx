@@ -6,15 +6,15 @@ import { kindColor } from '@/lib/signals'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-export const CARD = 'rounded-2xl border border-white/[0.07] bg-card'
+export const CARD = ' border border-white/[0.07] bg-card'
 /** Rows and list items you can open */
 export const ROW =
-  'rounded-xl transition-colors hover:bg-white/5 focus-visible:bg-white/5 focus-visible:outline-2 focus-visible:outline-ring'
-export const LINK = 'rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring'
+  ' transition-colors hover:bg-white/5 focus-visible:bg-white/5 focus-visible:outline-2 focus-visible:outline-ring'
+export const LINK = ' underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring'
 
 export function Panel({ title, action, children, className }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cn(CARD, 'flex min-w-0 flex-col gap-3 p-4 md:p-5', className)}>
+    <section className={cn(CARD, 'flex min-w-0 flex-col gap-2 p-4', className)}>
       <header className="flex min-h-7 items-center justify-between gap-3">
         <h2 className="text-sm font-semibold">{title}</h2>
         {action && <div className="flex items-center gap-2 text-sm text-muted-foreground">{action}</div>}
@@ -27,7 +27,7 @@ export function Panel({ title, action, children, className }: { title: string; a
 export function PageHeader({ title, children }: { title: string; children: ReactNode }) {
   return (
     <header className="flex flex-col gap-1">
-      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      <h1 className="text-lg font-semibold">{title}</h1>
       <p className="max-w-3xl text-sm text-pretty text-muted-foreground">{children}</p>
     </header>
   )
@@ -36,7 +36,7 @@ export function PageHeader({ title, children }: { title: string; children: React
 export const Note = ({ children }: { children: ReactNode }) => <p className="text-sm text-pretty text-muted-foreground">{children}</p>
 
 export const Command = ({ children }: { children: string }) => (
-  <code className="w-fit max-w-full rounded-lg bg-white/5 px-3 py-2 font-mono text-xs break-words">{children}</code>
+  <code className="w-fit max-w-full bg-white/5 px-3 py-2 font-mono text-xs break-words">{children}</code>
 )
 
 export function Dot({ kind }: { kind: string }) {
@@ -44,8 +44,8 @@ export function Dot({ kind }: { kind: string }) {
   return (
     <span
       aria-hidden
-      className="inline-block size-2 shrink-0 rounded-full"
-      style={{ background: color, boxShadow: `0 0 10px 1px ${color}66` }}
+      className="inline-block size-2 shrink-0"
+      style={{ background: color }}
     />
   )
 }
@@ -62,7 +62,7 @@ export function Answer<T>({ query, children, className }: { query: Query<T>; chi
     )
   if (query.error)
     return (
-      <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-destructive/30 p-4 text-sm">
+      <div role="alert" className="flex flex-col items-start gap-3 border border-destructive/30 p-4 text-sm">
         <p>This didn't load. {query.error}</p>
         <Button variant="outline" size="sm" onClick={retry}>
           <RotateCw /> Try again
@@ -73,7 +73,7 @@ export function Answer<T>({ query, children, className }: { query: Query<T>; chi
     <div role="status" className="flex flex-col gap-2">
       <span className="sr-only">Loading</span>
       {[90, 70, 80, 60].map((width) => (
-        <div key={width} className="h-9 rounded-lg bg-white/[0.04] motion-safe:animate-pulse" style={{ width: `${width}%` }} />
+        <div key={width} className="h-9 bg-white/[0.04] motion-safe:animate-pulse" style={{ width: `${width}%` }} />
       ))}
     </div>
   )
@@ -87,8 +87,8 @@ export function Chip({ on, onClick, children }: { on: boolean; onClick: () => vo
       aria-pressed={on}
       onClick={onClick}
       className={cn(
-        'inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-white/10 px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring',
-        on && 'border-[#4aa3ff]/60 bg-[#4aa3ff]/15 text-foreground hover:bg-[#4aa3ff]/20',
+        'inline-flex h-8 shrink-0 items-center gap-2 border border-white/10 px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring',
+        on && 'border-foreground/60 bg-foreground/15 text-foreground hover:bg-foreground/20',
       )}
     >
       {children}
@@ -100,8 +100,8 @@ export function Chip({ on, onClick, children }: { on: boolean; onClick: () => vo
 export function Meter({ value, label, className }: { value: number; label: string; className?: string }) {
   const percent = Math.round(Math.min(Math.max(value, 0), 1) * 100)
   return (
-    <div role="meter" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className={cn('h-1.5 overflow-hidden rounded-full bg-[#4aa3ff]/20', className)}>
-      <div className="h-full rounded-full bg-[#4aa3ff]" style={{ width: `${percent}%` }} />
+    <div role="meter" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className={cn('h-1 overflow-hidden bg-foreground/20', className)}>
+      <div className="h-full bg-foreground" style={{ width: `${percent}%` }} />
     </div>
   )
 }

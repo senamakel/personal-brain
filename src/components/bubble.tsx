@@ -7,8 +7,8 @@ export function Bubble({ message }: { message: Message }) {
     <div className={cn('mb-1.5 flex max-w-[88%] flex-col gap-1', message.fromMe ? 'items-end self-end' : 'items-start')}>
       <p
         className={cn(
-          'max-w-full rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap',
-          message.fromMe ? 'rounded-br-sm bg-[#1d4a73]' : 'rounded-bl-sm bg-white/10',
+          'max-w-full px-3 py-2 text-sm break-words whitespace-pre-wrap',
+          message.fromMe ? ' bg-white/15' : ' bg-white/10',
         )}
       >
         <span className="sr-only">{message.fromMe ? 'Me: ' : 'Them: '}</span>

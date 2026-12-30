@@ -72,7 +72,7 @@
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
+    --radius: 0;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
     --sidebar-primary: oklch(0.205 0 0);
@@ -84,24 +84,24 @@
 }
 
 .dark {
-    --background: #070b11;
-    --foreground: #e9f1f7;
-    --card: #0c141d;
-    --card-foreground: #e9f1f7;
-    --popover: #111c28;
-    --popover-foreground: #e9f1f7;
+    --background: #060606;
+    --foreground: #ededed;
+    --card: #0c0c0c;
+    --card-foreground: #ededed;
+    --popover: #121212;
+    --popover-foreground: #ededed;
     --primary: oklch(0.922 0 0);
     --primary-foreground: oklch(0.205 0 0);
-    --secondary: #152230;
-    --secondary-foreground: #e9f1f7;
-    --muted: #152230;
-    --muted-foreground: #93a7b8;
-    --accent: #152230;
-    --accent-foreground: #e9f1f7;
+    --secondary: #1c1c1c;
+    --secondary-foreground: #ededed;
+    --muted: #1c1c1c;
+    --muted-foreground: #8f8f8f;
+    --accent: #1c1c1c;
+    --accent-foreground: #ededed;
     --destructive: oklch(0.704 0.191 22.216);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
-    --ring: #4aa3ff;
+    --ring: #ededed;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -115,6 +115,13 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* Compact where there is a mouse. Phones keep targets big enough for a thumb. */
+@media (min-width: 48rem) {
+  :root {
+    --spacing: 0.21rem;
+  }
 }
 
 @layer base {

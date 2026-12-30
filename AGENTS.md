@@ -68,3 +68,10 @@ Don't open pull requests. Commit your work, merge it into `main` and push straig
 
 An auto-commit hook checkpoints your changes as you work, so expect commits you didn't type.
 It never pushes; that is still up to you.
+
+## Interface style
+
+- Square corners: no `rounded-*` classes.
+- Compact and minimal. Spacing comes from Tailwind's scale, which `src/index.css` tightens on wide screens.
+- The interface is black, grey and white, using the theme's tokens. Saturated colour is only for data that
+  means something: needs, offers, plans, errors and chart series (`src/lib/signals.ts`, `src/components/charts.tsx`).

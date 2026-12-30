@@ -7,9 +7,9 @@ import { kindColor, kindName } from '@/lib/signals'
 import { ROW } from '@/components/panel'
 import { cn } from '@/lib/utils'
 
-/** What you wrote stands out; what you got is context. Message bubbles use the same pair. */
-export const SENT = '#4aa3ff'
-export const RECEIVED = '#5b7489'
+/** What you wrote stands out; what you got is context. */
+export const SENT = '#2f6bff'
+export const RECEIVED = '#5c5c5c'
 
 const HEIGHT = 200
 const LEFT = 44
@@ -26,15 +26,9 @@ function ticksFor(max: number) {
   return Array.from({ length: Math.ceil(Math.max(max, 1) / step) + 1 }, (_, i) => i * step)
 }
 
-/** A column with only its top corners rounded. */
-const column = (x: number, y: number, w: number, h: number, round: boolean) => {
-  const r = round ? Math.min(4, w / 2, h) : 0
-  return `M${x},${y + h}V${y + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y + h}Z`
-}
-
 const Key = ({ color, name }: { color: string; name: string }) => (
   <span className="flex items-center gap-1.5">
-    <span aria-hidden className="size-2.5 rounded-[3px]" style={{ background: color }} />
+    <span aria-hidden className="size-2.5 " style={{ background: color }} />
     {name}
   </span>
 )
@@ -78,7 +72,7 @@ export function ActivityChart({ months }: { months: Activity[] }) {
         <span className="mr-auto">Per {unit}</span>
         <Key color={SENT} name="You sent" />
         <Key color={RECEIVED} name="You received" />
-        <button type="button" aria-pressed={table} onClick={() => setTable(!table)} className="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        <button type="button"aria-pressed={table} onClick={() => setTable(!table)} className=" underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           {table ? 'Show chart' : 'Show table'}
         </button>
       </div>
@@ -88,7 +82,7 @@ export function ActivityChart({ months }: { months: Activity[] }) {
         ) : (
           width > 0 && (
             <div
-              className="relative rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="relative outline-none focus-visible:ring-2 focus-visible:ring-ring"
               tabIndex={0}
               role="group"
               aria-label={`Messages per ${unit}, ${buckets[0].label} to ${buckets.at(-1)!.label}. Use the arrow keys to read it, or show the table.`}
@@ -100,13 +94,13 @@ export function ActivityChart({ months }: { months: Activity[] }) {
               <svg width={width} height={HEIGHT} aria-hidden className="block text-[11px]">
                 {ticks.map((t) => (
                   <g key={t}>
-                    <line x1={LEFT} x2={width} y1={y(t)} y2={y(t)} stroke="#1a2734" />
+                    <line x1={LEFT} x2={width} y1={y(t)} y2={y(t)} stroke="#1f1f1f" />
                     <text x={LEFT - 10} y={y(t)} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
                       {short(t)}
                     </text>
                   </g>
                 ))}
-                {active !== null && <rect x={LEFT + active * slot} y={TOP} width={slot} height={HEIGHT - TOP - BOTTOM} fill="#fff" opacity={0.05} rx={4} />}
+                {active !== null && <rect x={LEFT + active * slot} y={TOP} width={slot} height={HEIGHT - TOP - BOTTOM} fill="#fff" opacity={0.05} />}
                 {buckets.map((b, i) => {
                   const x = LEFT + i * slot + (slot - bar) / 2
                   const base = y(0)
@@ -116,8 +110,8 @@ export function ActivityChart({ months }: { months: Activity[] }) {
                   const sent = b.sent > 0 ? Math.max(base - y(b.sent) - gap, 1.5) : 0
                   return (
                     <g key={b.label}>
-                      {b.received > 0 && <path d={column(x, base - received, bar, received, !b.sent)} fill={RECEIVED} />}
-                      {b.sent > 0 && <path d={column(x, base - received - gap - sent, bar, sent, true)} fill={SENT} />}
+                      {b.received > 0 && <rect x={x} y={base - received} width={bar} height={received} fill={RECEIVED} />}
+                      {b.sent > 0 && <rect x={x} y={base - received - gap - sent} width={bar} height={sent} fill={SENT} />}
                       {i % every === 0 && LEFT + i * slot + 56 < width && (
                         <text x={LEFT + i * slot + 2} y={HEIGHT - 6} className="fill-muted-foreground">
                           {b.label}
@@ -129,7 +123,7 @@ export function ActivityChart({ months }: { months: Activity[] }) {
               </svg>
               <div
                 role="status"
-                className={cn('pointer-events-none absolute top-1 z-10 w-36 rounded-lg border border-white/10 bg-popover px-3 py-2 text-xs shadow-xl', !shown && 'hidden')}
+                className={cn('pointer-events-none absolute top-1 z-10 w-36 border border-white/10 bg-popover px-3 py-2 text-xs shadow-xl', !shown && 'hidden')}
                 style={{ left: Math.min(Math.max(LEFT + (active ?? 0) * slot + slot + 6, 0), Math.max(width - 146, 0)) }}
               >
                 {shown && (
@@ -140,7 +134,7 @@ export function ActivityChart({ months }: { months: Activity[] }) {
                       ['received', shown.received, RECEIVED] as const,
                     ].map(([name, n, color]) => (
                       <p key={name} className="flex items-center gap-2">
-                        <span aria-hidden className="h-0.5 w-3 rounded" style={{ background: color }} />
+                        <span aria-hidden className="h-0.5 w-3 " style={{ background: color }} />
                         <strong className="font-semibold tabular-nums">{n.toLocaleString('en')}</strong>
                         <span className="text-muted-foreground">{name}</span>
                       </p>
@@ -186,9 +180,9 @@ export function KindBars({ kinds }: { kinds: NameCount[] }) {
     <ul className="-mx-2 flex flex-col">
       {kinds.map(({ name, count }) => (
         <li key={name}>
-          <a href={hrefTo('signals', { kind: name, all: 1 })} className={cn(ROW, 'grid grid-cols-[6.5rem_1fr_3rem] items-center gap-2 rounded-lg px-2 py-1.5 text-sm')}>
+          <a href={hrefTo('signals', { kind: name, all: 1 })} className={cn(ROW, 'grid grid-cols-[6.5rem_1fr_3rem] items-center gap-2 px-2 py-1.5 text-sm')}>
             <span className="truncate">{kindName(name)}</span>
-            <span className="h-2 rounded-r-[4px]" style={{ width: `${(count / most) * 100}%`, minWidth: 2, background: kindColor(name) }} />
+            <span className="h-2 " style={{ width: `${(count / most) * 100}%`, minWidth: 2, background: kindColor(name) }} />
             <span className="text-right text-muted-foreground tabular-nums">{short(count)}</span>
           </a>
         </li>

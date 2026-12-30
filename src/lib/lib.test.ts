@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import type { Person } from './api.ts'
+import type { GraphPerson } from './api.ts'
 import { fromSource, matchPeople } from './filter.ts'
 import { groupActivity } from './activity.ts'
 import { toDate } from './format.ts'
@@ -40,7 +40,9 @@ test('values that are not strings are readable', () => {
   expect([true, 3, ['a', false], { a: 1 }, 'x'].map(showValue)).toEqual(['Yes', '3', 'a, No', '{"a":1}', 'x'])
 })
 
-const person = (id: string, source: string, isMe = false): Person => ({ id, name: id, company: null, role: null, source, isMe })
+const person = (id: string, source: string, isMe = false): GraphPerson => ({
+  id, name: id, company: null, role: null, source, isMe, messageCount: 0, lastMessageAt: null, talkedTo: false,
+})
 const people = [person('me', 'manual', true), person('ada', 'linkedin'), person('bo', 'telegram')]
 
 test('a source keeps its own people, their links and me', () => {

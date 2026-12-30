@@ -1,6 +1,6 @@
-import type { Connection, Person } from '@/lib/api'
+import type { Connection, GraphPerson, Person } from '@/lib/api'
 
-export type Network = { people: Person[]; connections: Connection[] }
+export type Network = { people: GraphPerson[]; connections: Connection[] }
 
 /** Only what came from one source. The node that stands for you always stays. */
 export function fromSource({ people, connections }: Network, source: string): Network {
@@ -17,7 +17,7 @@ export function toFilter(search: string): { search?: string; tag?: string } {
   return text.startsWith('#') ? { tag: text.replace(/^#+/, '').trim().toLowerCase().replace(/\s+/g, '-') } : { search: text }
 }
 
-/** Matches people the way the API does, for lighting them up in the brain. */
+/** Matches people the way the API does, for lighting them up in the galaxy. */
 export function matchPeople(people: Person[], text: string, tags: TagIndex) {
   const { search, tag } = toFilter(text)
   if (search === undefined) return people.filter((p) => tags.get(p.id)?.some((t) => t === tag))

@@ -1,8 +1,8 @@
 /** The fact kinds worth acting on, and the colour each one has everywhere in the UI. */
 export const SIGNALS = {
-  need: { label: 'Needs', color: '#ffb347' },
-  offer: { label: 'Offers', color: '#3ee6b5' },
-  plan: { label: 'Plans', color: '#ff6b81' },
+  need: { label: 'Needs', color: '#ffa800' },
+  offer: { label: 'Offers', color: '#00dc82' },
+  plan: { label: 'Plans', color: '#ff2e63' },
 } as const
 
 export type SignalKind = keyof typeof SIGNALS
@@ -17,5 +17,5 @@ export const kindName = (kind: string) =>
   isSignal(kind) ? SIGNALS[kind].label : (PLURALS[kind] ?? `${kind.charAt(0).toUpperCase()}${kind.slice(1)}s`)
 
 /** People and facts that carry no signal. */
-export const NEUTRAL = '#6d8ba5'
+export const NEUTRAL = '#7d7d7d'
 export const kindColor = (kind: string) => (isSignal(kind) ? SIGNALS[kind].color : NEUTRAL)
