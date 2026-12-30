@@ -35,7 +35,7 @@ const [ADA, BEN, ZOE, WALTER] = [2, 3, 4, 5]
 /** In everything about Zoe, who is kept private, and about Walter, whose source is switched off. */
 const MARKERS = /zebrafish|walrus/i
 /** OpenRouter's own addresses, so that its privacy settings are tested too. Nothing leaves: fetch is replaced below. */
-const ENV = { OPENROUTER_API_KEY: 'k' }
+const ENV = { OPENROUTER_API_KEY: 'k', EMBED_DIMENSIONS: '3' }
 
 let dir: string
 let db: Db
@@ -161,8 +161,6 @@ const EVERYTHING = `{ people { name role company email notes tags props facts { 
   scopes { name } searchMessages(query: "zebrafish") { body } walrus: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
   stats { people } chats { title } }`
 async function askApi(query: string) {
-  const { sources } = { sources: null }
-  void sources
   const yoga = createYoga({ schema: buildSchema(forAi(db)), logging: false })
   const body = await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) })).json()
   return hideNames(db)(JSON.stringify(body))
