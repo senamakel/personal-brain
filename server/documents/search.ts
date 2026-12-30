@@ -35,6 +35,8 @@ export type Hit = {
 const CANDIDATES = 50
 /** Reciprocal rank fusion with its usual constant. It needs only the order, as the two kinds of score can't be compared. */
 const RANK_OFFSET = 60
+/** A word in more than this share of the documents says nothing about any of them. */
+const COMMON = 0.1
 const SNIPPET_CHARS = 240
 const QUERY_CHARS = 1_000
 const QUERY_TIMEOUT_MS = 6_000
@@ -42,6 +44,14 @@ const QUERY_TIMEOUT_MS = 6_000
 /** Two letters are enough here, for "AI" and "VC". Longer words also match with another ending. */
 const wordsOf = (query: string) => [...new Set(query.toLowerCase().match(/[\p{L}\p{M}\p{N}]{2,}/gu))].slice(0, 20)
 const stem = (word: string) => (word.length < 5 ? word : word.slice(0, Math.max(4, Math.ceil(word.length * 0.7))))
+
+/** The words that aren't everywhere. */
+function telling(db: Db, terms: string[]) {
+  const { n: all } = db.prepare('SELECT count(*) AS n FROM documents').get() as { n: number }
+  const most = Math.max(3, all * COMMON)
+  const count = db.prepare('SELECT count(*) AS n FROM documents_fts WHERE documents_fts MATCH ?')
+  return terms.filter((t) => (count.get(t) as { n: number }).n <= most)
+}
 
 /** The part of a document that has the most of the words, without its heading and marks. */
 export function snippetOf(body: string, words: string[]) {
@@ -62,8 +72,10 @@ export function searchDocuments(db: Db, options: SearchOptions, embedder?: Pick<
     AND (?2 IS NULL OR d.person_id = ?2 OR d.insight_id IN (SELECT insight_id FROM insight_people WHERE person_id = ?2))`
   const args = [scope, person, kinds ? JSON.stringify(kinds) : null]
   const words = wordsOf(query)
-  // OR, so that a whole sentence finds something. The rarest words count most.
-  const fts = words.map((w) => (w.length < 5 ? `"${w}"` : `"${stem(w)}"*`)).join(' OR ')
+  const terms = words.map((w) => (w.length < 5 ? `"${w}"` : `"${stem(w)}"*`))
+  // On its own, any word will do and the rarest count most. Next to meaning, words are for names and exact
+  // terms: a text that only shares a "who" or "need" would push out better ones.
+  const fts = vector ? telling(db, terms).join(' AND ') : terms.join(' OR ')
   const ids = (sql: string, ...more: (string | number)[]) => (db.prepare(sql).all(...args, ...more) as { id: number }[]).map((r) => r.id)
 
   const byWords = fts
