@@ -1,11 +1,16 @@
 import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { Search, X } from 'lucide-react'
+import { PropsEditor } from '@/components/props-editor'
+import { ScopeSwitcher } from '@/components/scope-switcher'
+import { ROW, SectionTitle } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { World } from '@/components/world'
 import type { FactWithPerson, Message, Person } from '@/lib/api'
+import { matchPeople, WORLD } from '@/lib/filter'
 import { isSignal, SIGNAL_KINDS, SIGNALS } from '@/lib/signals'
 import { cn } from '@/lib/utils'
-import { matchPeople, useBrain } from '@/store'
+import { inScope, useBrain } from '@/store'
 
 const NetworkGraph = lazy(() => import('@/components/network-graph'))
 
@@ -26,7 +31,8 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
 const PANEL = 'rounded-2xl border border-white/10 bg-[#0a121b]/75 shadow-2xl shadow-black/50 backdrop-blur-xl'
 
 export default function App() {
-  const { people, loaded, error, load, search, setSearch, selectedId } = useBrain()
+  const { people, loaded, error, load, search, setSearch, selectedId, scope } = useBrain()
+  const shown = useBrain(inScope).people
 
   useEffect(() => void load(), [load])
 
@@ -48,15 +54,17 @@ export default function App() {
         <header className="flex items-baseline justify-between gap-3">
           <h1 className="text-xl font-semibold tracking-tight">Personal Brain</h1>
           {!empty && loaded && (
-            <p className="text-sm text-muted-foreground tabular-nums">{(people.length - 1).toLocaleString()} people</p>
+            <p className="text-sm text-muted-foreground tabular-nums">{shown.filter((p) => !p.isMe).length.toLocaleString()} people</p>
           )}
         </header>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {empty ? (
+        {loaded && <ScopeSwitcher />}
+        {empty && scope !== WORLD ? (
           <EmptyState />
         ) : (
           <>
-            <div className="relative">
+            {/* Without people there is nothing to search. */}
+            <div className="relative" hidden={empty}>
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 type="search"
@@ -68,7 +76,7 @@ export default function App() {
               />
             </div>
             <div className="-mx-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 [scrollbar-width:thin]">
-              {search.trim() ? <SearchResults /> : selectedId ? <PersonPanel /> : <Discoveries />}
+              {search.trim() ? <SearchResults /> : selectedId ? <PersonPanel /> : scope === WORLD ? <World /> : <Discoveries />}
             </div>
           </>
         )}
@@ -100,15 +108,9 @@ function Dot({ kind }: { kind: string }) {
   )
 }
 
-const SectionTitle = ({ children }: { children: ReactNode }) => (
-  <h2 className="mt-3 mb-1 text-sm font-medium text-muted-foreground first:mt-0">{children}</h2>
-)
-
-const ROW =
-  'rounded-xl p-3 text-left text-sm transition-colors hover:bg-white/5 focus-visible:bg-white/5 focus-visible:outline-2 focus-visible:outline-ring'
-
 function Discoveries() {
-  const { insights, leads, signal, setSignal, select } = useBrain()
+  const { insights, leads } = useBrain(inScope)
+  const { signal, setSignal, select } = useBrain()
   const shown = leads.filter((l) => !signal || l.kind === signal)
   return (
     <>
@@ -134,7 +136,7 @@ function Discoveries() {
 
       {!signal && insights.length > 0 && <SectionTitle>Insights</SectionTitle>}
       {!signal &&
-        insights.map(({ id, title, body, people: [person, ...others] }) => (
+        insights.slice(0, 50).map(({ id, title, body, people: [person, ...others] }) => (
           <button
             key={id}
             type="button"
@@ -173,8 +175,10 @@ function LeadRow({ lead, onClick }: { lead: FactWithPerson; onClick: () => void 
 const jobOf = (p: Pick<Person, 'role' | 'company'>) => [p.role, p.company].filter(Boolean).join(', ')
 
 function SearchResults() {
-  const { people, hits, search, select, setSearch } = useBrain()
-  const matches = matchPeople(people, search)
+  const { people } = useBrain(inScope)
+  const { hits, search, tags, select, setSearch } = useBrain()
+  const matches = matchPeople(people, search, tags)
+  const byTag = search.trim().startsWith('#')
   const open = (id: string) => {
     void setSearch('')
     void select(id)
@@ -182,15 +186,15 @@ function SearchResults() {
   return (
     <>
       <SectionTitle>People</SectionTitle>
-      {matches.length === 0 && <p className="px-3 text-sm text-muted-foreground">No matching people.</p>}
+      {matches.length === 0 && <p className="px-3 text-sm text-muted-foreground">{byTag ? 'Nobody has this tag.' : 'No matching people.'}</p>}
       {matches.slice(0, 20).map((p) => (
         <button key={p.id} type="button" className={ROW} onClick={() => open(p.id)}>
           <span className="block font-medium">{p.name}</span>
           <span className="text-muted-foreground">{jobOf(p)}</span>
         </button>
       ))}
-      <SectionTitle>Messages</SectionTitle>
-      {hits.length === 0 && <p className="px-3 text-sm text-muted-foreground">No matching messages.</p>}
+      {!byTag && <SectionTitle>Messages</SectionTitle>}
+      {!byTag && hits.length === 0 && <p className="px-3 text-sm text-muted-foreground">No matching messages.</p>}
       {hits.map((m) => (
         <button key={m.id} type="button" className={ROW} onClick={() => open(m.person.id)}>
           <span className="block font-medium">{m.person.name}</span>
@@ -219,6 +223,11 @@ function PersonPanel() {
       </div>
       {person?.email && <p className="text-sm">{person.email}</p>}
       {person?.notes && <p className="text-sm">{person.notes}</p>}
+      {person && (
+        <div className="mt-1 mb-3">
+          <PropsEditor key={person.id} on="PERSON" id={person.id} props={person.props} name={person.name} />
+        </div>
+      )}
 
       {signals.map((f) => (
         <p key={f.id} className="flex items-baseline gap-2 rounded-xl bg-white/5 p-3 text-sm">

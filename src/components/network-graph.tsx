@@ -16,7 +16,7 @@ import {
 import { createBrainShell } from '@/components/brain-shell'
 import type { Connection, Person } from '@/lib/api'
 import { SIGNALS, type SignalKind } from '@/lib/signals'
-import { useBrain, useFocus } from '@/store'
+import { inScope, useBrain, useFocus } from '@/store'
 
 type Node = Person & { x?: number; y?: number; z?: number; vx?: number; vy?: number; vz?: number; fx?: number; fy?: number; fz?: number }
 type Link = Connection
@@ -90,9 +90,7 @@ function insideBrain(radius: number) {
 }
 
 export default function NetworkGraph() {
-  const people = useBrain((s) => s.people)
-  const connections = useBrain((s) => s.connections)
-  const leads = useBrain((s) => s.leads)
+  const { people, connections, leads } = useBrain(inScope)
   const selectedId = useBrain((s) => s.selectedId)
   const select = useBrain((s) => s.select)
   const focus = useFocus()

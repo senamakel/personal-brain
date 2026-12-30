@@ -1,5 +1,11 @@
 import type { SignalKind } from '@/lib/signals'
 
+/** Free-form properties. "tags" is a list of strings; anything else can be any JSON. */
+export type Props = Record<string, unknown>
+export type Taggable = 'PERSON' | 'NOTE'
+export type Scope = { name: string; people: number }
+export type Note = { id: string; kind: string; title: string; body: string; done: boolean; props: Props }
+
 export type Person = {
   id: string
   name: string
@@ -24,6 +30,7 @@ export type FactWithPerson = Omit<Fact, 'kind'> & { kind: SignalKind } & { perso
 export type PersonDetail = Person & {
   email: string | null
   notes: string | null
+  props: Props
   facts: Fact[]
   messages: Message[]
 }
