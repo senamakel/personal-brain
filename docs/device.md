@@ -26,7 +26,7 @@ You can switch it off again after the export.
 | Source | From (in `~/Library`) | Imported | Left out |
 | --- | --- | --- | --- |
 | `contacts` | `Application Support/AddressBook` and its `Sources` | name, company, role, phone numbers, emails | your own card, postal addresses, birthdays, notes, photos, relatives, links, groups |
-| `whatsapp` | `Group Containers/group.net.whatsapp.WhatsApp.shared`: `ChatStorage`, `ContactsV2`, `LID` | text and captions in direct chats | media, calls, reactions, deleted messages, channels, status, bots, hidden chats |
+| `whatsapp` | `Group Containers/group.net.whatsapp.WhatsApp.shared`: `ChatStorage`, `ContactsV2`, `LID`, `Biz/Biz` | text and captions in direct chats, and in groups what you and people you know wrote | media, calls, reactions, deleted messages, channels, status, bots, hidden chats |
 | `imessage` | `Messages/chat.db` | text in direct chats | companies and short numbers, spam, unknown numbers you never answered, reactions, deleted messages |
 | `apple-notes` | `Group Containers/group.com.apple.notes/NoteStore.sqlite` | text of your own notes | locked and deleted notes, notes shared with others, attachments, drawings, tables |
 | `calendar` | `Group Containers/group.com.apple.calendar/Calendar.sqlitedb` | title, time and guests of meetings | places, links, passcodes, descriptions; events without guests, that you declined or that were cancelled; subscribed, holiday and birthday calendars; other people's meetings in calendars they share with you |
@@ -48,20 +48,43 @@ Telegram Desktop as JSON instead (see the [guide](guide.md)). The ids are the on
   Every later export respects it, and new chats are included. It doesn't remove what is already in the brain.
 - `--since 2025-01-01` leaves out older messages, meetings and calls, and notes not changed since. A repeating meeting counts by its latest or next time.
 - `--completed` also exports finished reminders.
-- `--groups` adds what people you know wrote in groups.
+- `--groups known` is the default for WhatsApp: see [Groups](#groups). `none` leaves groups out, `all` takes every member of every group,
+  and a number takes every member of groups up to that size. For Messages the default is `none`. A smaller choice later doesn't remove what is already in the brain.
 - `--country DE` is for phone numbers written without a country code. Without it they are not used, because the same
   number can exist in two countries.
 
 ## Who becomes a person
 
-Everyone you have a direct chat with, and everyone in your contacts. A group of 500 is not 500 people you know, so groups are left
-out. With `--groups` you get the messages of people you also have a direct chat with or in your contacts. Your own group
-messages stay out, because they are not addressed to one person.
+Everyone you have a direct chat with, everyone in your contacts, and people from your contacts who write in a group with you.
+A group of 500 is not 500 people you know, so the others in it don't become people.
 
-Each source stays a scope of its own, and nobody is merged. If a chat has exactly the same phone number or email as one
+Each source stays a scope of its own, and nobody is merged across sources. If a chat has exactly the same phone number or email as one
 contact, the chat gets that contact's name, company and role. If only the full name is the same, both stay as they are and the pair is written to
-`data/device/<source>-maybe-same.json` for you to look at. Somebody without a name becomes "Unknown" and a short code, because names go to models
-and phone numbers must not. The number itself is a `phone` fact.
+`data/device/<source>-maybe-same.json` for you to look at.
+
+## Names
+
+The first of these that has a name wins, and the brain remembers which it was (`Person.nameSource`):
+
+1. a name you typed in the dashboard (`user`). No import changes it.
+2. your contacts (`contacts`), then the names WhatsApp has from your phone (`whatsapp-contacts`)
+3. the name a business gave itself in WhatsApp (`business`)
+4. the name people gave themselves (`profile`)
+5. a contact card with that number that somebody sent you (`card`)
+
+Messages has no names of its own. It gets them from your contacts, or from WhatsApp for exactly the same number, but not from cards.
+
+Somebody without any name is "Unknown" and a short code (`none`), because names go to models and phone numbers must not. The dashboard shows
+you the number instead (`Person.displayName`). The number itself is a `phone` fact. In WhatsApp messages, a mention of a number becomes `@` and the name, `@me` or `@someone`.
+
+## Groups
+
+A group message is stored with its group and whoever wrote it. It isn't addressed to you, so it never counts as a message with that person, as last
+contact or as having written to them, and the follow-up agent never sees it. Your own messages are there for context where people you know write too.
+The fact extractor, the matchmaker, the chat and the search documents do read them, always marked as from a group.
+
+The **Groups** page lists them with their number of members. Tag a group `#private` and no model reads it any more; facts found in it before
+are hidden from them too.
 
 ## Meetings and calls
 
@@ -87,7 +110,8 @@ The copy is private too, unless you choose to let the agents read it. A reminder
 ## Running it again
 
 Every export is complete, and importing it adds only what is new. Edited messages and notes replace the old text; what was found in
-an old message is forgotten and it is read again. What you delete in an app stays in the brain. WhatsApp's ids can change if you
+an old message is forgotten and it is read again. Better names replace worse ones, never the other way round. If WhatsApp shows that an id
+and a phone number are the same person, the two become one, with the messages, facts, tags, notes and insights of both. What you delete in an app stays in the brain. WhatsApp's ids can change if you
 sign out and in again on this Mac.
 
 ## What never reaches a model

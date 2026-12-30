@@ -3,7 +3,7 @@ import { PersonLink } from '@/components/person'
 import type { BrainEvent } from '@/lib/api'
 import { dayName, plural, timeOf } from '@/lib/format'
 
-export const EVENT = 'id kind title at startsAt endsAt allDay repeats upcoming invited fromMe missed people { id name }'
+export const EVENT = 'id kind title at startsAt endsAt allDay repeats upcoming invited fromMe missed people { id name: displayName }'
 
 export const eventIcon = (e: BrainEvent) => (e.kind === 'meeting' ? CalendarDays : e.missed ? PhoneMissed : e.fromMe ? PhoneOutgoing : PhoneIncoming)
 

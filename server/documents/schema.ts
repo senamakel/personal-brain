@@ -27,7 +27,9 @@ export const documentTypes = /* GraphQL */ `
     score: Float!
     byWords: Boolean!
     byMeaning: Boolean!
+    "Null for a group"
     person: Person
+    group: Group
     "The messages it was made from"
     messageIds: [ID!]!
     firstAt: String
@@ -55,7 +57,7 @@ type Row = Record<string, any>
 const MAX_RESULTS = 50
 const MAX_MESSAGES = 2_000
 
-export function documentResolvers(db: Db) {
+export function documentResolvers(db: Db, groupById: (id: number) => unknown) {
   const personById = db.prepare('SELECT * FROM people WHERE id = ?')
   return {
     DocumentKind: { PROFILE: 'profile', CONVERSATION: 'conversation', INSIGHT: 'insight', NOTE: 'note' } satisfies Record<string, Kind>,
@@ -64,7 +66,10 @@ export function documentResolvers(db: Db) {
         search(db, { query, scope, person, kinds, limit: Math.min(Math.max(limit ?? 10, 0), MAX_RESULTS) }),
       documentCounts: () => countDocuments(db, embedConfig()),
     },
-    DocumentHit: { person: (d: Row) => (d.personId == null ? null : personById.get(d.personId)) },
+    DocumentHit: {
+      person: (d: Row) => (d.personId == null ? null : personById.get(d.personId)),
+      group: (d: Row) => (d.groupId == null ? null : groupById(d.groupId)),
+    },
     Person: { markdown: (p: Row, { messages }: Row) => personMarkdown(db, p.id, Math.min(messages ?? 100, MAX_MESSAGES)) },
   }
 }

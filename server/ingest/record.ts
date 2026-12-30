@@ -30,7 +30,7 @@ export function importFile(db: Db, reader: Source, path: string, options: ReadOp
   let done
   try {
     const batch = reader.read(path, options)
-    const found = new Set([...batch.people, ...batch.messages, ...(batch.notes ?? []), ...(batch.events ?? [])].map((row) => row.source))
+    const found = new Set([...batch.people, ...batch.messages, ...(batch.groups ?? []), ...(batch.notes ?? []), ...(batch.events ?? [])].map((row) => row.source))
     if (found.size) sources = [...found]
     const added = importBatch(db, batch)
     // Adding you, the first time, is not a source. Neither is a source nothing came in from, unless it is in the file.

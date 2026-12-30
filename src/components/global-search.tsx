@@ -3,25 +3,26 @@ import { Hash, Search } from 'lucide-react'
 import { EVENT, eventIcon, eventName, when } from '@/components/events'
 import { SourceIcon } from '@/components/source-icon'
 import { Input } from '@/components/ui/input'
-import type { BrainEvent, DocumentHit, MessageHit, NameCount, Person } from '@/lib/api'
+import type { BrainEvent, DocumentHit, Group, MessageHit, NameCount, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery, useSettled } from '@/lib/query'
-import { hrefTo, openPerson } from '@/lib/router'
+import { hrefTo, openGroup, openPerson } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type Found = { peoplePage: { total: number; people: Person[] }; searchMessages?: MessageHit[]; tags?: NameCount[]; events?: BrainEvent[] }
+type Found = { peoplePage: { total: number; people: Person[] }; searchMessages?: MessageHit[]; groups?: { groups: Group[] }; tags?: NameCount[]; events?: BrainEvent[] }
 const QUERY = `query ($search: String! = "", $tag: String, $scope: String, $messages: Boolean!) {
-  peoplePage(search: $search, tag: $tag, scope: $scope, limit: 6) { total people { id name role company source } }
-  searchMessages(query: $search, scope: $scope, limit: 20) @include(if: $messages) { id channel fromMe body sentAt person { id name } }
+  peoplePage(search: $search, tag: $tag, scope: $scope, limit: 6) { total people { id name: displayName role company source } }
+  searchMessages(query: $search, scope: $scope, limit: 20) @include(if: $messages) { id channel fromMe body sentAt person { id name: displayName isMe } group { id name } }
+  groups(search: $search, scope: $scope, limit: 4) @include(if: $messages) { groups { id name source memberCount } }
   events(search: $search, scope: $scope, limit: 4) @include(if: $messages) { ${EVENT} }
   tags(scope: $scope) @skip(if: $messages) { name count }
 }`
 
 /** Slower, and each one can go to the embedding model, so it is asked for on its own and only after a pause. */
 const MEANING = `query ($search: String!, $scope: String) {
-  search(query: $search, scope: $scope, limit: 12) { id kind title snippet byMeaning lastAt messageIds person { id name source } }
+  search(query: $search, scope: $scope, limit: 12) { id kind title snippet byMeaning lastAt messageIds person { id name: displayName source } group { id name source } }
 }`
 const PAUSE_MS = 400
 const MAX_RELATED = 6
@@ -70,6 +71,7 @@ export function GlobalSearch() {
     run()
   }
   const person = (id: string) => finish(() => openPerson(id))
+  const group = (id: string) => finish(() => openGroup(id))
   // A lone "#" is asking which tags there are, not for everybody.
   const page = byTag && !filter.tag ? null : data?.peoplePage
   const messages = (data?.searchMessages ?? []).slice(0, 8)
@@ -115,14 +117,25 @@ export function GlobalSearch() {
           },
         ]
       : []),
+    ...(data?.groups?.groups ?? []).map((g) => ({
+      key: `g${g.id}`,
+      group: 'Groups',
+      run: group(g.id),
+      content: (
+        <>
+          <span className="block truncate font-medium">{g.name} <SourceIcon source={g.source} alone className="ml-1" /></span>
+          {g.memberCount !== null && <span className="block truncate text-xs text-muted-foreground">{plural(g.memberCount, 'member')}</span>}
+        </>
+      ),
+    })),
     ...messages.map((m) => ({
       key: `m${m.id}`,
       group: 'Messages',
-      run: person(m.person.id),
+      run: m.group ? group(m.group.id) : person(m.person.id),
       content: (
         <>
           <span className="flex justify-between gap-3">
-            <span className="truncate font-medium">{m.person.name} <SourceIcon source={m.channel} alone className="ml-1" /></span>
+            <span className="truncate font-medium">{m.person.name}{m.group && <span className="font-normal text-muted-foreground"> in {m.group.name}</span>} <SourceIcon source={m.channel} alone className="ml-1" /></span>
             <span className="shrink-0 text-xs text-muted-foreground">{ago(m.sentAt)}</span>
           </span>
           <span className="line-clamp-2 text-xs text-muted-foreground">{m.body}</span>
@@ -148,11 +161,11 @@ export function GlobalSearch() {
     ...related.map((d) => ({
       key: `d${d.id}`,
       group: 'Similar in meaning',
-      run: d.person ? person(d.person.id) : finish(() => void (location.hash = hrefTo(d.kind === 'NOTE' ? 'world' : 'insights'))),
+      run: d.group ? group(d.group.id) : d.person ? person(d.person.id) : finish(() => void (location.hash = hrefTo(d.kind === 'NOTE' ? 'world' : 'insights'))),
       content: (
         <>
           <span className="flex justify-between gap-3">
-            <span className="truncate font-medium">{d.person && d.kind !== 'INSIGHT' ? d.person.name : d.title} {d.person && <SourceIcon source={d.person.source} alone className="ml-1" />}</span>
+            <span className="truncate font-medium">{d.person && d.kind !== 'INSIGHT' ? d.person.name : (d.group?.name ?? d.title)} {(d.person ?? d.group) && <SourceIcon source={(d.person ?? d.group)!.source} alone className="ml-1" />}</span>
             {d.lastAt && <span className="shrink-0 text-xs text-muted-foreground">{ago(d.lastAt)}</span>}
           </span>
           <span className="line-clamp-2 text-xs text-muted-foreground">{d.snippet}</span>
@@ -160,7 +173,7 @@ export function GlobalSearch() {
       ),
     })),
   ]
-  const nothing = error ?? (data && !(worthAsking && (settled !== text || (meaning.stale && !meaning.error))) ? (byTag ? 'Nobody has this tag.' : 'No people or messages match.') : 'Searching')
+  const nothing = error ?? (data && !(worthAsking && (settled !== text || (meaning.stale && !meaning.error))) ? (byTag ? 'Nobody has this tag.' : 'No people, groups or messages match.') : 'Searching')
   const current = Math.min(active, options.length - 1)
   const showing = open && Boolean(search.trim())
   const onKeyDown = (e: KeyboardEvent) => {
@@ -181,7 +194,7 @@ export function GlobalSearch() {
         ref={input}
         // Not type="search": its clear button would steal Escape.
         role="combobox"
-        aria-label="Search people, messages and tags"
+        aria-label="Search people, groups, messages and tags"
         aria-expanded={showing}
         aria-controls="search-results"
         aria-activedescendant={showing && current >= 0 ? `search-${current}` : undefined}

@@ -2,7 +2,7 @@ import { GraphQLError } from 'graphql'
 import type { Db } from './db.ts'
 
 /** What can carry tags and properties, and the table it lives in. */
-const TABLES = { PERSON: 'people', INSIGHT: 'insights', NOTE: 'notes' } as const
+const TABLES = { PERSON: 'people', INSIGHT: 'insights', NOTE: 'notes', GROUP: 'groups' } as const
 export type Taggable = keyof typeof TABLES
 export type Props = Record<string, unknown>
 

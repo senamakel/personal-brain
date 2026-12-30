@@ -3,21 +3,22 @@ import { contactWith } from '../events.ts'
 import { freshnessSql } from '../fresh.ts'
 import type { Embedder } from '../documents/client.ts'
 import { embedQuery, searchDocuments } from '../documents/search.ts'
+import { openGroup } from '../groups.ts'
 import { NO_TRACE, type Trace } from '../tracing.ts'
 import { isPrivate, parseProps } from '../props.ts'
 import { isPlanted } from './planted.ts'
 import { iWroteTo, worthMatching, type AgentName, type Usage } from './queue.ts'
 
 /** What the agents may read. Always clean_body, never the raw body, never contact details, and nothing from another source than the person's. */
-const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
-  FROM messages m JOIN people p ON p.id = m.person_id`
-const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
-const FACTS = `SELECT f.person_id AS personId, p.name, p.source, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt, m.clean_body AS text
-  FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id AND m.channel = p.source
-  WHERE f.kind NOT IN ('email', 'phone', 'link') AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
+const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text, g.name AS groupName
+  FROM messages m JOIN people p ON p.id = m.person_id LEFT JOIN groups g ON g.id = m.group_id`
+const READABLE = `${openGroup('m.group_id')} AND m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
+const FACTS = `SELECT f.person_id AS personId, p.name, p.source, f.kind, f.value, f.message_id AS messageId, m.sent_at AS sentAt, m.clean_body AS text, g.name AS groupName
+  FROM facts f JOIN people p ON p.id = f.person_id JOIN messages m ON m.id = f.message_id AND m.channel = p.source LEFT JOIN groups g ON g.id = m.group_id
+  WHERE ${openGroup('m.group_id')} AND f.kind NOT IN ('email', 'phone', 'link') AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
 
-type MessageRow = { id: number; personId: number; name: string; fromMe: number; sentAt: string; text: string }
-type FactRow = { personId: number; name: string; kind: string; value: string; messageId: number; sentAt: string; text: string | null }
+type MessageRow = { id: number; personId: number; name: string; fromMe: number; sentAt: string; text: string; groupName: string | null }
+type FactRow = { personId: number; name: string; kind: string; value: string; messageId: number; sentAt: string; text: string | null; groupName: string | null }
 
 const PROFILE_MESSAGES = 40
 const PROFILE_CHARS = 16_000
@@ -26,11 +27,18 @@ const DAY_MS = 86_400_000
 const daysAgo = (sentAt: string, today: Date) => Math.max(0, Math.floor((today.getTime() - Date.parse(sentAt)) / DAY_MS))
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
-const showMessage = (m: MessageRow, today: Date, maxChars = 800) => ({
+type Shown = {
+  message_id: number; date: string; days_ago: number
+  chat_with?: { person_id: number; name: string }
+  /** Instead of chat_with, for what was not said to the user alone */
+  person_id?: number; written_to_a_group?: string
+  written_by: string; text: string
+}
+const showMessage = (m: MessageRow, today: Date, maxChars = 800): Shown => ({
   message_id: m.id,
   date: m.sentAt.slice(0, 10),
   days_ago: daysAgo(m.sentAt, today),
-  chat_with: { person_id: m.personId, name: m.name },
+  ...(m.groupName === null ? { chat_with: { person_id: m.personId, name: m.name } } : { person_id: m.personId, written_to_a_group: m.groupName }),
   written_by: m.fromMe ? 'the user' : m.name,
   text: isPlanted(m.text) ? '[hidden]' : cut(m.text, maxChars),
 })
@@ -41,6 +49,7 @@ const showFact = (f: FactRow, today: Date) => ({
   kind: f.kind,
   value: f.value,
   message_id: f.messageId,
+  ...(f.groupName !== null && { said_in_a_group: f.groupName }),
   days_ago: daysAgo(f.sentAt, today),
 })
 
@@ -67,7 +76,7 @@ export function searchFacts(db: Db, today: Date, options: { words: string; scope
   return (rows as FactRow[]).filter(trusted).map((f) => ({ ...showFact(f, today), message: cut(f.text ?? '', 300) }))
 }
 
-/** Messages matching any of the words, best matches first. */
+/** Messages matching any of the words, best matches first. With a person, only the chat with them. */
 export function searchMessages(db: Db, today: Date, options: { words: string; scope?: string; person?: number; not?: number; limit?: number }) {
   const { words, scope, person, not, limit = 15 } = options
   const query = stems(words).map((w) => `"${w}"*`).join(' OR ')
@@ -75,7 +84,7 @@ export function searchMessages(db: Db, today: Date, options: { words: string; sc
   const rows = db
     .prepare(
       `${MESSAGES} JOIN messages_fts ON messages_fts.rowid = m.id
-       WHERE messages_fts MATCH ?1 AND ${READABLE} AND (?2 IS NULL OR m.person_id = ?2) AND m.person_id IS NOT ?3 AND (?5 IS NULL OR p.source = ?5)
+       WHERE messages_fts MATCH ?1 AND ${READABLE} AND (?2 IS NULL OR (m.person_id = ?2 AND m.group_id IS NULL)) AND m.person_id IS NOT ?3 AND (?5 IS NULL OR p.source = ?5)
          AND (?2 IS NOT NULL OR ${worthMatching('p.id')})
        ORDER BY messages_fts.rank LIMIT ?4`,
     )
@@ -100,7 +109,7 @@ export async function searchByMeaning(
     const messages = readMessages(db, today, c.messageIds.filter((id) => !shown.has(id)), 400)
     messages.forEach((m) => shown.add(m.message_id))
     const [first] = messages
-    return first ? [{ chat_with: first.chat_with, messages: messages.map(({ chat_with: _, ...m }) => m) }] : []
+    return first?.chat_with ? [{ chat_with: first.chat_with, messages: messages.map(({ chat_with: _, ...m }) => m) }] : []
   })
 }
 
@@ -109,16 +118,19 @@ export function readMessages(db: Db, today: Date, ids: number[], maxChars = 4_00
   return (rows.all(JSON.stringify(ids)) as MessageRow[]).map((m) => showMessage(m, today, maxChars))
 }
 
-/** Who someone is, what they need, and the latest part of the conversation, oldest message first. */
-export function readPerson(db: Db, today: Date, id: number, maxMessages = PROFILE_MESSAGES) {
+/**
+ * Who someone is, what they need, and the latest part of the conversation, oldest message first. What they wrote
+ * in groups is never in the conversation, and only in the facts if `groups` is set.
+ */
+export function readPerson(db: Db, today: Date, id: number, { maxMessages = PROFILE_MESSAGES, groups = false } = {}) {
   const person = db
     .prepare("SELECT id AS person_id, name, role, company FROM people WHERE id = ? AND NOT (source = 'manual' AND external_id IS 'me')")
     .get(id)
   if (!person) return null
-  const facts = db.prepare(`${FACTS} AND f.person_id = ? ORDER BY m.sent_at DESC LIMIT 40`).all(id) as FactRow[]
-  const total = db.prepare(`SELECT count(*) AS n FROM messages m JOIN people p ON p.id = m.person_id WHERE m.person_id = ? AND ${READABLE}`).get(id) as { n: number }
+  const facts = db.prepare(`${FACTS} AND f.person_id = ? ${groups ? '' : 'AND m.group_id IS NULL'} ORDER BY m.sent_at DESC LIMIT 40`).all(id) as FactRow[]
+  const total = db.prepare(`SELECT count(*) AS n FROM messages m JOIN people p ON p.id = m.person_id WHERE m.person_id = ? AND m.group_id IS NULL AND ${READABLE}`).get(id) as { n: number }
   const latest = db
-    .prepare(`${MESSAGES} WHERE m.person_id = ? AND ${READABLE} ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`)
+    .prepare(`${MESSAGES} WHERE m.person_id = ? AND m.group_id IS NULL AND ${READABLE} ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`)
     .all(id, maxMessages) as MessageRow[]
 
   const messages = []

@@ -1,16 +1,17 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import type { NameSource } from '../../ingest/sources/types.ts'
 import { toBatch, type RawChat, type RawMessage } from '../chats.ts'
-import { toPhone } from '../people.ts'
+import { cleanName, toPhone, type Named } from '../people.ts'
 import { columnsOf, openCopy, requireColumns, type Copy } from '../snapshot.ts'
 import { fromApple, type DeviceSource, type ReadOptions } from '../types.ts'
 
 const FOLDER = 'Library/Group Containers/group.net.whatsapp.WhatsApp.shared'
 const TABLES = {
   ZWACHATSESSION: ['Z_PK', 'ZCONTACTJID', 'ZPARTNERNAME', 'ZSESSIONTYPE', 'ZHIDDEN'],
-  ZWAMESSAGE: ['Z_PK', 'ZCHATSESSION', 'ZGROUPMEMBER', 'ZISFROMME', 'ZMESSAGETYPE', 'ZMESSAGEDATE', 'ZTEXT', 'ZSTANZAID', 'ZMEDIAITEM'],
-  ZWAGROUPMEMBER: ['Z_PK', 'ZMEMBERJID', 'ZCONTACTNAME'],
-  ZWAMEDIAITEM: ['Z_PK', 'ZTITLE'],
+  ZWAMESSAGE: ['Z_PK', 'ZCHATSESSION', 'ZGROUPMEMBER', 'ZISFROMME', 'ZMESSAGETYPE', 'ZMESSAGEDATE', 'ZTEXT', 'ZSTANZAID', 'ZMEDIAITEM', 'ZTOJID'],
+  ZWAGROUPMEMBER: ['Z_PK', 'ZCHATSESSION', 'ZMEMBERJID', 'ZISACTIVE'],
+  ZWAMEDIAITEM: ['Z_PK', 'ZTITLE', 'ZVCARDSTRING'],
   ZWAPROFILEPUSHNAME: ['ZJID', 'ZPUSHNAME'],
 }
 const DIRECT = 0
@@ -19,52 +20,104 @@ const GROUPS = [1, 4] // 4 is a group inside a community
 const TEXT = [0, 7]
 const CAPTION = [1, 2, 11]
 
-/** Newer chats use a "@lid", an id that hides the phone number. WhatsApp keeps the numbers it knows next to it. */
-function phonesByLid(options: ReadOptions) {
-  const found = new Map<string, string>()
-  const read = (file: string, table: string, lid: string, phone: string) => {
-    const path = join(options.home, FOLDER, file)
-    if (!existsSync(path)) return
-    const { db, close } = openCopy(path, options)
-    try {
-      const columns = columnsOf(db, table)
-      if (!columns.includes(lid) || !columns.includes(phone)) return
-      for (const row of db.prepare(`SELECT ${lid} AS lid, ${phone} AS phone FROM ${table} WHERE ${lid} IS NOT NULL AND ${phone} IS NOT NULL`).all() as { lid: string; phone: string }[]) {
-        const number = toPhone(`+${row.phone.replace(/@.*$/, '').replace(/\D/g, '')}`)
-        if (number) found.set(row.lid.replace(/@.*$/, ''), number)
-      }
-    } finally {
-      close()
-    }
+type Row = Record<string, string | null>
+
+/** Rows of another of WhatsApp's databases. They only make names better, so one that is missing or changed is no reason to stop. */
+function rowsOf(options: ReadOptions, file: string, table: string, columns: string[]): Row[] {
+  const path = join(options.home, FOLDER, file)
+  if (!existsSync(path)) return []
+  const { db, close } = openCopy(path, options)
+  try {
+    const there = columnsOf(db, table)
+    if (columns.some((c) => !there.includes(c))) return []
+    return db.prepare(`SELECT ${columns.join(', ')} FROM ${table}`).all() as Row[]
+  } finally {
+    close()
   }
-  read('ContactsV2.sqlite', 'ZWAADDRESSBOOKCONTACT', 'ZLID', 'ZWHATSAPPID')
-  read('LID.sqlite', 'ZWAZACCOUNT', 'ZIDENTIFIER', 'ZPHONENUMBER')
-  return found
 }
 
-function* messages(db: Copy['db'], lids: Map<string, string>, skipped: Record<string, number>): Generator<RawMessage> {
+const contactsOf = (options: ReadOptions) => rowsOf(options, 'ContactsV2.sqlite', 'ZWAADDRESSBOOKCONTACT', ['ZLID', 'ZWHATSAPPID', 'ZFULLNAME'])
+
+/** Newer chats use a "@lid", an id that hides the phone number. WhatsApp keeps the numbers it knows next to it. */
+function readIds(options: ReadOptions, contacts: Row[]) {
+  const phones = new Map<string, string>()
+  const add = (lid: string | null, phone: string | null) => {
+    const number = toPhone(`+${(phone ?? '').replace(/@.*$/, '').replace(/\D/g, '')}`)
+    if (lid && number) phones.set(lid.replace(/@.*$/, ''), number)
+  }
+  for (const r of contacts) add(r.ZLID, r.ZWHATSAPPID)
+  for (const r of rowsOf(options, 'LID.sqlite', 'ZWAZACCOUNT', ['ZIDENTIFIER', 'ZPHONENUMBER'])) add(r.ZIDENTIFIER, r.ZPHONENUMBER)
   /** "491701234567@s.whatsapp.net" -> "+491701234567" */
   const toHandle = (jid: string | null) => {
     const [user, server] = (jid ?? '').replace(/:\d+(?=@)/, '').split('@')
-    return server === 's.whatsapp.net' ? toPhone(`+${user}`) : server === 'lid' ? lids.get(user) ?? `lid:${user}` : undefined
+    return server === 's.whatsapp.net' ? toPhone(`+${user}`) : server === 'lid' ? phones.get(user) ?? `lid:${user}` : undefined
   }
+  const lidsOf = new Map<string, string[]>()
+  for (const [lid, phone] of phones) lidsOf.set(phone, [...(lidsOf.get(phone) ?? []), `lid:${lid}`])
+  return { toHandle, lidsOf, /** Digits alone can be an id or a phone number, and some ids look like one. */
+    handlesOf: (digits: string) => [phones.get(digits), `lid:${digits}`, toPhone(`+${digits}`)].filter((h) => h !== undefined) }
+}
+type Ids = ReturnType<typeof readIds>
+
+/** Contacts that were sent in a chat, with the number WhatsApp put into them. */
+function* cards(text: string) {
+  for (const card of text.split('END:VCARD')) {
+    const name = /\nFN[^:\n]*:(.+)/.exec(card)?.[1]
+    if (name) for (const [, number] of card.matchAll(/waid=(\d+)/g)) yield { name: name.replace(/\\(.)/g, '$1'), number: toPhone(`+${number}`) }
+  }
+}
+
+/**
+ * What WhatsApp knows somebody's name to be, the most reliable first: your phone's contacts, the name of a
+ * business, what they call themselves, and last what a contact card says that somebody sent. Not used, because
+ * they are no names: the "first name" of group members and the "push name" of single messages.
+ */
+function readNames(db: Copy['db'], options: ReadOptions, contacts: Row[], { toHandle }: Ids) {
+  const names = new Map<string, Named>()
+  const add = (nameSource: NameSource, handle: string | undefined, raw: string | null) => {
+    const name = cleanName(raw)
+    if (handle && name && !names.has(handle)) names.set(handle, { name, nameSource })
+  }
+  for (const r of contacts) for (const jid of [r.ZWHATSAPPID, r.ZLID]) add('whatsapp-contacts', toHandle(jid), r.ZFULLNAME)
+  for (const r of rowsOf(options, 'Biz/Biz.sqlite', 'ZWABIZVERIFIEDNAMEDATA', ['ZJID', 'ZPHONENUMBERJID', 'ZNAME']))
+    for (const jid of [r.ZPHONENUMBERJID, r.ZJID]) add('business', toHandle(jid), r.ZNAME)
+  for (const r of db.prepare('SELECT ZJID AS jid, ZPUSHNAME AS name FROM ZWAPROFILEPUSHNAME').all() as Row[]) add('profile', toHandle(r.jid), r.name)
+  for (const r of db.prepare(`SELECT ZCONTACTJID AS jid, ZPARTNERNAME AS name FROM ZWACHATSESSION WHERE ZSESSIONTYPE = ${DIRECT} AND NOT ZHIDDEN`).all() as Row[]) add('profile', toHandle(r.jid), r.name)
+  for (const r of db.prepare("SELECT ZVCARDSTRING AS card FROM ZWAMEDIAITEM WHERE ZVCARDSTRING LIKE '%BEGIN:VCARD%'").all() as Row[])
+    for (const { name, number } of cards(r.card!)) add('card', number, name)
+  return names
+}
+
+function* messages(db: Copy['db'], { toHandle, handlesOf }: Ids, nameOf: (handle: string) => string | undefined, skipped: Record<string, number>): Generator<RawMessage> {
   const count = (reason: string) => (skipped[reason] = (skipped[reason] ?? 0) + 1)
-  const pushNames = new Map((db.prepare('SELECT ZJID AS jid, ZPUSHNAME AS name FROM ZWAPROFILEPUSHNAME').all() as { jid: string; name: string }[]).map((r) => [toHandle(r.jid), r.name]))
+  // Received messages are addressed to you, which is where your own id is.
+  const me = new Set((db.prepare('SELECT DISTINCT ZTOJID AS jid FROM ZWAMESSAGE WHERE ZISFROMME = 0 AND ZTOJID IS NOT NULL').all() as Row[]).map((r) => toHandle(r.jid)))
+  /** In the text, a mention is "@" and an id or a phone number. */
+  const nameMentions = (text: string) =>
+    text.replace(/@(\d{6,18})(?!\d)/g, (_, digits) => {
+      const handles = handlesOf(digits)
+      return handles.some((h) => me.has(h)) ? '@me' : `@${handles.map(nameOf).find(Boolean) ?? 'someone'}`
+    })
+
+  const members = new Map<number, string[]>()
+  for (const m of db.prepare('SELECT ZCHATSESSION AS chat, ZMEMBERJID AS jid FROM ZWAGROUPMEMBER WHERE ZISACTIVE = 1').all() as { chat: number; jid: string }[])
+    members.set(m.chat, [...(members.get(m.chat) ?? []), toHandle(m.jid) ?? 'unknown'])
   const chats = new Map<number, RawChat>()
   for (const c of db.prepare('SELECT Z_PK AS pk, ZCONTACTJID AS jid, ZPARTNERNAME AS name, ZSESSIONTYPE AS type, ZHIDDEN AS hidden FROM ZWACHATSESSION').all() as { pk: number; jid: string; name: string; type: number; hidden: number }[]) {
     const group = GROUPS.includes(c.type)
     const handle = group ? undefined : toHandle(c.jid)
     // Hidden ones are locked with a secret code or not shown in the app at all.
     if (c.hidden || !(group || (c.type === DIRECT && handle && handle !== '+0'))) continue
-    const named = /\p{L}/u.test(c.name ?? '')
-    chats.set(c.pk, { id: group ? c.jid : handle!, group, handle, name: named ? c.name : pushNames.get(handle) ?? null })
+    // One you left has no members any more.
+    const inIt = members.get(c.pk)
+    chats.set(c.pk, { id: group ? c.jid : handle!, group, handle, name: c.name, ...(group && inIt && { memberCount: inIt.length, members: inIt }) })
   }
   const rows = db
     .prepare(
-      `SELECT m.ZCHATSESSION AS chat, m.ZSTANZAID AS stanza, m.ZISFROMME AS fromMe, m.ZMESSAGETYPE AS type, m.ZMESSAGEDATE AS at, m.ZTEXT AS text, i.ZTITLE AS caption, g.ZMEMBERJID AS sender, g.ZCONTACTNAME AS senderName
+      `SELECT m.ZCHATSESSION AS chat, m.ZSTANZAID AS stanza, m.ZISFROMME AS fromMe, m.ZMESSAGETYPE AS type, m.ZMESSAGEDATE AS at, m.ZTEXT AS text, i.ZTITLE AS caption, g.ZMEMBERJID AS sender
        FROM ZWAMESSAGE m LEFT JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM LEFT JOIN ZWAGROUPMEMBER g ON g.Z_PK = m.ZGROUPMEMBER ORDER BY m.Z_PK`,
     )
-    .iterate() as Iterable<{ chat: number; stanza: string | null; fromMe: number; type: number; at: number; text: string | null; caption: string | null; sender: string | null; senderName: string | null }>
+    .iterate() as Iterable<{ chat: number; stanza: string | null; fromMe: number; type: number; at: number; text: string | null; caption: string | null; sender: string | null }>
   const seen = new Set<string>()
   for (const m of rows) {
     const chat = chats.get(m.chat)
@@ -76,9 +129,22 @@ function* messages(db: Copy['db'], lids: Map<string, string>, skipped: Record<st
       // Unique, except for one message sent to several people at once.
       const id = seen.has(m.stanza) ? `${m.stanza}:${chat.id}` : m.stanza
       seen.add(m.stanza)
-      const sender = toHandle(m.sender)
-      yield { id, chat, fromMe: m.fromMe === 1, sender: { handle: sender, name: m.senderName || pushNames.get(sender) }, body, sentAt: fromApple(m.at) }
+      yield { id, chat, fromMe: m.fromMe === 1, sender: toHandle(m.sender), body: nameMentions(body), sentAt: fromApple(m.at) }
     }
+  }
+}
+
+/** Names by phone number, for the other apps. Only what is certain: no contact cards, and nobody without a number. */
+export function whatsappNames(options: ReadOptions): Map<string, Named> {
+  const path = join(options.home, FOLDER, 'ChatStorage.sqlite')
+  if (!existsSync(path)) return new Map()
+  const { db, close } = openCopy(path, options)
+  try {
+    requireColumns(db, 'WhatsApp', TABLES)
+    const contacts = contactsOf(options)
+    return new Map([...readNames(db, options, contacts, readIds(options, contacts))].filter(([handle, n]) => handle.startsWith('+') && n.nameSource !== 'card'))
+  } finally {
+    close()
   }
 }
 
@@ -98,18 +164,21 @@ export const whatsapp: DeviceSource = {
     }
   },
   read(options) {
-    const lids = phonesByLid(options)
+    const contacts = contactsOf(options)
+    const ids = readIds(options, contacts)
     const { db, close } = openCopy(join(options.home, FOLDER, 'ChatStorage.sqlite'), options)
     try {
       requireColumns(db, 'WhatsApp', TABLES)
+      const names = readNames(db, options, contacts, ids)
+      const nameOf = (handle: string) => options.book?.find(handle)?.name ?? names.get(handle)?.name
       const skipped = {}
       // Read everything first, so that the counts in "skipped" are complete.
-      const found = [...messages(db, lids, skipped)]
-      const batch = toBatch('WhatsApp', 'whatsapp', found, options, skipped)
+      const found = [...messages(db, ids, nameOf, skipped)]
+      const batch = toBatch({ app: 'WhatsApp', source: 'whatsapp', groups: 'known', names, skipped }, found, options)
       for (const p of batch.people) {
-        // Their number may become known later, and they must stay the same person then.
-        const lid = [...lids].find(([, phone]) => phone === p.id)?.[0]
-        if (lid) p.aliases = [`lid:${lid}`]
+        // They may have been stored under one of these before their number was known.
+        const lids = ids.lidsOf.get(p.id)
+        if (lids) p.aliases = lids
         if (p.id.startsWith('lid:')) p.phones = []
       }
       return batch

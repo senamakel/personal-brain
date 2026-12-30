@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { skip, type EventIn } from '../../ingest/sources/types.ts'
-import { nameFrom, nameFromEmail, toHandle } from '../people.ts'
+import { cleanName, nameFromEmail, toHandle } from '../people.ts'
 import { around, fromWallClock, type Unit } from '../repeats.ts'
 import { DeviceError, openCopy, requireColumns } from '../snapshot.ts'
 import { checkDates, emptyDeviceBatch, fromApple, type DeviceSource } from '../types.ts'
@@ -113,9 +113,8 @@ export const calendar: DeviceSource = {
           const handle = handleOf(g)
           if (!handle || mine.has(handle) || g.type === ROOM || g.type === RESOURCE || NOBODY.test(handle)) continue
           const known = others.get(handle)
-          const name = nameFrom(handle, book?.find(handle)?.name, g.name)
           others.set(handle, {
-            name: name.startsWith('Unknown ') ? known?.name : name,
+            name: cleanName(book?.find(handle)?.name) ?? cleanName(g.name) ?? known?.name,
             // Whoever invites is coming, unless they say otherwise as a guest.
             accepted: g.organizes ? (known?.accepted ?? true) : g.status === ACCEPTED,
             declined: !g.organizes && g.status === DECLINED,

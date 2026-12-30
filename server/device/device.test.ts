@@ -12,13 +12,13 @@ import { detectSource } from '../ingest/sources/index.ts'
 import { setProps } from '../props.ts'
 import { chatList, leftOut, main, permissionHelp, rehearse } from './cli.ts'
 import * as fixture from './fixtures.ts'
-import { addressBook, nameFrom, toPhone } from './people.ts'
+import { addressBook, cleanName, nameFrom, toPhone } from './people.ts'
 import { NoAccess, openCopy } from './snapshot.ts'
 import { contacts, readContacts } from './sources/contacts.ts'
 import { imessage, textOf } from './sources/messages.ts'
 import { notes } from './sources/notes.ts'
 import { telegram } from './sources/telegram.ts'
-import { whatsapp } from './sources/whatsapp.ts'
+import { whatsapp, whatsappNames } from './sources/whatsapp.ts'
 import type { ReadOptions } from './types.ts'
 
 let home: string
@@ -52,7 +52,7 @@ test('reads what an app has only just written, without touching its files', () =
   const files = ['', '-wal', '-shm'].map((end) => path + end)
   const before = files.map(print)
   const { db: copy, close } = openCopy(path, options)
-  expect(copy.prepare('SELECT count(*) AS n FROM ZWAMESSAGE').get()).toEqual({ n: 15 })
+  expect(copy.prepare('SELECT count(*) AS n FROM ZWAMESSAGE').get()).toEqual({ n: 16 })
   const [folder] = copiesLeft()
   expect(statSync(join(dir, folder)).mode & 0o777).toBe(0o700)
   expect(statSync(dir).mode & 0o777).toBe(0o700)
@@ -131,9 +131,12 @@ test('phone numbers only count with their country code', () => {
   expect(toPhone('12', 'DE')).toBeUndefined()
 })
 
-test('a name never carries a number or an address', () => {
-  expect(nameFrom('x', '+1 415 555 0100', 'Ada (+1 415-555-0100)')).toBe('Ada ()')
-  expect(nameFrom('+14155550100', '+1 415 555 0100', 'ada@home.example')).toMatch(/^Unknown [0-9a-f]{6}$/)
+const unknown = (id: string) => nameFrom(id).name
+test('a name never carries a number or an address, and says where it is from', () => {
+  expect(cleanName('Ada (+1 415-555-0100)')).toBe('Ada ()')
+  expect(cleanName('ada@home.example')).toBeUndefined()
+  expect(nameFrom('x', { name: '+1 415 555 0100', nameSource: 'contacts' }, { name: 'Ada', nameSource: 'profile' })).toEqual({ name: 'Ada', nameSource: 'profile' })
+  expect(nameFrom('+14155550100', undefined)).toEqual({ name: expect.stringMatching(/^Unknown [0-9a-f]{6}$/), nameSource: 'none' })
 })
 
 test('contacts: one person per card, and only what is useful', () => {
@@ -155,8 +158,9 @@ test('people are matched by exact phone number, and by name only suggested', () 
   const batch = whatsapp.read(withBook())
   expect(batch.people.map((p) => [p.id, p.name, p.email])).toEqual([
     ['+14155550100', 'Ada Example', 'ada@home.example'],
-    ['+14155550101', nameFrom('+14155550101'), undefined],
+    ['+14155550101', unknown('+14155550101'), undefined],
     ['lid:9009', 'Bo Sample', undefined],
+    ['+14155550104', 'Cy Demo', 'cy@demo.example'], // only from a group
   ])
   expect(batch.maybeSame).toEqual([{ id: 'lid:9009', contact: 'CARD-3', name: 'Bo Sample' }])
 })
@@ -171,28 +175,71 @@ test('a number on two cards belongs to neither', () => {
 test('whatsapp: direct chats with captions, and why the rest is left out', () => {
   fixture.makeWhatsapp(home)
   const batch = whatsapp.read(options)
-  expect(batch.messages.map((m) => [m.id, m.personId, m.fromMe, m.body])).toEqual([
+  expect(batch.messages.filter((m) => !m.groupId).map((m) => [m.id, m.personId, m.fromMe, m.body])).toEqual([
     ['S1', '+14155550100', false, 'We are hiring'], ['S2', '+14155550100', true, 'Good to know'], ['S3', '+14155550100', false, 'The new office'],
     ['S5', '+14155550101', false, 'Hello from a number'], ['S7', 'lid:9009', false, 'No number known'],
     ['B', '+14155550100', true, 'Happy new year'], ['B:lid:9009', 'lid:9009', true, 'Happy new year'],
   ])
   expect(batch.messages[0].sentAt).toBe('2026-03-01T10:01:00.000Z')
-  expect(batch.skipped).toEqual({ 'no text (media, calls, reactions, deleted)': 1, 'one-time code or bank message': 1, 'in a group (see --groups)': 4, 'in a channel, status, hidden chat or bot': 2 })
+  expect(batch.skipped).toEqual({ 'no text (media, calls, reactions, deleted)': 1, 'one-time code or bank message': 1, 'in a group, by somebody you have no chat with': 2, 'in a channel, status, hidden chat or bot': 2 })
 })
 
-test('from groups come only people you know', () => {
+const inGroup = (more: Partial<ReadOptions> = {}) => whatsapp.read({ ...withBook(), ...more }).messages.filter((m) => m.groupId).map((m) => [m.personId, m.fromMe, m.body])
+test('from groups come people you know, with your own messages in between', () => {
   fixture.makeContacts(home)
   fixture.makeWhatsapp(home)
-  const batch = whatsapp.read({ ...withBook(), groups: true })
-  expect(batch.messages.filter((m) => m.body.includes('group')).map((m) => [m.personId, m.body])).toEqual([
-    ['+14155550100', 'Ada in the group'], ['+14155550104', 'A contact in the group'],
+  const known = [
+    ['+14155550100', false, 'Ada in the group'], ['+14155550104', false, 'A contact in the group'], ['', true, 'Me in the group'],
+    // Numbers and ids become names. Nobody knows the last one.
+    ['+14155550100', false, 'Ask @Ada Example, @someone or @me, not @someone'],
+  ]
+  expect(inGroup()).toEqual(known)
+  const batch = whatsapp.read(withBook())
+  expect(batch.groups).toEqual([{ source: 'whatsapp', id: '120363@g.us', name: 'Book club', members: 4, people: ['+14155550100', '+14155550104'] }])
+  expect(batch.skipped).toMatchObject({ 'in a group, by somebody you have no chat with': 1 })
+  expect(inGroup({ groups: 'none' })).toEqual([])
+  expect(whatsapp.read({ ...options, groups: 'none' }).groups).toEqual([])
+  const stranger = ['+14155550188', false, 'A stranger in the group']
+  expect(inGroup({ groups: 3 })).toEqual(known)
+  expect(inGroup({ groups: 4 })).toEqual([known[0], stranger, ...known.slice(1)])
+  expect(inGroup({ groups: 'all' })).toContainEqual(stranger)
+})
+
+test('your own group messages stay out where nobody you know writes', () => {
+  const { ZWAMESSAGE, ...rest } = fixture.whatsappTables()
+  fixture.makeWhatsapp(home, { ...rest, ZWAMESSAGE: ZWAMESSAGE.filter((m) => m.ZGROUPMEMBER === null || m.ZGROUPMEMBER === 2) })
+  const batch = whatsapp.read(options)
+  expect(batch.messages.filter((m) => m.groupId)).toEqual([])
+  // You can still find it.
+  expect(batch.groups).toMatchObject([{ name: 'Book club', people: ['+14155550100'] }])
+})
+
+test('names: your contacts first, then WhatsApp\'s, a business, the profile and a card', () => {
+  fixture.makeContacts(home)
+  const jid = (n: number) => `1415555010${n}@s.whatsapp.net`
+  const tables = fixture.whatsappTables()
+  const chat = (n: number) => ({ Z_PK: 20 + n, ZCONTACTJID: jid(n), ZPARTNERNAME: '+1 415 555 010' + n, ZSESSIONTYPE: 0, ZHIDDEN: 0 })
+  const card = (n: number) => `BEGIN:VCARD\nVERSION:3.0\nFN:Card ${'abcdefghij'[n]}\nTEL;type=CELL;waid=1415555010${n}:+1 415\nEND:VCARD\n`
+  fixture.makeWhatsapp(home, {
+    ...tables,
+    ZWACHATSESSION: [0, 5, 6, 7, 8, 9].map(chat),
+    ZWAMESSAGE: [0, 5, 6, 7, 8, 9].map((n) => ({ ...tables.ZWAMESSAGE[0], Z_PK: n + 1, ZCHATSESSION: 20 + n, ZSTANZAID: `N${n}` })),
+    ZWAMEDIAITEM: [{ Z_PK: 1, ZTITLE: null, ZVCARDSTRING: [0, 5, 6, 7, 8].map(card).join('') }],
+    ZWAPROFILEPUSHNAME: [0, 5, 6, 7].map((n) => ({ ZJID: jid(n), ZPUSHNAME: `Profile ${n}` })),
+  })
+  const from = (label: string, numbers: number[]) => numbers.map((n): [string, string] => [jid(n), `${label} ${n}`])
+  fixture.makeWhatsappNames(home, { contacts: from('Phone', [0, 5]), businesses: from('Shop', [0, 5, 6]) })
+  expect(whatsapp.read(withBook()).people.map((p) => [p.name, p.nameSource])).toEqual([
+    ['Ada Example', 'contacts'], ['Phone 5', 'whatsapp-contacts'], ['Shop 6', 'business'], ['Profile 7', 'profile'], ['Card i', 'card'], [unknown('+14155550109'), 'none'],
   ])
-  expect(batch.skipped).toMatchObject({ 'my message to a group': 1, 'in a group, by somebody you have no chat with': 1 })
+  // For another app a card somebody sent is not certain enough.
+  expect([...whatsappNames(options)].map(([, n]) => n.nameSource)).not.toContain('card')
+  expect(whatsappNames(options).get('+14155550106')).toEqual({ name: 'Shop 6', nameSource: 'business' })
 })
 
 test('chats and dates can be left out', () => {
   fixture.makeWhatsapp(home)
-  expect(whatsapp.read({ ...options, since: '2026-03-01T10:06' }).messages.map((m) => m.id)).toEqual(['S7', 'B', 'B:lid:9009'])
+  expect(whatsapp.read({ ...options, groups: 'none', since: '2026-03-01T10:06' }).messages.map((m) => m.id)).toEqual(['S7', 'B', 'B:lid:9009'])
   const { chats } = whatsapp.read(options)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'whatsapp-chats.txt'), chatList(chats, new Set(['lid:9009'])))
@@ -210,9 +257,18 @@ test('messages: text in either column, one person over iMessage and SMS, no comp
     ['G8', '+14155550155', false, 'Is this the plumber?'], ['G9', '+14155550155', true, 'Yes'],
   ])
   expect(batch.messages[1].body).toHaveLength(308)
-  expect(batch.people.map((p) => p.name)).toEqual(['Ada Example', 'Cy Demo', nameFrom('+14155550155')])
+  expect(batch.people.map((p) => p.name)).toEqual(['Ada Example', 'Cy Demo', unknown('+14155550155')])
   expect(batch.skipped).toEqual({ 'no text (reactions, calls, changes to a group)': 1, 'from a company or short number': 2, 'from an unknown number you never answered': 1, 'no text (media, calls)': 1 })
   expect(textOf(fixture.typedstream('x'.repeat(200)).subarray(0, 100))).toBeUndefined()
+})
+
+test('messages: names from WhatsApp for the same number', () => {
+  fixture.makeWhatsapp(home)
+  fixture.makeWhatsappNames(home, { contacts: [['14155550155@s.whatsapp.net', 'Pat Plumber']] })
+  fixture.makeMessages(home)
+  main(['imessage'], home, dir)
+  const people = readFileSync(join(dir, 'imessage.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"person"')).map((l) => JSON.parse(l))
+  expect(people.find((p) => p.id === '+14155550155')).toMatchObject({ name: 'Pat Plumber', nameSource: 'whatsapp-contacts' })
 })
 
 // Into the brain
@@ -225,10 +281,10 @@ const load = (source = whatsapp, more: Partial<ReadOptions> = {}) => {
 
 test('running it again adds only what is new', () => {
   fixture.makeWhatsapp(home)
-  expect(load()).toMatchObject({ people: 4, messages: 7 })
+  expect(load()).toMatchObject({ people: 4, messages: 10 })
   expect(load()).toMatchObject({ people: 0, messages: 0 })
   const app = new DatabaseSync(fixture.whatsappPath(home))
-  app.exec("INSERT INTO ZWAMESSAGE SELECT 99, ZCHATSESSION, NULL, 0, 0, ZMESSAGEDATE, 'New one', 'S99', NULL FROM ZWAMESSAGE WHERE Z_PK = 1")
+  app.exec("INSERT INTO ZWAMESSAGE SELECT 99, ZCHATSESSION, NULL, 0, 0, ZMESSAGEDATE, 'New one', 'S99', NULL, NULL FROM ZWAMESSAGE WHERE Z_PK = 1")
   app.close()
   expect(load()).toMatchObject({ people: 0, messages: 1 })
 })
@@ -245,7 +301,7 @@ test('an edited message replaces the old one and what was found in it', async ()
   expect(load()).toMatchObject({ messages: 0 })
   seen.length = 0
   await runLlm(db, extractor)
-  expect(seen).toEqual([['We are hiring a baker']])
+  expect(seen).toContainEqual(['We are hiring a baker'])
   expect(all("SELECT value FROM facts WHERE kind = 'need'")).toEqual([{ value: 'We are hiring a baker' }])
   // Files from other sources don't say what an edit is, so they never change a message.
   importBatch(db, { people: [], messages: [{ source: 'whatsapp', id: 'S1', personId: '+14155550100', fromMe: false, body: 'Other', sentAt: '2026-03-01T10:01:00Z' }], skipped: {} })
@@ -268,7 +324,7 @@ test('contact details are stored, and no agent sees them', () => {
   fixture.makeWhatsapp(home)
   load(contacts)
   load(whatsapp, withBook())
-  expect(all("SELECT f.value FROM facts f JOIN people p ON p.id = f.person_id WHERE p.source = 'whatsapp' AND f.kind = 'phone' ORDER BY 1")).toEqual([{ value: '+14155550100' }, { value: '+14155550101' }])
+  expect(all("SELECT f.value FROM facts f JOIN people p ON p.id = f.person_id WHERE p.source = 'whatsapp' AND f.kind = 'phone' ORDER BY 1")).toEqual([{ value: '+14155550100' }, { value: '+14155550101' }, { value: '+14155550104' }])
   const today = new Date('2026-06-01')
   for (const { id } of all('SELECT id FROM people') as { id: number }[]) expect(JSON.stringify(readPerson(db, today, id))).not.toMatch(/\+?1415555|@\w+\.example/)
 })
@@ -362,7 +418,7 @@ test('a dry run writes nothing and prints no names, numbers or texts', () => {
   fixture.makeWhatsapp(home)
   fixture.makeMessages(home)
   fixture.makeNotes(home)
-  main(['contacts', 'whatsapp', 'imessage', 'apple-notes', '--groups', '--dry-run'], home, dir)
+  main(['contacts', 'whatsapp', 'imessage', 'apple-notes', '--groups', 'all', '--dry-run'], home, dir)
   main(['--list'], home, dir)
   expect(readdirSync(dir)).toEqual([])
   const text = printed.join('\n')
@@ -380,7 +436,7 @@ test('exports a private file that imports with history, and can be deleted', () 
     importFile(db, detectSource(join(dir, f)), join(dir, f))
   }
   expect(all('SELECT source, file, people, messages, notes FROM imports ORDER BY source')).toEqual([
-    { source: 'apple-notes', file: 'apple-notes.jsonl', people: 0, messages: 0, notes: 1 }, { source: 'whatsapp', file: 'whatsapp.jsonl', people: 3, messages: 7, notes: 0 },
+    { source: 'apple-notes', file: 'apple-notes.jsonl', people: 0, messages: 0, notes: 1 }, { source: 'whatsapp', file: 'whatsapp.jsonl', people: 3, messages: 10, notes: 0 },
   ])
   main(['whatsapp', '--choose'], home, dir)
   expect(statSync(join(dir, 'whatsapp-chats.txt')).mode & 0o777).toBe(0o600)

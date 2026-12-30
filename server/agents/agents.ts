@@ -282,7 +282,7 @@ const meaningTool = (ctx: Context, description: string, limits: { scope: string;
 async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
   const { db } = ctx
   const now = today(ctx)
-  const person = readPerson(db, now, id)
+  const person = readPerson(db, now, id, { groups: true })
   if (!person) return []
   const { accepted, propose } = proposals(ctx, LIMITS.proposals)
   const scope = scopeOf(db, id)!
@@ -307,7 +307,7 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
     ),
     ...meaningTool(ctx, "Search everyone else's chats by meaning.", { scope, not: id }),
     makeTool('read_person', "Read someone's facts and latest messages.", { person_id: personId }, ({ person_id }) =>
-      scopeOf(db, person_id) === scope ? readPerson(db, now, person_id) : null,
+      scopeOf(db, person_id) === scope ? readPerson(db, now, person_id, { groups: true }) : null,
     ),
     makeTool(
       'propose_insight',
@@ -355,7 +355,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
   const input = {
     proposed_insight: { kind: agent === 'matchmaker' ? 'introduction' : agent, title, body },
     cited_messages: readMessages(db, now, messageIds),
-    people: personIds.map((id) => readPerson(db, now, id)),
+    people: personIds.map((id) => readPerson(db, now, id, { groups: agent === 'matchmaker' })),
     existing_insights: readInsights(db, personIds, agent),
   }
   const good = Object.keys(FINDINGS[agent].good)

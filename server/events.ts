@@ -86,7 +86,7 @@ export function eventResolvers(db: Db) {
   const now = () => new Date().toISOString()
   const max = (limit: number | null) => Math.min(Math.max(limit ?? 20, 0), 200)
   const met = db.prepare("SELECT count(*) FILTER (WHERE kind = 'meeting') AS meetingCount, count(*) FILTER (WHERE kind = 'call') AS callCount, max(at) AS lastMetAt FROM contacts WHERE person_id = ?")
-  const lastMessage = db.prepare('SELECT max(sent_at) AS at FROM messages WHERE person_id = ?')
+  const lastMessage = db.prepare('SELECT max(sent_at) AS at FROM direct_messages WHERE person_id = ?')
   const kindAt = db.prepare('SELECT kind FROM contacts WHERE person_id = ? AND at = ? LIMIT 1')
   /** Asked once for each person, however many of these fields are wanted. */
   const details = (p: Row) => {

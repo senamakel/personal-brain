@@ -2,6 +2,7 @@ import { contactWith } from '../events.ts'
 import type { Db } from '../db.ts'
 import { dashboardResolvers } from '../dashboard.ts'
 import { pipelines } from '../pipelines.ts'
+import { openGroup } from '../groups.ts'
 import { isPrivate, parseProps, tagsOf } from '../props.ts'
 import { topics } from '../topics.ts'
 import { usageResolvers } from '../usage.ts'
@@ -16,9 +17,9 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
   const p = db.prepare("SELECT * FROM people WHERE id = ? AND NOT (source = 'manual' AND external_id IS 'me')").get(id) as Row | undefined
   if (!p) return null
   const { tags: _, ...props } = parseProps(p.props)
-  const totals = db.prepare('SELECT count(*) AS total, coalesce(sum(from_me), 0) AS sent, min(sent_at) AS first, max(sent_at) AS last FROM messages WHERE person_id = ?').get(id) as Row
+  const totals = db.prepare('SELECT count(*) AS total, coalesce(sum(from_me), 0) AS sent, min(sent_at) AS first, max(sent_at) AS last FROM direct_messages WHERE person_id = ?').get(id) as Row
   const latest = db
-    .prepare(`SELECT id, from_me AS fromMe, sent_at AS sentAt, clean_body AS text FROM messages WHERE person_id = ?1 AND clean_body <> '' AND (?2 IS NULL OR sent_at < ?2) ORDER BY sent_at DESC, id DESC LIMIT ?3`)
+    .prepare(`SELECT id, from_me AS fromMe, sent_at AS sentAt, clean_body AS text FROM direct_messages WHERE person_id = ?1 AND clean_body <> '' AND (?2 IS NULL OR sent_at < ?2) ORDER BY sent_at DESC, id DESC LIMIT ?3`)
     .all(id, options.before ?? null, options.messages ?? 25) as { id: number; fromMe: number; sentAt: string; text: string }[]
   const messages: object[] = []
   let size = 0
@@ -43,7 +44,7 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
     ...(Object.keys(props).length && { properties: props }),
     ...(notes && { notes_by_the_user: notes }),
     facts_in_total: factTotal,
-    facts: facts.map(({ kind, value, message_id, date }) => ({ kind, value, message_id, date })),
+    facts: facts.map(({ kind, value, message_id, date, said_in_a_group }) => ({ kind, value, message_id, date, ...(said_in_a_group && { said_in_a_group }) })),
     insights: findInsights(db, today, { person_id: id, status: 'any' }, 10).insights,
     knows: { total: known[0]?.total ?? 0, closest: known.map(({ person_id, name }) => ({ person_id, name })) },
     ...(met && { meetings_and_calls: { ...met, note: 'Only dates and counts. last_contact is about messages.' } }),
@@ -72,8 +73,8 @@ export function findInsights(db: Db, today: Date, filter: InsightFilter, limit =
   const status = filter.status ?? 'open'
   const found = matching.filter((i) => status === 'any' || i.status === status)
   const evidence = db.prepare(
-    `SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, coalesce(m.clean_body, '') AS text, p.name FROM insight_messages c JOIN messages m ON m.id = c.message_id
-     JOIN people p ON p.id = m.person_id WHERE c.insight_id = ? ORDER BY m.sent_at LIMIT 4`,
+    `SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, coalesce(m.clean_body, '') AS text, p.name, g.name AS groupName FROM insight_messages c JOIN messages m ON m.id = c.message_id
+     JOIN people p ON p.id = m.person_id LEFT JOIN groups g ON g.id = m.group_id WHERE c.insight_id = ? AND ${openGroup('m.group_id')} ORDER BY m.sent_at LIMIT 4`,
   )
   const insights = found.slice(0, limit).map((i) => ({
     insight_id: i.id, title: i.title, body: cut(i.body, 500), score: i.score, status: i.status, found_by: i.foundBy, found_on: day(i.createdAt),
@@ -106,7 +107,7 @@ export function statistics(db: Db, source: string | null) {
     people: totals.people, people_the_user_wrote_to: totals.talkedTo, messages: totals.messages, facts: totals.facts, insights: totals.insights,
     people_and_messages_by_source: db
       .prepare(
-        `SELECT source, count(*) AS people, (SELECT count(*) FROM messages WHERE channel = p.source) AS messages
+        `SELECT source, count(*) AS people, (SELECT count(*) FROM direct_messages WHERE channel = p.source) AS messages
          FROM people p WHERE NOT (source = 'manual' AND external_id IS 'me') AND (?1 IS NULL OR source = ?1) GROUP BY source ORDER BY 2 DESC`,
       )
       .all(source),
