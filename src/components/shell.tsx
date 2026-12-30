@@ -77,6 +77,7 @@ function PhoneMenu({ current }: { current: string }) {
             </Dialog.Close>
           </div>
           <Nav current={current} />
+          <StarOnGitHub />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
