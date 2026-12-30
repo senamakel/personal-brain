@@ -170,7 +170,7 @@ export function SourceIcon({ source, alone, className }: { source: string; alone
 /** The icon and the name, for in a line of text. */
 export const SourceLabel = ({ source, name = sourceName(source) }: { source: string; name?: string }) => (
   <>
-    <SourceIcon source={source} className="mr-[0.45em]" />
+    <SourceIcon source={source} className="mr-[0.4em]" />
     {name}
   </>
 )

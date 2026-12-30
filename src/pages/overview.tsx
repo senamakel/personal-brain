@@ -4,7 +4,7 @@ import { People, Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
 import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
 import { PersonLink } from '@/components/person'
-import { SourceIcon, SourceLabel } from '@/components/source-icon'
+import { SourceLabel } from '@/components/source-icon'
 import { FACT, INSIGHT, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
 import { plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -65,7 +65,7 @@ export function Overview() {
             {data && !empty && (
               <p className="flex items-baseline gap-2.5 text-sm text-muted-foreground">
                 <span className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">{data.stats.people.toLocaleString('en')}</span>
-                people{scope ? <> from <SourceLabel source={scope} /></> : ' in your network'}
+                <span>people{scope ? <> from <SourceLabel source={scope} /></> : ' in your network'}</span>
               </p>
             )}
           </div>
@@ -121,7 +121,6 @@ export function Overview() {
                         <p className="font-medium text-pretty break-words">{i.title}</p>
                         <p className="mt-0.5 line-clamp-2 text-pretty break-words text-muted-foreground">{i.body}</p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {i.people[0] && <SourceIcon source={i.people[0].source} alone className="mr-1.5" />}
                           <People people={i.people} />
                         </p>
                       </div>

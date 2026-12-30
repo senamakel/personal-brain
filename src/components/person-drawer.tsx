@@ -105,7 +105,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           <ul className="flex flex-col gap-2">
             {signals.map((f) => (
               <li key={f.id} className="flex items-start gap-2.5">
-                <KindIcon kind={f.kind} className="mt-[0.2em]" />
+                <KindIcon kind={f.kind} className="mt-[0.25em]" />
                 <span className="min-w-0 break-words">
                   <span className="text-muted-foreground capitalize">{f.kind}: </span>
                   {f.value}
@@ -140,7 +140,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5">
             {[...(person.email ? [{ id: 'email', kind: 'email', value: person.email }] : []), ...details].map((f) => (
               <div key={f.id} className="contents">
-                <dt className="flex items-start gap-2 text-muted-foreground capitalize"><KindIcon kind={f.kind} className="mt-[0.2em]" />{f.kind}</dt>
+                <dt className="flex items-start gap-2 text-muted-foreground capitalize"><KindIcon kind={f.kind} className="mt-[0.25em]" />{f.kind}</dt>
                 <dd className="min-w-0 break-words">{f.value}</dd>
               </div>
             ))}

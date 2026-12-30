@@ -14,15 +14,22 @@ import { tagsOf } from '@/lib/tags'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-export const People = ({ people }: { people: PersonRef[] }) =>
-  people.map((p, i) => (
-    <span key={p.id}>
-      {i > 0 && ' and '}
-      <PersonLink id={p.id} className="text-foreground hover:underline">
-        {p.name}
-      </PersonLink>
-    </span>
-  ))
+/** Everyone in an insight, after the source they are from. */
+export const People = ({ people }: { people: Insight['people'] }) => (
+  <>
+    {[...new Set(people.map((p) => p.source))].map((source) => (
+      <SourceIcon key={source} source={source} alone className="mr-1.5" />
+    ))}
+    {people.map((p, i) => (
+      <span key={p.id}>
+        {i > 0 && ' and '}
+        <PersonLink id={p.id} className="text-foreground hover:underline">
+          {p.name}
+        </PersonLink>
+      </span>
+    ))}
+  </>
+)
 
 const typeName = (createdBy: string) => createdBy.charAt(0).toUpperCase() + createdBy.slice(1)
 
@@ -58,7 +65,6 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
             <span className="inline-flex items-center gap-1.5 bg-white/[0.07] px-1.5 py-0.5 text-foreground"><InsightIcon createdBy={createdBy} />{typeName(createdBy)}</span>
             {people.length > 0 && (
               <span>
-                <SourceIcon source={people[0].source} alone className="mr-1.5" />
                 <People people={people} />
               </span>
             )}
