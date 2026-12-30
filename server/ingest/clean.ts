@@ -35,7 +35,8 @@ function stripCodeLines(text: string) {
     run = []
   }
   for (const line of text.split('\n')) {
-    if (CODE_LINE.test(line) || (run.length > 0 && !line.trim())) run.push(line)
+    // Not on very long lines, where this expression takes forever.
+    if ((line.length <= 1_000 && CODE_LINE.test(line)) || (run.length > 0 && !line.trim())) run.push(line)
     else {
       flush()
       out.push(line)

@@ -68,13 +68,13 @@ function render({ tag, text, href }: Frame, parent: Frame) {
     case 'b': case 'strong': return mark(text, '**')
     case 'i': case 'em': return mark(text, '*')
     case 's': case 'del': case 'strike': return mark(text, '~~')
-    case 'li': return text.trim() && `\n${parent.tag === 'ol' ? `${++parent.items}.` : '-'} ${text.trim()}\n`
+    case 'li': return text.trim() && `\n${parent.tag === 'ol' ? `${++parent.items}.` : '-'} ${text.trim()}`
     case 'blockquote': return text.trim() && `\n\n${text.trim().replace(/\n\s*\n+/g, '\n').replace(/^/gm, '> ')}\n\n`
     case 'pre': return '\n[code]\n'
     case 'code': case 'kbd': case 'samp': case 'tt':
       return text.length > 40 || text.includes('\n') ? '[code]' : mark(text, '`')
     case 'td': case 'th': return `${text}\t`
-    case 'tr': return `\n${text.split('\t').map(oneLine).filter(Boolean).join(' | ')}\n`
+    case 'tr': return `\n${text.split('\t').map(oneLine).filter(Boolean).join(' | ')}`
     case 'p': case 'ul': case 'ol': case 'dl': case 'table': return `\n\n${text}\n\n`
     case 'div': case 'section': case 'article': case 'header': case 'footer': case 'main': case 'center': case 'dt': case 'dd': return `\n${text}\n`
     default: return text
