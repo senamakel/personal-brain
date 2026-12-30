@@ -6,11 +6,11 @@ const MAX_OUTPUT_TOKENS = 3_000
 
 /** The chat model the agents use, or null if no key is configured. */
 export function createModel(env = process.env) {
-  const config = llmConfig(env)
+  const config = llmConfig(env, 'AGENT')
   if (!config) return null
-  const { baseUrl, headers, extraBody } = config
+  const { baseUrl, model, headers, extraBody } = config
   return new ChatOpenAI({
-    model: env.AGENT_MODEL ?? config.model,
+    model,
     temperature: 0,
     maxTokens: MAX_OUTPUT_TOKENS,
     maxRetries: 2,

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '../db.ts'
 import { compact, stripCode } from './clean.ts'
+import { llmConfig } from '../llm-config.ts'
 import { createExtractor, parseFacts, type ChatLine, type Extractor } from './llm.ts'
 import { importBatch, runLlm, runRules } from './pipeline.ts'
 import { extractRules } from './rules.ts'
@@ -32,6 +33,7 @@ hiring",INBOX
 c1,,Test User,https://www.linkedin.com/in/test-user,Ada Example,https://www.linkedin.com/in/ada-example,2026-05-03 18:00:00 UTC,,Cool,INBOX
 c2,,Test User,https://www.linkedin.com/in/test-user,"A, B","https://www.linkedin.com/in/a,https://www.linkedin.com/in/b",2026-05-04 18:00:00 UTC,,Hi all,INBOX
 c3,,LinkedIn Member,,Test User,https://www.linkedin.com/in/test-user,2026-05-04 18:00:00 UTC,,Buy this,INBOX
+c4,,Spam Sender,https://www.linkedin.com/in/spam-sender,Test User,https://www.linkedin.com/in/test-user,2026-05-04 18:00:00 UTC,,Win a prize,SPAM
 `
 function linkedinExport() {
   file('Connections.csv', `Notes:
@@ -54,7 +56,7 @@ test('linkedin: joins connections with messages', () => {
     { source: 'linkedin', personId: 'ada-example', fromMe: false, body: 'Hi, we are\nhiring', sentAt: '2026-05-03T17:21:46.000Z' },
     { source: 'linkedin', personId: 'ada-example', fromMe: true, body: 'Cool', sentAt: '2026-05-03T18:00:00.000Z' },
   ])
-  expect(batch.skipped).toEqual({ 'my message to a group': 1, 'no profile (ads, deleted accounts)': 1 })
+  expect(batch.skipped).toEqual({ 'my message to a group': 1, 'no profile (ads, deleted accounts)': 1, 'in the spam folder': 1 })
 })
 
 test('linkedin: asks who I am rather than guessing', () => {
@@ -182,4 +184,16 @@ test('chunks never mix people, and chatter is not sent', async () => {
   const result = await runLlm(db, fake((lines) => (seen.push(lines.length), [])))
   expect(seen).toEqual([3, 1, 1])
   expect(result.remaining).toBe(0)
+})
+
+test('requests can be pinned to a host, without loosening the privacy settings', () => {
+  const env = { OPENROUTER_API_KEY: 'k', LLM_MODEL: 'a', LLM_PROVIDER: 'wafer, other' }
+  const pinned = { data_collection: 'deny', zdr: true, require_parameters: true, only: ['wafer', 'other'] }
+  expect(llmConfig(env)).toMatchObject({ model: 'a', extraBody: { provider: pinned } })
+  expect(llmConfig(env, 'AGENT')).toMatchObject({ model: 'a', extraBody: { provider: pinned } })
+  // Another model may not exist on that host.
+  const agent = llmConfig({ ...env, AGENT_MODEL: 'b' }, 'AGENT')!
+  expect(agent.model).toBe('b')
+  expect(agent.extraBody.provider).not.toHaveProperty('only')
+  expect(llmConfig({ OPENROUTER_API_KEY: 'k' })!.extraBody.provider).not.toHaveProperty('only')
 })

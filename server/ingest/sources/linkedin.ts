@@ -69,7 +69,8 @@ export const linkedin: Source = {
       const sentAt = new Date(row['DATE'].replace(' UTC', 'Z').replace(' ', 'T'))
       const id = profileId(fromMe ? recipients[0] : row['SENDER PROFILE URL'])
 
-      if (!body) skip(batch, 'empty')
+      if (row['FOLDER'] === 'SPAM') skip(batch, 'in the spam folder')
+      else if (!body) skip(batch, 'empty')
       else if (fromMe && recipients.length > 1) skip(batch, 'my message to a group')
       else if (!id) skip(batch, 'no profile (ads, deleted accounts)')
       else if (Number.isNaN(sentAt.getTime())) skip(batch, 'unreadable date')
