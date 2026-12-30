@@ -1,7 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parentPort, workerData } from 'node:worker_threads'
 import { openDb } from '../db.ts'
-import { meaningSearch } from '../documents/search.ts'
 import { runJob } from './agents.ts'
 import { saveInsight } from './insights.ts'
 import { createModel } from './model.ts'
@@ -42,7 +41,7 @@ async function work(job: Job) {
   const report: Report = { kind: job.kind, personId: job.personId, insights: 0, rejected: [], usage }
   const heartbeat = setInterval(() => renew(db, job), LEASE_MS / 4)
   try {
-    const { approved, rejected } = await runJob({ db, model, usage, embedder: meaningSearch(db), signal: stop.signal }, job)
+    const { approved, rejected } = await runJob({ db, model, usage, signal: stop.signal }, job)
     finish(db, job, usage, () => {
       for (const proposal of approved) if (saveInsight(db, proposal)) report.insights++
     })
