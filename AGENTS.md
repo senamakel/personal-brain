@@ -4,7 +4,7 @@ With `pnpm dev` or `pnpm stack` (Docker) running, use GraphQL at `http://127.0.0
 
 - Read: `graph`, `people(search, tag)`, `peoplePage` (sorted, in pages), `person(id)`, `searchMessages(query)`,
   `insights(status)`, `facts(kinds, search)`, `factCount`, `scopes`, `notes`, `tags`, `stats`,
-  `pipelines` (how far each source has been processed), `jobs` and `recentJobs` (the built-in agents' queue).
+  `sources` (what came in from where, and when), `pipelines` (how far each source has been processed), `jobs` and `recentJobs` (the built-in agents' queue).
 - Write: `addPerson`, `connect`, `addMessages`, `addInsight`, `addNote`, `updateNote`, `deleteNote`, `setProps`.
 
 Never open `data/brain.db` directly: it may be in use in Docker, and opening it from both sides can corrupt it. Code

@@ -57,6 +57,7 @@ type FactRow = { source: string; origin: string; kind: string; n: number }
 type JobRow = { source: string; kind: string; done: number; pending: number; failed: number; tokens: number; cost: number }
 type InsightRow = { source: string; agent: string; n: number }
 
+export const labelOf = (source: string) => (Object.hasOwn(SOURCES, source) ? SOURCES[source].label : source.charAt(0).toUpperCase() + source.slice(1))
 const STATUSES = ['active', 'ready', 'planned']
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 const stage = (key: string, label: string, counts: Counts, tools: (ToolInfo & Counts)[]) => ({
@@ -105,7 +106,7 @@ export function pipelines(db: Db) {
 
       return {
         source,
-        label: known?.label ?? source.charAt(0).toUpperCase() + source.slice(1),
+        label: labelOf(source),
         status: active ? 'active' : reader ? 'ready' : 'planned',
         command,
         people: persons,
