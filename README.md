@@ -65,6 +65,20 @@ job costs roughly $0.0003. Use `--limit 10` to try a few first, `--concurrency` 
 once and `--verbose` to see what the critic rejected. Set `AGENT_MODEL` to use a different model from the
 ingest stage. Expect some weak insights: these are small models.
 
+## Scopes, tags and your own notes
+
+Each source (LinkedIn, Telegram and so on) is a **scope** of its own. The agents only compare people from the
+same scope, and only read messages that came in through it.
+
+People, insights and notes can carry any **properties** you like, with **tags** as a list among them. They are
+stored as JSON, and importing a newer export keeps them. Tags are saved in lower case with dashes, so
+`#Seed Round` becomes `seed-round`.
+
+The **world** scope holds short notes about what you are working on: your job, goals and tasks. The worker
+sends the open ones to the model along with each job, to judge what is worth your time. They never count as
+evidence. Finished notes are left out, and so is any note tagged `#private` (or `#private/health`), or with
+`#private` in its title or text. The tag only does this for notes, not for people or insights.
+
 ## Layout
 
 - `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`, the agents and their queue in `agents/`.

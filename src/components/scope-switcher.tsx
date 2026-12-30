@@ -1,52 +1,54 @@
-import { useEffect, useRef } from 'react'
-import { WORLD } from '@/lib/filter'
-import { cn } from '@/lib/utils'
+import { Check, ChevronDown, Layers } from 'lucide-react'
+import { DropdownMenu } from 'radix-ui'
+import { Button } from '@/components/ui/button'
+import { sourceName } from '@/lib/format'
+import { hrefTo } from '@/lib/router'
 import { useBrain } from '@/store'
 
-const NAMES: Record<string, string> = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', manual: 'Added by hand' }
-const nameOf = (scope: string) => NAMES[scope] ?? scope.charAt(0).toUpperCase() + scope.slice(1)
+const ITEM = 'flex cursor-default items-center gap-3 rounded-lg px-2.5 py-2 text-sm outline-none data-highlighted:bg-white/10'
 
 export function ScopeSwitcher() {
   const scopes = useBrain((s) => s.scopes)
   const scope = useBrain((s) => s.scope)
   const setScope = useBrain((s) => s.setScope)
-  const active = useRef<HTMLButtonElement>(null)
-
-  // On a phone the row scrolls, and the remembered choice may start out of sight.
-  useEffect(() => active.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [scope, scopes])
-
-  const options = [
-    { id: null, name: 'All' },
-    { id: WORLD, name: 'My world' },
-    ...scopes.map((s) => ({ id: s.name, name: nameOf(s.name), people: s.people })),
-  ]
+  const name = scope ? sourceName(scope) : 'All sources'
   return (
-    <div
-      role="group"
-      aria-label="Scope"
-      className="-mx-4 flex shrink-0 gap-1.5 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
-    >
-      {options.map(({ id, name, ...rest }) => (
-        <button
-          key={id ?? ''}
-          ref={scope === id ? active : undefined}
-          type="button"
-          aria-pressed={scope === id}
-          onClick={() => setScope(id)}
-          className={cn(
-            'max-w-full shrink-0 truncate rounded-full border border-white/10 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-ring',
-            scope === id && 'border-white/40 bg-white/10 text-foreground',
-          )}
-        >
-          {name}
-          {'people' in rest && (
-            <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
-              {rest.people.toLocaleString()}
-              <span className="sr-only"> people</span>
-            </span>
-          )}
-        </button>
-      ))}
-    </div>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button variant="outline" className="h-10 max-w-44 rounded-xl px-3" aria-label={`Scope: ${name}`}>
+          <Layers className="text-muted-foreground" />
+          <span className="hidden truncate sm:block">{name}</span>
+          <ChevronDown className="text-muted-foreground" />
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 max-h-[70dvh] w-64 overflow-y-auto rounded-xl border border-white/10 bg-popover p-1.5 shadow-2xl shadow-black/60">
+          <DropdownMenu.RadioGroup value={scope ?? ''} onValueChange={(value) => setScope(value || null)}>
+            {[{ name: '', people: scopes.reduce((sum, s) => sum + s.people, 0) }, ...scopes].map((s) => (
+              <DropdownMenu.RadioItem key={s.name} value={s.name} className={ITEM}>
+                <span className="grid size-4 place-items-center">
+                  <DropdownMenu.ItemIndicator>
+                    <Check className="size-4" />
+                  </DropdownMenu.ItemIndicator>
+                </span>
+                <span className="min-w-0 flex-1 truncate">{s.name ? sourceName(s.name) : 'All sources'}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {s.people.toLocaleString('en')}
+                  <span className="sr-only"> people</span>
+                </span>
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+          <DropdownMenu.Separator className="my-1.5 h-px bg-white/10" />
+          <DropdownMenu.Item asChild>
+            <a href={hrefTo('world')} className={ITEM}>
+              <span className="size-4" />
+              My world
+              <span className="ml-auto text-xs text-muted-foreground">your notes</span>
+            </a>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   )
 }

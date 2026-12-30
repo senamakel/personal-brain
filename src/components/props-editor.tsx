@@ -6,7 +6,7 @@ import type { Props, Taggable } from '@/lib/api'
 import { parseEntry, showValue, tagsOf } from '@/lib/tags'
 import { useBrain } from '@/store'
 
-/** Shows and edits the tags and properties of a person or a note. */
+/** Shows and edits the tags and properties of a person, an insight or a note. */
 export function PropsEditor({ on, id, props, name }: { on: Taggable; id: string; props: Props; name: string }) {
   const editProps = useBrain((s) => s.editProps)
   const [entry, setEntry] = useState('')
