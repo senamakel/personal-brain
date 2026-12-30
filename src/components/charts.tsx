@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Activity, NameCount } from '@/lib/api'
 import { groupActivity } from '@/lib/activity'
-import { short } from '@/lib/format'
+import { dollars, short } from '@/lib/format'
 import { hrefTo } from '@/lib/router'
 import { kindColor, kindName } from '@/lib/signals'
 import { ROW } from '@/components/panel'
@@ -45,11 +45,11 @@ type ColumnChartProps = {
   series: Series[]
   /** Groups the data into at most this many columns. */
   group: (most: number) => { unit: string; columns: Column[] }
-  /** Leave it out for whole numbers. */
-  format?: (n: number) => string
+  /** Dollars instead of whole numbers. */
+  money?: boolean
 }
 
-export function ColumnChart({ title, series, group, format }: ColumnChartProps) {
+export function ColumnChart({ title, series, group, money = false }: ColumnChartProps) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [table, setTable] = useState(false)
@@ -61,10 +61,13 @@ export function ColumnChart({ title, series, group, format }: ColumnChartProps) 
     return () => observer.disconnect()
   }, [])
 
-  const full = format ?? ((n: number) => n.toLocaleString('en'))
-  const plot = Math.max(width - LEFT, 0)
-  const { unit, columns } = group(plot / MIN_SLOT)
-  const ticks = ticksFor(Math.max(...columns.map((c) => c.values.reduce((a, b) => a + b, 0))), !format)
+  const full = money ? dollars : (n: number) => n.toLocaleString('en')
+  const { unit, columns } = group((width - LEFT) / MIN_SLOT)
+  const ticks = ticksFor(Math.max(...columns.map((c) => c.values.reduce((a, b) => a + b, 0))), !money)
+  const tick = (n: number) => (money ? `$${n.toLocaleString('en', { maximumSignificantDigits: 2 })}` : short(n))
+  // Small amounts of money are long.
+  const left = Math.max(LEFT, 14 + 6.5 * Math.max(...ticks.map((t) => tick(t).length)))
+  const plot = Math.max(width - left, 0)
   const y = (n: number) => TOP + (HEIGHT - TOP - BOTTOM) * (1 - n / ticks.at(-1)!)
   // A few columns sit together at the start instead of drifting far apart.
   const slot = Math.min(plot / columns.length, 72)
@@ -74,7 +77,7 @@ export function ColumnChart({ title, series, group, format }: ColumnChartProps) 
   const shown = active === null ? undefined : columns[active]
 
   const onPointerMove = (e: PointerEvent) => {
-    const i = Math.floor((e.clientX - box.current!.getBoundingClientRect().left - LEFT) / slot)
+    const i = Math.floor((e.clientX - box.current!.getBoundingClientRect().left - left) / slot)
     setActive(i >= 0 && i < columns.length ? i : null)
   }
   const onKeyDown = (e: KeyboardEvent) => {
@@ -111,13 +114,13 @@ export function ColumnChart({ title, series, group, format }: ColumnChartProps) 
               <svg width={width} height={HEIGHT} aria-hidden className="block text-[11px]">
                 {ticks.map((t) => (
                   <g key={t}>
-                    <line x1={LEFT} x2={width} y1={y(t)} y2={y(t)} stroke="#1f1f1f" />
-                    <text x={LEFT - 10} y={y(t)} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
-                      {format ? format(t) : short(t)}
+                    <line x1={left} x2={width} y1={y(t)} y2={y(t)} stroke="#1f1f1f" />
+                    <text x={left - 10} y={y(t)} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
+                      {tick(t)}
                     </text>
                   </g>
                 ))}
-                {shown && <rect x={LEFT + active! * slot} y={TOP} width={slot} height={HEIGHT - TOP - BOTTOM} fill="#fff" opacity={0.05} />}
+                {shown && <rect x={left + active! * slot} y={TOP} width={slot} height={HEIGHT - TOP - BOTTOM} fill="#fff" opacity={0.05} />}
                 {columns.map((c, i) => {
                   let top = y(0)
                   return (
@@ -128,10 +131,10 @@ export function ColumnChart({ title, series, group, format }: ColumnChartProps) 
                         const gap = top < y(0) ? 2 : 0
                         const height = Math.max(y(0) - y(value) - gap, 1.5)
                         top -= gap + height
-                        return <rect key={series[n].name} x={LEFT + i * slot + (slot - bar) / 2} y={top} width={bar} height={height} fill={series[n].color} />
+                        return <rect key={series[n].name} x={left + i * slot + (slot - bar) / 2} y={top} width={bar} height={height} fill={series[n].color} />
                       })}
-                      {i % every === 0 && LEFT + i * slot + 56 < width && (
-                        <text x={LEFT + i * slot + 2} y={HEIGHT - 6} className="fill-muted-foreground">
+                      {i % every === 0 && left + i * slot + 56 < width && (
+                        <text x={left + i * slot + 2} y={HEIGHT - 6} className="fill-muted-foreground">
                           {c.label}
                         </text>
                       )}
@@ -142,7 +145,7 @@ export function ColumnChart({ title, series, group, format }: ColumnChartProps) 
               <div
                 role="status"
                 className={cn('pointer-events-none absolute top-1 z-10 w-36 border border-white/10 bg-popover px-3 py-2 text-xs shadow-xl', !shown && 'hidden')}
-                style={{ left: Math.min(Math.max(LEFT + (active ?? 0) * slot + slot + 6, 0), Math.max(width - 146, 0)) }}
+                style={{ left: Math.min(Math.max(left + (active ?? 0) * slot + slot + 6, 0), Math.max(width - 146, 0)) }}
               >
                 {shown && (
                   <>

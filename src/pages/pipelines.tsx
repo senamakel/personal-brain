@@ -312,7 +312,7 @@ function Jobs({ source }: { source: string }) {
                     <th scope="col" className="hidden w-20 px-2 text-right font-medium md:table-cell">Tries</th>
                     <th scope="col" className="hidden w-24 px-2 text-right font-medium md:table-cell">Tokens</th>
                     <th scope="col" className="hidden w-24 px-2 text-right font-medium md:table-cell">Cost</th>
-                    <th scope="col" className="w-28 py-2.5 pr-4 pl-2 text-right font-medium">Updated</th>
+                    <th scope="col" className="w-34 py-2.5 pr-4 pl-2 text-right font-medium">Updated</th>
                   </tr>
                 </thead>
                 <tbody>

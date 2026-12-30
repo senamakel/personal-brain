@@ -53,11 +53,11 @@ while Docker is running. To switch:
 # to Docker: stop "pnpm dev" with Ctrl-C, then
 pnpm stack
 # and back
-docker compose stop api
+docker compose stop api web
 pnpm dev
 ```
 
-After `docker compose stop api`, Langfuse keeps running, and `pnpm worker` and `pnpm ingest` on the host send their
+After that, Langfuse keeps running, and `pnpm worker` and `pnpm ingest` on the host send their
 traces to it as well.
 
 `pnpm test` runs the API tests, `pnpm build` type-checks and bundles the UI.

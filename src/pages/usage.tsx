@@ -139,7 +139,7 @@ const OverTime = ({ title, points, range, series }: { title: string; points: Poi
   <ColumnChart
     title={title}
     series={series}
-    format={series === COSTS ? dollars : undefined}
+    money={series === COSTS}
     group={(most) => {
       const { unit, buckets } = groupPoints(points, range, most)
       return { unit, columns: buckets.map((b) => ({ label: b.label, values: series === COSTS ? [b.cost] : [b.inputTokens, b.outputTokens] })) }
