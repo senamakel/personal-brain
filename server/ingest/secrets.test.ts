@@ -27,6 +27,7 @@ test.each([
 ])('hides the secret in %j', (text, secret) => {
   expect(hideSecrets(text)).not.toContain(secret)
   expect(hideSecrets(text)).toContain('[secret]')
+  expect(hideSecrets(hideSecrets(text))).toBe(hideSecrets(text))
 })
 
 test('keeps what is written around it', () => {
