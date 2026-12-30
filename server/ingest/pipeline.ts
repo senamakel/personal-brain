@@ -1,3 +1,4 @@
+import { enqueueFor } from '../agents/queue.ts'
 import { transaction, type Db } from '../db.ts'
 import { compact, stripCode } from './clean.ts'
 import type { ChatLine, Extractor } from './llm.ts'
@@ -141,7 +142,9 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
         transaction(db, () => {
           for (const f of facts) {
             const { personId, id } = chunk[f.line]
-            result.facts += Number(insertFact.run(personId, id, f.kind, f.value, extractor.model).changes)
+            const { changes } = insertFact.run(personId, id, f.kind, f.value, extractor.model)
+            result.facts += Number(changes)
+            if (changes) enqueueFor(db, personId, f.kind)
           }
           for (const m of chunk) markDone.run(m.id)
         })

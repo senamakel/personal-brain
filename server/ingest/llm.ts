@@ -1,3 +1,4 @@
+import { llmConfig } from '../llm-config.ts'
 import type { Fact } from './rules.ts'
 
 export type ChatLine = { fromMe: boolean; sentAt: string; text: string }
@@ -65,23 +66,19 @@ export function parseFacts(content: string, lineCount: number): ExtractedFact[] 
   })
 }
 
-const OPENROUTER = 'https://openrouter.ai/api/v1'
 const ATTEMPTS = 4
 
 /** An extractor for any OpenAI-compatible API, or null if no key is configured. */
 export function createExtractor(env = process.env): Extractor | null {
-  const baseUrl = (env.LLM_BASE_URL ?? OPENROUTER).replace(/\/+$/, '')
-  const isOpenRouter = baseUrl === OPENROUTER
-  // Never send the OpenRouter key to some other endpoint.
-  const key = env.LLM_API_KEY ?? (isOpenRouter ? env.OPENROUTER_API_KEY : undefined)
-  if (isOpenRouter && !key) return null
-  const model = env.LLM_MODEL ?? 'openai/gpt-oss-20b'
+  const config = llmConfig(env)
+  if (!config) return null
+  const { baseUrl, model, headers, extraBody } = config
 
   async function request(lines: ChatLine[]): Promise<Extraction> {
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       signal: AbortSignal.timeout(120_000),
-      headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) },
+      headers,
       body: JSON.stringify({
         model,
         temperature: 0,
@@ -96,11 +93,7 @@ export function createExtractor(env = process.env): Extractor | null {
           },
         ],
         response_format: { type: 'json_schema', json_schema: { name: 'facts', strict: true, schema: SCHEMA } },
-        // Private chats: only use hosts that neither retain nor train on prompts.
-        ...(isOpenRouter && {
-          reasoning: { effort: 'low' },
-          provider: { data_collection: 'deny', zdr: true, require_parameters: true },
-        }),
+        ...extraBody,
       }),
     })
     if (!res.ok) {
