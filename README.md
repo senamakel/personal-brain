@@ -2,13 +2,10 @@
 
 # Superbrain
 
-**The person you need is already in your phone. You just never wrote back.**
+**A personal, private, local superbrain to analyze everything about your life.**
 
-Superbrain reads your whole life: your chats, your mail, your meetings, the notes you never opened again.<br />
-It remembers the deck you promised in June and the old friend who is hiring. Then its agents tell you who to write to today.
-
-It lives on your computer and reads straight off it. Going through years of your life costs less than $10.<br />
-Run the AI model at home too, and not a word ever leaves the house.
+Your chats, mail, meetings and notes, together in one place that only you can open.<br />
+It runs on your computer, the code is open, and you decide what the AI gets to read.
 
 <img src="docs/assets/logos/linkedin.svg" alt="LinkedIn" title="LinkedIn" width="34" height="34" />&nbsp;&nbsp;
 <img src="docs/assets/logos/whatsapp.svg" alt="WhatsApp" title="WhatsApp" width="34" height="34" />&nbsp;&nbsp;
@@ -32,7 +29,7 @@ Run the AI model at home too, and not a word ever leaves the house.
  <a href="./LICENSE"><img src="https://img.shields.io/github/license/tinyhumansai/superbrain" alt="License" /></a>
 </p>
 
-[Chat](#chat-with-your-own-data) · [See it](#see-it) · [Get started](#get-started) · [Your privacy](#your-data-stays-yours) · [How it works](docs/how-it-works.md) · [Roadmap](ROADMAP.md)
+[Your privacy](#private-from-the-start) · [Open source](#open-so-you-can-check) · [Chat](#ask-it-anything) · [See it](#see-it) · [Get started](#get-started) · [Roadmap](ROADMAP.md)
 
 <br />
 
@@ -42,37 +39,65 @@ Run the AI model at home too, and not a word ever leaves the house.
 
 </div>
 
-## You can't remember everyone
+## Your life is worth understanding, and it's nobody else's business
 
-The investor you need might be sitting in a LinkedIn message you never answered. An old colleague may be hiring for exactly the job your friend is
-looking for. You just can't remember ten years of conversations, and they are scattered over a dozen apps that don't talk to each other.
+An AI that knows your whole life could be the most useful thing you own. It could tell you who to call this week, what you promised in June, and which of your
+friends is looking for exactly the person you met yesterday.
 
-Superbrain puts them in one place and reads all of it for you. It comes back with a short list like this one:
+It would also hold everything you have ever said to anyone. You shouldn't have to hand that to a company to get the help, so Superbrain comes to your data instead.
+It is a program on your own computer, and there is no account to make.
 
-> **90 · Introduce Ada to Bruno**<br />
-> Ada is raising in March and Bruno is looking for developer tools companies.
+## Private from the start
 
-The number says how much it's worth your time. Under every find are the messages it came from, so you can check before you write to anyone.
-It also catches what slipped: the deck you promised in June, or a "sales pitch" from somebody you would have loved to meet.
+- **It lives with you.** Everything is kept in one file on your computer. We don't run a server for it, so there is nothing for us to see, sell or lose.
+- **Nobody else can get in.** The dashboard only answers on your own computer. It can't be opened from your network or the internet.
+- **You decide what AI reads.** Every new app starts switched off. You turn on the ones you want, and you can keep any person or note out of it for good.
+- **Your secrets are cut out.** Passwords, keys, recovery phrases and card numbers are removed before anything is saved.
+- **It only looks.** It never writes to your apps or sends a message for you. The agents suggest, and you decide.
+- **It doesn't report home.** There are no analytics. Its one question to the outside is whether GitHub has a newer version, and you can turn that off.
 
-## Chat with your own data
+### Where the AI runs
 
-Ask it the way you would ask a friend who has read everything you ever wrote.
+This one is your choice. With a model on your own computer, such as one in [Ollama](https://ollama.com), nothing you import ever leaves it.
+
+If your computer isn't strong enough, you can use a model in the cloud through OpenRouter. The parts the AI has to read are then sent out, but only to providers that
+have agreed not to keep them or train on them. Superbrain refuses the others. Going through years of messages this way costs less than $10.
+
+No filter is perfect: a password that looks like an ordinary word can slip through. And the file isn't encrypted by Superbrain, so turn on FileVault or whatever your
+computer has for that. [Everything about privacy](docs/how-it-works.md#what-a-model-gets-to-see)
+
+## Open, so you can check
+
+You shouldn't have to take our word for any of this. All of the code is here, under the [GPL-3.0](LICENSE): you can read it, change it and share it, and anyone who passes on
+a changed version has to keep it open too.
+
+The promises above are also tested. Hundreds of tests run on every change, and they fail if a part of the server starts talking to somebody it shouldn't, or
+if something you marked private could reach a model. A security scan runs alongside them. You can [see the results](https://github.com/tinyhumansai/superbrain/actions).
+
+## Ask it anything
+
+Ask the way you would ask a friend who has read everything you ever wrote, and who can keep a secret.
 
 <img src="docs/assets/chat.webp" alt="The question who to talk to first about a seed round for a climate startup, answered with three people, the reason for each, and links to their messages" />
 
-It looks through your chats, mail, meetings and notes, and gives you an answer with names in it. Each name opens that person, and links lead to the messages
-behind the answer, so you can check. Then keep going: "Which of them did I talk to most?"
-
-A few to start with:
+It looks through your chats, mail, meetings and notes, and answers with names. Each name opens that person, and links lead to the messages behind the answer, so you can
+check. A few to start with:
 
 - Who did I promise something and never got back to?
 - Which investors have I not talked to for six months?
 - Who could help me with a hospital pilot?
 
-The answer in the picture cost a tenth of a cent. If you already live in Claude, you can [connect your Superbrain to it](docs/mcp.md) and ask from there.
+You can also [connect it to Claude](docs/mcp.md). That is off until you turn it on, it can only read, and what Claude looks up goes to Anthropic.
 
 ## See it
+
+### It finds what you missed
+
+> **90 · Introduce Ada to Bruno**<br />
+> Ada is raising in March and Bruno is looking for developer tools companies.
+
+Agents go through your conversations for people who should meet, promises you forgot and messages you should have answered. The number says how much it's worth your time.
+A second agent checks every find against the messages and throws out what they don't support. Small models still make mistakes, so expect a few weak ones.
 
 ### Everyone you know, on one map
 
@@ -105,7 +130,8 @@ probably isn't anymore.
 | Your days | Calendar, reminders and calls |
 | Your notes | Notion, Apple Notes, Google Keep, Google Drive |
 
-You can add several accounts of the same app, such as a private and a work Gmail. Some apps are read straight from your Mac. For others, such as LinkedIn and Gmail, you download your own data from them first. More are [on the way](ROADMAP.md).
+On a Mac, most of the apps on it are read straight from its disk, without signing in anywhere. From LinkedIn, Gmail and Telegram you download your own data and hand over the
+file. Only Slack and the full Notion are asked directly, with a key that you make and that stays with you. You can add several accounts of the same app.
 
 ## Get started
 
@@ -115,23 +141,8 @@ It takes no programming. Open [Claude Code](https://claude.com/claude-code), or 
 Read https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt and set up Superbrain with me.
 ```
 
-It walks you through everything, up to a dashboard with your own chats in it, and asks before anything costs money. If you'd rather look around first, ask it for
-the demo with 1,850 made-up people. You can also [set it up yourself](docs/getting-started.md).
-
-## Your data stays yours
-
-Superbrain is for one person. It runs on your computer and keeps everything in a file there. We don't have a server, so we never see any of it.
-
-The AI does need to read your messages to find anything in them. With the usual setup, those messages go only to providers that promise not to keep them or train on them.
-If that is still too much, you can use a model that runs on your own computer, and then they never leave it.
-
-- You choose which apps and which people AI may read. Every new app starts switched off.
-- Anything you mark private is never sent to an AI.
-- Passwords, keys and card numbers are cut out before anything is saved. The filter is good, but a password that looks like an ordinary word can slip through.
-- Nothing that costs money starts by itself.
-- Connecting Claude is up to you, and off until you turn it on. What Claude looks up then goes to Anthropic.
-
-Small AI models make mistakes, so expect a few weak finds among the good ones.
+It walks you through everything and asks before anything costs money. It is told to look at totals only, never at your messages. If you'd rather look around first, ask it for
+the demo with 1,850 made-up people, which needs no key and sends nothing anywhere. You can also [set it up yourself](docs/getting-started.md).
 
 ## Read more
 
@@ -139,9 +150,6 @@ Small AI models make mistakes, so expect a few weak finds among the good ones.
 - [Getting started](docs/getting-started.md): the demo and the setup, step by step
 - [Guide](docs/guide.md): everything else
 - [Roadmap](ROADMAP.md): what is next
-
-Superbrain is free and open source under the [GPL-3.0](LICENSE). Use it, change it and share it. If you pass on a changed version, that one has to stay open too.
-If it finds you something good, [give it a star](https://github.com/tinyhumansai/superbrain).
 
 ## Contributing
 
