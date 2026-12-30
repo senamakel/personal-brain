@@ -84,7 +84,7 @@ test('an answer that cannot be used is traced as an error, with what it cost', a
   answer = { choices: [{ message: { content: '{"facts": "none"}' } }], usage: { prompt_tokens: 40, completion_tokens: 2, cost: 0.001 } }
   // No waiting between the tries.
   const { setTimeout } = globalThis
-  vi.stubGlobal('setTimeout', (fn: () => void) => setTimeout(fn, 0))
+  vi.stubGlobal('setTimeout', (fn: () => void, ms: number, ...rest: []) => setTimeout(fn, rest.length ? ms : 0, ...rest))
   const trace = startTrace('fact-extractor', { stage: 'extract', source: 'linkedin', personId: 7 })
   await expect(createExtractor(env)!.extract([{ fromMe: false, sentAt: '2026-01-01', text: 'Hi' }], trace)).rejects.toThrow('no "facts"')
   trace.end()
