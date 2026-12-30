@@ -34,6 +34,8 @@ type BrainState = Network & {
   deleteNote: (id: string) => Promise<boolean>
   /** `change` gets the current properties and returns the keys to set, null to remove one. */
   editProps: (on: Taggable, id: string, change: (props: Props) => Props) => Promise<boolean>
+  /** Sends any other mutation. Its answer, or null if it failed. */
+  change: <T>(mutation: string, variables: Record<string, unknown>) => Promise<T | null>
 }
 
 const TOPICS = 'topics { name people }'
@@ -169,6 +171,12 @@ export const useBrain = create<BrainState>()(
           }),
 
         editProps: (on, id, change) => write(() => saveProps(on, id, change)),
+
+        change: async <T,>(mutation: string, variables: Record<string, unknown>) => {
+          let data: T | null = null
+          await write(async () => void (data = await gql<T>(mutation, variables)))
+          return data
+        },
       }
     },
     { name: 'personal-brain', partialize: ({ scope, sidebarOpen }) => ({ scope, sidebarOpen }) },

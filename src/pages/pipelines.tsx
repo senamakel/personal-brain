@@ -1,16 +1,16 @@
 import { Bot, Check, CircleAlert, Download, FileSearch, ScanText, Sparkles, WandSparkles, type LucideIcon } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
-import { Answer, CARD, Note, PageHeader } from '@/components/panel'
+import { Answer, CARD, LINK, Note, PageHeader } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
 import { ago, plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
-import { setParams, useRoute } from '@/lib/router'
+import { hrefTo, setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
 type StageKey = 'import' | 'clean' | 'extract' | 'embed' | 'agents'
 type Tool = { name: string; kind: string; description: string; done: number | null; pending: number | null; failed: number | null; output: number | null }
-type Stage = { key: StageKey; label: string; done: number; pending: number; failed: number; output: number; tools: Tool[] }
+type Stage = { key: StageKey; label: string; done: number; pending: number; failed: number; skipped: number; output: number; tools: Tool[] }
 type Pipeline = {
   source: string
   label: string
@@ -24,7 +24,7 @@ type Pipeline = {
 
 const PIPELINES = `{ pipelines {
   source label status command people messages lastImportAt
-  stages { key label done pending failed output tools { name kind description done pending failed output } }
+  stages { key label done pending failed skipped output tools { name kind description done pending failed output } }
 } }`
 const REFRESH_MS = 5000
 
@@ -196,6 +196,7 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
             ) : (
               output && <span>{count(stage.output, output)}</span>
             )}
+            {stage.skipped > 0 && <span>{count(stage.skipped, 'message')} kept from AI</span>}
           </>
         )}
       </span>
@@ -222,13 +223,18 @@ function StageDetail({ stage, command }: { stage: Stage; command: string | null 
           {stage.key !== 'import' && (
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <Counts done={stage.done} pending={stage.pending} failed={stage.key === 'agents' ? stage.failed : null} output={stage.output} unit={unit} outputUnit={output} />
+              {stage.skipped > 0 && (
+                <span>
+                  {count(stage.skipped, 'message')} skipped: kept private, or the source is <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-white/25')}>switched off</a>
+                </span>
+              )}
             </p>
           )}
         </div>
         {command && (
           <div className="flex min-w-0 flex-col gap-1">
             <CopyCommand command={command} />
-            {stage.key !== 'import' && <p className="text-xs text-muted-foreground">Works through every source.</p>}
+            {stage.key !== 'import' && <p className="text-xs text-muted-foreground">{stage.key === 'clean' ? 'Works through every source.' : 'Works through every source AI may read. Add --source and its name for only one.'}</p>}
           </div>
         )}
       </div>

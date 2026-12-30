@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { useChatPanel } from '@/chat/state'
+import { PersonAccess } from '@/components/ai-access'
 import { Bubble } from '@/components/bubble'
 import { Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
@@ -11,17 +12,19 @@ import { PropsEditor } from '@/components/props-editor'
 import { SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { INSIGHT, type Contact, type Fact, type Insight, type Message, type Person, type Props } from '@/lib/api'
+import type { Someone } from '@/lib/ai'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { openPerson, useRoute } from '@/lib/router'
 import { isSignal } from '@/lib/signals'
 import { cn } from '@/lib/utils'
 
-type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; facts: Fact[]; insights: Insight[]; messages: Message[] }
+type Detail = Person & Contact & { email: string | null; notes: string | null; props: Props; aiPrivate: boolean; aiReads: boolean; modelFacts: number; sameElsewhere: Someone[]; facts: Fact[]; insights: Insight[]; messages: Message[] }
 
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
     id name company role email source isMe notes props messageCount lastMessageAt talkedTo
+    aiPrivate aiReads modelFacts sameElsewhere { id name source }
     facts { id kind value }
     insights { ${INSIGHT} }
     messages(limit: $limit) { id channel fromMe body sentAt }
@@ -104,6 +107,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
             : `${plural(person.messageCount, 'message')}. Last contact ${ago(person.lastMessageAt!)}.${person.talkedTo ? '' : " You've never written back."}`}
         </p>
       )}
+      {!person.isMe && <PersonAccess person={person} />}
       <PropsEditor on="PERSON" id={person.id} props={person.props} name={person.name} />
       {person.notes && <p className="break-words whitespace-pre-line">{person.notes}</p>}
 
