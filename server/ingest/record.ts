@@ -5,7 +5,7 @@ import { importBatch } from './pipeline.ts'
 import type { ReadOptions, Source } from './sources/types.ts'
 
 const MAX_ERROR = 300
-const NONE = { people: 0, messages: 0, notes: 0 }
+const NONE = { people: 0, messages: 0, notes: 0, events: 0 }
 
 /** Reads a file and imports it, and records how that went. One file can hold several sources. */
 export function importFile(db: Db, reader: Source, path: string, options: ReadOptions = {}) {
@@ -18,23 +18,23 @@ export function importFile(db: Db, reader: Source, path: string, options: ReadOp
     .get(sources[0], file) as { id: number; startedAt: string }
   const finish = (countOf: (source: string | null) => typeof NONE | undefined, error: string | null = null) => {
     const save = db.prepare(`
-      INSERT INTO imports (id, source, file, started_at, ended_at, people, messages, notes, error) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?)
+      INSERT INTO imports (id, source, file, started_at, ended_at, people, messages, notes, events, error) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET source = excluded.source, ended_at = excluded.ended_at, people = excluded.people,
-        messages = excluded.messages, notes = excluded.notes, error = excluded.error`)
+        messages = excluded.messages, notes = excluded.notes, events = excluded.events, error = excluded.error`)
     sources.forEach((source, i) => {
-      const { people, messages, notes } = countOf(source) ?? NONE
-      save.run(i === 0 ? id : null, source, file, startedAt, people, messages, notes, error)
+      const { people, messages, notes, events } = countOf(source) ?? NONE
+      save.run(i === 0 ? id : null, source, file, startedAt, people, messages, notes, events, error)
     })
   }
 
   let done
   try {
     const batch = reader.read(path, options)
-    const found = new Set([...batch.people, ...batch.messages, ...(batch.notes ?? [])].map((row) => row.source))
+    const found = new Set([...batch.people, ...batch.messages, ...(batch.notes ?? []), ...(batch.events ?? [])].map((row) => row.source))
     if (found.size) sources = [...found]
     const added = importBatch(db, batch)
     // Adding you, the first time, is not a source. Neither is a source nothing came in from, unless it is in the file.
-    for (const [source, { people, messages, notes }] of added.bySource) if (source !== 'manual' && people + messages + notes > 0) found.add(source)
+    for (const [source, { people, messages, notes, events }] of added.bySource) if (source !== 'manual' && people + messages + notes + events > 0) found.add(source)
     if (found.size) sources = [...found]
     done = { added, skipped: batch.skipped }
   } catch (err) {

@@ -6,8 +6,11 @@ import { parseArgs } from 'node:util'
 import { openDb } from '../db.ts'
 import { buildDocuments } from '../documents/build.ts'
 import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
+import type { PersonIn } from '../ingest/sources/types.ts'
 import { addressBook, type AddressBook } from './people.ts'
 import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
+import { calendar } from './sources/calendar.ts'
+import { calls } from './sources/calls.ts'
 import { readContacts } from './sources/contacts.ts'
 import { deviceSources as SOURCES } from './sources/index.ts'
 import { imessage } from './sources/messages.ts'
@@ -30,6 +33,7 @@ changes the apps' own data, opens your database, or uses the network.
   --since <date>  Leave out anything before this day, such as 2025-01-01
   --groups        Also what people you know wrote in groups. Your own group messages stay out
   --country <XX>  Where phone numbers without a country code are from, such as DE
+  --completed     Also finished reminders
   --choose        Write a list of your chats, to mark the ones you want to leave out
   --clean         Delete the exported files. Lists made with --choose stay`
 
@@ -79,7 +83,7 @@ function list(options: ReadOptions) {
     }
   }
   for (const s of SOURCES) add(s.label, s.paths[0], () => s.survey(options))
-  for (const s of NOT_IMPORTED) add(`${s.label} (not imported)`, s.path, s.survey && (() => s.survey!(join(options.home, s.path), options)))
+  for (const s of NOT_IMPORTED) add(`${s.label} (not imported)`, s.path)
   const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => (i === 6 ? 0 : r[i].length))))
   for (const r of rows) console.log(r.map((cell, i) => (i === 1 || i === 2 || i === 3 ? cell.padStart(widths[i]) : cell.padEnd(widths[i]))).join('  ').trimEnd())
   if (denied) console.log(`\n${permissionHelp()}`)
@@ -100,6 +104,9 @@ export function toJsonl(batch: DeviceBatch) {
     ...batch.people.map((p) => ({ type: 'person', ...p })),
     ...batch.messages.map((m) => ({ type: 'message', ...m })),
     ...(batch.notes ?? []).map((note) => ({ type: 'note', ...note })),
+    ...(batch.events ?? []).map((event) => ({ type: 'event', ...event })),
+    ...(batch.finished ?? []).map((task) => ({ type: 'finished', ...task })),
+    ...(batch.complete ?? []).map((c) => ({ type: 'complete', ...c })),
   ]
   return lines.map((line) => JSON.stringify(line)).join('\n') + '\n'
 }
@@ -116,28 +123,41 @@ export function chatList(chats: Chat[], out: Set<string>) {
   return `# Put a "-" in front of a chat to leave it out. Columns: id, messages with text, kind, name.\n${[...chats].sort((a, b) => b.messages - a.messages).map(line).join('\n')}\n`
 }
 
-/** Runs the real import and cleaning on an empty database in memory, so the numbers are the ones you will get. */
-export function rehearse(batch: DeviceBatch) {
+/**
+ * Runs the real import and cleaning on an empty database in memory, so the numbers are the ones you will get.
+ * Calls and meetings are matched with people who are already there, so those can be put in first.
+ */
+export function rehearse(batch: DeviceBatch, known: PersonIn[] = []) {
   const db = openDb(':memory:')
   try {
+    importBatch(db, { people: known, messages: [], skipped: {} })
     const added = importBatch(db, batch)
     runRules(db)
     buildDocuments(db)
     const documents = db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
-    return { ...added, people: added.people - 1, llm: estimateLlm(db), documents } // not counting you
+    return { ...added, llm: estimateLlm(db), documents }
   } finally {
     db.close()
   }
 }
 
-function report(source: DeviceSource, batch: DeviceBatch) {
-  const { people, messages, notes, llm, documents } = rehearse(batch)
-  const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt)].sort()
+function report(source: DeviceSource, batch: DeviceBatch, known: PersonIn[]) {
+  const { people, messages, notes, events, linked, strangers, nameless, llm, documents } = rehearse(batch, batch.events?.length ? known : [])
+  const given = batch.events ?? []
+  const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt), ...given.map((e) => e.startsAt)].sort()
   const mine = batch.messages.filter((m) => m.fromMe)
   console.log(`\n${source.label}`)
+  if (given.some((e) => e.kind === 'meeting')) {
+    console.log(`  ${n(events)} meetings, ${n(given.filter((e) => e.repeats).length)} of them repeating (stored once) and ${n(given.filter((e) => (e.nextAt ?? e.startsAt) > new Date().toISOString()).length)} coming up`)
+    console.log(`  ${n(people)} new people you met, and ${n(linked)} who are in your contacts. ${n(nameless)} more you met once are left out, because the invitation has no name`)
+  }
+  if (given.some((e) => e.kind === 'call')) {
+    console.log(`  ${n(given.length)} calls, ${n(given.filter((e) => e.missed).length)} of them missed or not answered, with ${n(new Set(given.flatMap((e) => e.people.map((p) => p.handle))).size)} numbers`)
+    console.log(`  ${n(events)} calls are with your contacts. ${n(strangers)} are not, and are only stored if somebody else in your brain has that number`)
+  }
   if (batch.people.length) console.log(`  ${n(people)} people${messages ? `, ${n(new Set(mine.map((m) => m.personId)).size)} of them you wrote to` : ''}`)
   if (messages) console.log(`  ${n(messages)} messages, ${n(mine.length)} from you`)
-  if (notes) console.log(`  ${n(notes)} notes, all of them tagged #private`)
+  if (notes) console.log(`  ${n(notes)} ${batch.notes!.some((x) => x.kind === 'task') ? 'reminders' : 'notes'}, all of them tagged #private`)
   if (dates.length) console.log(`  from ${day(dates[0])} to ${day(dates.at(-1))}`)
   for (const [reason, count] of Object.entries(batch.skipped).sort((a, b) => b[1] - a[1])) console.log(`  left out ${n(count)}: ${reason}`)
   if (batch.maybeSame.length) console.log(`  ${n(batch.maybeSame.length)} may be one of your contacts: same full name, but no phone number or email in common. Not linked`)
@@ -157,9 +177,10 @@ function clean(dir: string) {
 }
 
 /** Your address book makes names better, but the other sources also work without it. */
-function bookOf(options: ReadOptions): AddressBook | undefined {
+function bookOf(options: ReadOptions): { book: AddressBook; people: PersonIn[] } | undefined {
   try {
-    return addressBook(readContacts(options).contacts)
+    const { contacts } = readContacts(options)
+    return { book: addressBook(contacts), people: contacts.map((c) => ({ source: 'contacts', ...c })) }
   } catch (err) {
     if (!(err instanceof DeviceError)) throw err
     console.log(`Contacts could not be read, so names come from the app only. ${err.message}`)
@@ -171,7 +192,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     args,
     allowPositionals: true,
     options: {
-      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' },
+      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' }, completed: { type: 'boolean' },
       since: { type: 'string' }, country: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   })
@@ -179,7 +200,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
   if (values.help || (!values.list && positionals.length === 0)) return console.log(USAGE)
   if (values.since && !(/^\d{4}-\d\d-\d\d$/.test(values.since) && !Number.isNaN(Date.parse(values.since)))) throw new DeviceError('Write --since as a date, such as 2025-01-01')
   if (values.country && !/^[A-Z]{2}$/.test(values.country)) throw new DeviceError('Write --country as two capital letters, such as DE')
-  const options: ReadOptions = { home, dir, since: values.since, groups: values.groups, country: values.country }
+  const options: ReadOptions = { home, dir, since: values.since, groups: values.groups, country: values.country, completed: values.completed }
   removeOldCopies(dir)
   if (values.list) return list(options)
 
@@ -193,7 +214,8 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     if (state === 'missing') throw new DeviceError(`${s.label} is not on this Mac.`)
     if (state === 'denied') throw new NoAccess(`${s.label} can't be read.`)
   }
-  options.book = chosen.some((s) => s === whatsapp || s === imessage) ? bookOf(options) : undefined
+  const known = chosen.some((s) => [whatsapp, imessage, calendar, calls].includes(s)) ? bookOf(options) : undefined
+  options.book = known?.book
   const written: string[] = []
   for (const source of chosen) {
     options.without = leftOut(dir, source.name)
@@ -204,7 +226,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
       console.log(`Open ${relative(process.cwd(), choicesPath(dir, source.name))} and put a "-" in front of every chat you want to leave out.`)
       continue
     }
-    report(source, batch)
+    report(source, batch, known?.people ?? [])
     if (values['dry-run']) continue
     const path = join(dir, `${source.name}.jsonl`)
     writePrivate(path, toJsonl(batch))

@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { skip, type EventIn } from '../../ingest/sources/types.ts'
-import { nameFrom, toHandle } from '../people.ts'
+import { nameFrom, nameFromEmail, toHandle } from '../people.ts'
 import { around, fromWallClock, type Unit } from '../repeats.ts'
 import { DeviceError, openCopy, requireColumns } from '../snapshot.ts'
 import { checkDates, emptyDeviceBatch, fromApple, type DeviceSource } from '../types.ts'
@@ -95,7 +95,6 @@ export const calendar: DeviceSource = {
       mine.delete('')
 
       const events = new Map<string, EventIn>()
-      const added = new Set<string>()
       let unknownRules = 0
       // Yours first: the same meeting can also be in a calendar somebody shares with you.
       for (const i of [...items].sort((a, b) => Number(foreign.has(a.calendar)) - Number(foreign.has(b.calendar)))) {
@@ -157,13 +156,15 @@ export const calendar: DeviceSource = {
           startsAt: write(start)!, endsAt: i.end === null ? undefined : write(moment(i.end)), allDay: Boolean(i.allDay),
           ...(repeats && { repeats, lastAt: write(times.last), nextAt: write(times.next) }),
           others: others.size, fromMe: organizing, private: Boolean(i.privacy),
-          people: others.size > MOST_LINKED ? [] : [...others].filter(([, o]) => !o.declined).map(([handle, o]) => {
-            added.add(handle)
-            return { handle, name: o.name, counts: small && going && o.accepted }
-          }),
+          people: others.size > MOST_LINKED ? [] : [...others].filter(([, o]) => !o.declined).map(([handle, o]) => ({ handle, name: o.name, counts: small && going && o.accepted })),
         })
       }
       batch.events = [...events.values()]
+      // Most guests come without a name. Those you met more than once are worth one made from their address.
+      const met = new Map<string, number>()
+      const each = function* () { for (const e of batch.events!) for (const p of e.people) yield { e, p } }
+      for (const { e, p } of each()) if (p.counts) met.set(p.handle, (met.get(p.handle) ?? 0) + (e.repeats ? 2 : 1))
+      for (const { p } of each()) if (!p.name && p.handle.includes('@') && (met.get(p.handle) ?? 0) > 1) p.name = nameFromEmail(p.handle)
       batch.complete = [{ source: 'calendar', from: new Date(Math.max(now, options.since ? Date.parse(options.since) : 0)).toISOString() }]
       if (unknownRules > Math.max(5, rules.size / 20)) throw new DeviceError(`${unknownRules} of ${rules.size} repeating events follow rules that this version doesn't know. Calendar probably stores them in a new way, so nothing was read.`)
       // Events can be years ahead, and some are typed in long before 2001.
