@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { contactWith } from '../events.ts'
 import { day, NOT_ME, profiles, READABLE, sourceLabel } from './build.ts'
 import { label, line, quote, safe } from './text.ts'
 
@@ -27,9 +28,16 @@ export function personMarkdown(db: Db, id: number | string, messages = 100) {
     .prepare(`SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text ${from} ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`)
     .all(person.id, Math.max(messages, 0)) as MessageRow[]
 
+  const met = contactWith(db, person.id, new Date())
+  const times = met && [
+    met.meetings && `${met.meetings} meeting${met.meetings === 1 ? '' : 's'}`, met.calls && `${met.calls} call${met.calls === 1 ? '' : 's'}`,
+    met.last && `last on ${met.last}`, met.next && `next meeting on ${met.next}`,
+  ].filter(Boolean).join(', ')
+
   return [
     `# ${name}`,
     `Person ${person.id}, from ${sourceLabel(person.source)}`,
+    ...(times ? [`Besides messages: ${times}`] : []),
     ...(profile ? [profile.text] : []),
     ...(insights.length ? ['## Insights', insights.map((i) => `- **${label(i.title)}** ${line(i.body)}`).join('\n')] : []),
     ...(latest.length ? [`## Messages (${latest.length < total ? `latest ${latest.length} of ${total}` : total})`] : []),

@@ -4,6 +4,8 @@ import { countJobs } from './agents/queue.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
+import { eventResolvers, eventTypes, MET } from './events.ts'
+import { noteResolvers, noteTypes } from './notes.ts'
 import { rebuild } from './documents/build.ts'
 import { documentResolvers, documentTypes } from './documents/schema.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
@@ -242,8 +244,8 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, documentTypes, pipelineTypes, sourceTypes, usageTypes],
-    resolvers: [dashboardResolvers(db), documentResolvers(db), usageResolvers(db), {
+    typeDefs: [typeDefs, dashboardTypes, documentTypes, pipelineTypes, sourceTypes, usageTypes, eventTypes, noteTypes],
+    resolvers: [dashboardResolvers(db), documentResolvers(db), usageResolvers(db), eventResolvers(db), noteResolvers(db), {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -255,7 +257,7 @@ export function buildSchema(db: Db) {
           all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope ?? 'world').filter(
             (n) => wanted == null || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }) === wanted,
           ),
-        graph: () => ({ people: all(PEOPLE), connections: all(CONNECTIONS), topics: () => topics(db) }),
+        graph: () => ({ people: all(`SELECT people.*, coalesce(meetingCount, 0) AS meetingCount, coalesce(callCount, 0) AS callCount, lastMetAt FROM people LEFT JOIN ${MET}`), connections: all(CONNECTIONS), topics: () => topics(db) }),
         people: (_: unknown, args: Row) => all(`${PEOPLE} WHERE ${PEOPLE_FILTER} ORDER BY name`, ...peopleArgs(args)),
         person: (_: unknown, { id }: Row) => personById(id),
         searchMessages: (_: unknown, { query, scope, limit }: Row) => {

@@ -1,4 +1,5 @@
 import type { Db } from './db.ts'
+import { MET } from './events.ts'
 import { toTag } from './props.ts'
 
 /** What the dashboard needs on top of the basic queries: totals, pages and the job list. */
@@ -88,11 +89,12 @@ const NOT_ME = `NOT (source = 'manual' AND external_id IS 'me')`
 const TALKED_TO = 'SELECT person_id FROM messages WHERE from_me = 1'
 const PAGE = `FROM people LEFT JOIN
     (SELECT person_id, count(*) AS messageCount, max(sent_at) AS lastMessageAt, max(from_me) AS talkedTo FROM messages GROUP BY person_id)
-    ON person_id = people.id
+    ON person_id = people.id LEFT JOIN ${MET}
   WHERE ${NOT_ME} AND ${PEOPLE_FILTER} AND (?4 IS NULL OR coalesce(talkedTo, 0) = ?4)`
 // The id last, so that nobody shows up on two pages. NULL sorts below any date.
 const SORT = {
-  RECENT: 'lastMessageAt DESC, name COLLATE NOCASE, id',
+  // Whatever kind of contact it was. max() of two values is NULL if one of them is.
+  RECENT: 'coalesce(max(lastMessageAt, lastMetAt), lastMessageAt, lastMetAt) DESC, name COLLATE NOCASE, id',
   MESSAGES: 'messageCount DESC, name COLLATE NOCASE, id',
   NAME: 'name COLLATE NOCASE, id',
 }
@@ -148,7 +150,8 @@ export function dashboardResolvers(db: Db) {
         return {
           total: count(PAGE, ...filter),
           people: all(
-            `SELECT people.*, coalesce(messageCount, 0) AS messageCount, lastMessageAt, coalesce(talkedTo, 0) AS talkedTo
+            `SELECT people.*, coalesce(messageCount, 0) AS messageCount, lastMessageAt, coalesce(talkedTo, 0) AS talkedTo,
+               coalesce(meetingCount, 0) AS meetingCount, coalesce(callCount, 0) AS callCount, lastMetAt
              ${PAGE} ORDER BY ${order} LIMIT ?5 OFFSET ?6`,
             ...filter, clamp(args.limit), toOffset(args.offset),
           ),
