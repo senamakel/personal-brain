@@ -29,6 +29,9 @@ You can switch it off again after the export.
 | `whatsapp` | `Group Containers/group.net.whatsapp.WhatsApp.shared`: `ChatStorage`, `ContactsV2`, `LID` | text and captions in direct chats | media, calls, reactions, deleted messages, channels, status, bots, hidden chats |
 | `imessage` | `Messages/chat.db` | text in direct chats | companies and short numbers, spam, unknown numbers you never answered, reactions, deleted messages |
 | `apple-notes` | `Group Containers/group.com.apple.notes/NoteStore.sqlite` | text of your own notes | locked and deleted notes, notes shared with others, attachments, drawings, tables |
+| `calendar` | `Group Containers/group.com.apple.calendar/Calendar.sqlitedb` | title, time and guests of meetings | places, links, passcodes, descriptions; events without guests, that you declined or that were cancelled; subscribed, holiday and birthday calendars; other people's meetings in calendars they share with you |
+| `reminders` | `Group Containers/group.com.apple.reminders/Container_v1/Stores` | title, text and due day of open reminders | finished ones (`--completed` adds them), deleted ones, shared lists, attachments |
+| `calls` | `Application Support/CallHistoryDB/CallHistory.storedata` | time, length and direction of calls with people you know | other numbers, which are only counted; hidden numbers, calls with several people |
 
 Birthdays stay out because the only place for them, a person's properties, is sent to models.
 None of these databases is encrypted, so no key is needed.
@@ -37,13 +40,14 @@ None of these databases is encrypted, so no key is needed.
 Keychain, and macOS gives that one only to Telegram's own programs, without a question you could say yes to. Export from
 Telegram Desktop as JSON instead (see the [guide](guide.md)). The ids are the ones Telegram uses, so exports don't add duplicates.
 
-`--list` also counts Calendar, Reminders and Calls and shows if Mail, iCloud Drive, LINE and Signal are there. They are not imported.
+`--list` also shows if Mail, iCloud Drive, LINE and Signal are there. They are not imported.
 
 ## Options
 
 - `--choose` writes `data/device/whatsapp-chats.txt`, with the names of your chats. Put a `-` in front of the ones to leave out.
   Every later export respects it, and new chats are included. It doesn't remove what is already in the brain.
-- `--since 2025-01-01` leaves out older messages, and notes not changed since.
+- `--since 2025-01-01` leaves out older messages, meetings and calls, and notes not changed since. A repeating meeting counts by its latest or next time.
+- `--completed` also exports finished reminders.
 - `--groups` adds what people you know wrote in groups.
 - `--country DE` is for phone numbers written without a country code. Without it they are not used, because the same
   number can exist in two countries.
@@ -59,6 +63,27 @@ contact, the chat gets that contact's name, company and role. If only the full n
 `data/device/<source>-maybe-same.json` for you to look at. Somebody without a name becomes "Unknown" and a short code, because names go to models
 and phone numbers must not. The number itself is a `phone` fact.
 
+## Meetings and calls
+
+They are not messages, so they are in a table of their own (`events`, explained in `server/migrations/011_events.sql`). Import them last:
+they are linked to whoever is in the brain with **exactly** the same email address or phone number, in every source. If two people in one
+source have it, neither is linked. After importing another source, import `calendar.jsonl` and `calls.jsonl` again to link its people too.
+
+- **What counts as contact.** A meeting does if you and the other person both accepted (or invited), it has a time, and there are at most
+  8 of you. A call does if somebody answered. Everything else is shown with the person, but doesn't change when you were last in contact.
+  Invitations with more than 20 guests are kept without them.
+- **New people** only come from meetings that count, and only with a name: from the invitation, your contacts or, if you met more than once, their address
+  (`ada.example@…` becomes "Ada Example"). The rest are only counted. A call never adds anybody.
+- **Repeating meetings** are stored once, with their latest and next time. The next one counts once its time has come. A date that was moved is an event of its own.
+- **Last contact**, the order of the people list and the distance in the galaxy use the latest message, meeting or call. "People I've written to", and what
+  decides whether an agent looks at somebody, are still only about messages. Importing meetings starts no agent.
+- A coming meeting that was called off disappears with the next import. Past ones stay.
+
+## Notes and reminders in the dashboard
+
+They have a page that My world and Sources link to. It is not in the menu, and nothing of it is in My world unless you copy it there.
+The copy is private too, unless you choose to let the agents read it. A reminder you finish in the app is finished here after the next import, never the other way round.
+
 ## Running it again
 
 Every export is complete, and importing it adds only what is new. Edited messages and notes replace the old text; what was found in
@@ -68,7 +93,9 @@ sign out and in again on this Mac.
 ## What never reaches a model
 
 - **Notes** are tagged `#private` as they are stored, in the scope `apple-notes`. The agents, the search documents and embeddings only use the
-  `world` scope, so these notes stay out even if you remove the tag. The dashboard doesn't show their text yet; the `notes(scope: "apple-notes")` query does.
+  `world` scope, so these notes stay out even if you remove the tag. Reminders are the same, in the scope `reminders`.
+- **Titles of meetings.** The agents, the chat and the person documents only get dates and counts, such as "3 meetings, last on 2026-05-04". The names of people from
+  the calendar are like all other names: models can see them. The GraphQL query `events` does return titles, and so do `importedNotes` and `note` the notes, so a coding agent that asks for them gets them.
 - **One-time codes and automatic bank messages** are not exported. If they come in through another source, cleaning leaves them empty for everything that
   feeds a model. This knows common wordings in several languages and will miss some.
 - **Phone numbers and emails** are facts of kinds that the agents and documents skip. A message in which somebody writes a number is still a message.

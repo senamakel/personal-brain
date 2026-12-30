@@ -69,7 +69,7 @@ pnpm ingest path/to/export
 | --- | --- | --- |
 | LinkedIn | Settings, Data privacy, Get a copy of your data | the unzipped folder |
 | Telegram | Telegram Desktop, Settings, Advanced, Export Telegram data, JSON format | `result.json` |
-| Contacts, WhatsApp, Messages and Apple Notes on this Mac | `pnpm ingest:device`, see [Data on this Mac](device.md) | `data/device/<source>.jsonl` |
+| Contacts, WhatsApp, Messages, Apple Notes, Calendar, Reminders and calls on this Mac | `pnpm ingest:device`, see [Data on this Mac](device.md) | `data/device/<source>.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | a `.jsonl` file |
 
 The stages are:
