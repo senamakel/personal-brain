@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '../db.ts'
-import { compact, stripCode } from './clean.ts'
+import { compact, toMarkdown } from './clean.ts'
 import { llmConfig } from '../llm-config.ts'
 import { createExtractor, parseFacts, type ChatLine, type Extractor } from './llm.ts'
 import { importBatch, runLlm, runRules } from './pipeline.ts'
@@ -90,13 +90,13 @@ test('jsonl: points at the bad line', () => {
   expect(() => read(path)).toThrow(/x\.jsonl:2: "name"/)
 })
 
-test('stripCode removes code but keeps prose', () => {
-  expect(compact(stripCode('Look:\n```js\nconst a = 1\n```\nnice?'))).toBe('Look:\n[code]\nnice?')
-  expect(compact(stripCode('It broke\nimport os\ndef main():\nfoo();\nany idea?'))).toBe('It broke\n[code]\nany idea?')
-  expect(compact(stripCode('Error\n    at foo (a.js:1:2)\n    at bar (b.js:3:4)\n    at baz (c.js:5:6)'))).toBe('Error\n[code]')
-  expect(compact(stripCode('<p class="x">Hi &amp; bye</p>'))).toBe('Hi & bye')
+test('toMarkdown removes code but keeps prose', () => {
+  expect(compact(toMarkdown('Look:\n```js\nconst a = 1\n```\nnice?'))).toBe('Look:\n[code]\nnice?')
+  expect(compact(toMarkdown('It broke\nimport os\ndef main():\nfoo();\nany idea?'))).toBe('It broke\n[code]\nany idea?')
+  expect(compact(toMarkdown('Error\n    at foo (a.js:1:2)\n    at bar (b.js:3:4)\n    at baz (c.js:5:6)'))).toBe('Error\n[code]')
+  expect(compact(toMarkdown('<p class="x">Hi &amp; bye</p>'))).toBe('Hi & bye')
   const prose = 'I love you <3\nif you are free: call me\nlet me know;'
-  expect(compact(stripCode(prose))).toBe(prose)
+  expect(compact(toMarkdown(prose))).toBe(prose)
 })
 
 test('compact hides secrets, tracking and blobs', () => {

@@ -74,7 +74,7 @@ pnpm ingest path/to/export
 The stages are:
 
 1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent.
-2. **Rules** strip code, markup, blobs and common credential formats, then pull out emails, phone numbers and links.
+2. **Rules** turn HTML into Markdown, strip code, signatures, blobs and common credential formats, then pull out emails, phone numbers and links.
 3. **LLM** (`openai/gpt-oss-20b` by default) extracts roles, needs, offers, plans and so on, each linked to its message.
 
 Stage 3 sends cleaned chat text to OpenRouter, restricted to hosts that don't retain or train
@@ -90,6 +90,33 @@ worth sending to one count as read. The numbers open the matching page with that
 Every `pnpm ingest path/to/export` is recorded under **Import history**, with the file's name (never its folder), what it added, and
 what went wrong if it failed. Imports from before this was recorded are shown as unknown. People you add by hand
 and your notes in My world are not a source, so they are listed on a line of their own.
+
+## Search by meaning
+
+```sh
+pnpm embed --dry-run   # how many documents, tokens and dollars. Sends nothing.
+pnpm embed --limit 50  # try a few
+pnpm embed             # everything new or changed, newest first within each source
+```
+
+Word search misses "looking for venture money" when somebody wrote "raising a seed round". This finds it, in other languages too.
+
+`pnpm ingest` writes your chats, people, insights and open world notes as short Markdown **documents**, on this computer.
+`pnpm embed` sends them to an embedding model and stores the numbers it returns. Every batch is saved as it arrives, so you can stop it
+and run it again. After that, the search bar, the `search` query and the agents find things by meaning as well as by words.
+`pnpm person Ada` prints one person as Markdown.
+
+What leaves your computer:
+
+- The documents, with the same provider settings as the other models: only hosts that don't retain or train on them. Email addresses,
+  phone numbers and credentials are taken out first. That is done with patterns, so an unusual spelling can slip through.
+  Tags and properties of people are included, unless you tag that person `#private`.
+- **What you type in the search bar**, once you have run `pnpm embed`. Before that, or without a key, search stays on this computer.
+- Never a note that is private, finished or outside the world scope. If a note becomes one of these, its document and vector are deleted at once.
+
+The default is `qwen/qwen3-embedding-8b`. Set `EMBED_MODEL` for another one from [OpenRouter's list](https://openrouter.ai/api/v1/embeddings/models);
+all documents are then embedded again, because vectors of different models can't be compared. If you set `LLM_BASE_URL`, documents go
+there too, unless you set `EMBED_BASE_URL`. `.env.example` has the settings for a local model. In Docker: `docker compose run --rm embed`.
 
 ## Find insights
 
@@ -144,7 +171,7 @@ evidence. Finished notes are left out, and so is any note tagged `#private` (or 
 
 ## Layout
 
-- `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`, the agents and their queue in `agents/`.
+- `server/`: GraphQL Yoga on top of Node's built-in SQLite. Tables are in `migrations/`, the pipeline in `ingest/`, the agents and their queue in `agents/`, documents and vectors in `documents/`.
 - `src/`: Vite, React, shadcn/ui, a Zustand store, and a three.js galaxy.
 - `compose.yaml`: the app and Langfuse in Docker. `scripts/stack.ts` starts it.
 - `data/`: your database and raw exports. Gitignored. Set `BRAIN_DB` to use another path.

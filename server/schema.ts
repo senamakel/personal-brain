@@ -4,6 +4,8 @@ import { countJobs } from './agents/queue.ts'
 import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
+import { rebuild } from './documents/build.ts'
+import { documentResolvers, documentTypes } from './documents/schema.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
 import { sourceTypes, sources, strayImports } from './sources.ts'
 import { usageResolvers, usageTypes } from './usage.ts'
@@ -240,8 +242,8 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, pipelineTypes, sourceTypes, usageTypes],
-    resolvers: [dashboardResolvers(db), usageResolvers(db), {
+    typeDefs: [typeDefs, dashboardTypes, documentTypes, pipelineTypes, sourceTypes, usageTypes],
+    resolvers: [dashboardResolvers(db), documentResolvers(db), usageResolvers(db), {
       Props: PropsScalar,
       Query: {
         scopes: () =>
@@ -319,28 +321,38 @@ export function buildSchema(db: Db) {
               i.scope?.trim() || 'world', i.kind?.trim() || 'note', i.title.trim(), i.body ?? '', i.done ? 1 : 0,
             )
             if (props) setProps(db, 'NOTE', id, props)
+            rebuild(db, 'NOTE', id)
             return get(`${NOTES} WHERE id = ?`, id)
           })
         },
         updateNote: (_: unknown, { id, input: i }: Row) => {
           if (i.title != null && !i.title.trim()) throw new GraphQLError('A note needs a title')
-          run(
-            `UPDATE notes SET scope = coalesce(?, scope), kind = coalesce(?, kind), title = coalesce(?, title),
-               body = coalesce(?, body), done = coalesce(?, done) WHERE id = ?`,
-            i.scope?.trim() || null, i.kind?.trim() || null, i.title?.trim() ?? null, i.body ?? null, i.done == null ? null : Number(i.done), id,
-          )
-          const note = get(`${NOTES} WHERE id = ?`, id)
-          if (!note) throw new GraphQLError(`No note with id ${id}`)
-          return note
+          return transaction(db, () => {
+            run(
+              `UPDATE notes SET scope = coalesce(?, scope), kind = coalesce(?, kind), title = coalesce(?, title),
+                 body = coalesce(?, body), done = coalesce(?, done) WHERE id = ?`,
+              i.scope?.trim() || null, i.kind?.trim() || null, i.title?.trim() ?? null, i.body ?? null, i.done == null ? null : Number(i.done), id,
+            )
+            const note = get(`${NOTES} WHERE id = ?`, id)
+            if (!note) throw new GraphQLError(`No note with id ${id}`)
+            rebuild(db, 'NOTE', id)
+            return note
+          })
         },
         deleteNote: (_: unknown, { id }: Row) => run('DELETE FROM notes WHERE id = ?', id).changes > 0,
-        setProps: (_: unknown, { on, id, props }: { on: Taggable; id: string; props: Props }) =>
-          setProps(db, on, id, props),
+        setProps: (_: unknown, { on, id, props }: { on: Taggable; id: string; props: Props }) => {
+          return transaction(db, () => {
+            const all = setProps(db, on, id, props)
+            rebuild(db, on, id)
+            return all
+          })
+        },
         addPerson: (_: unknown, { input: i }: Row) => {
           const { lastInsertRowid } = run(
             'INSERT INTO people (name, company, role, email, source, notes) VALUES (?, ?, ?, ?, ?, ?)',
             i.name, i.company ?? null, i.role ?? null, i.email ?? null, i.source, i.notes ?? null,
           )
+          rebuild(db, 'PERSON', lastInsertRowid)
           return personById(lastInsertRowid)
         },
         connect: (_: unknown, { input: i }: Row) =>
@@ -368,6 +380,7 @@ export function buildSchema(db: Db) {
             )
             for (const other of i.otherPersonIds)
               run('INSERT INTO insight_people VALUES (?, ?) ON CONFLICT DO NOTHING', lastInsertRowid, other)
+            rebuild(db, 'INSIGHT', lastInsertRowid)
             return lastInsertRowid
           })
           return get(`${INSIGHTS} WHERE id = ?`, id)
