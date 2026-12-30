@@ -2,6 +2,7 @@ import { text } from 'node:stream/consumers'
 import { pathToFileURL } from 'node:url'
 import { constants, DatabaseSync } from 'node:sqlite'
 import { isPlanted } from '../agents/planted.ts'
+import { label } from '../documents/text.ts'
 import { topics } from '../topics.ts'
 
 // Started by sql.ts for a single query. It copies the columns a model may see into memory and closes the
@@ -11,7 +12,7 @@ const MAX_ROWS = 100
 const MAX_CHARS = 300
 const MEMORY = 256 * 1024 * 1024
 
-/** Only from the ai_ views, see ../ai/access.ts. No message texts, notes, contact details or free-form properties. Described to the model in tools.ts. */
+/** Only from the ai_ views, see ../ai/access.ts. No message texts, texts of notes, contact details or free-form properties. Described to the model in tools.ts. */
 const COPY = `
   CREATE TABLE people AS
     SELECT id, name, role, company, source, coalesce(messages, 0) AS messages, coalesce(sent, 0) AS messages_from_user, coalesce(sent, 0) > 0 AS talked_to,
@@ -20,7 +21,9 @@ const COPY = `
       FROM brain.ai_direct_messages GROUP BY person_id) ON person_id = id
     WHERE NOT (source = 'manual' AND external_id IS 'me');
   CREATE TABLE messages AS SELECT id, person_id, channel AS source, from_me AS from_user, sent_at FROM brain.ai_direct_messages;
-  CREATE TABLE meetings_and_calls AS SELECT person_id, kind, source, at FROM brain.ai_contacts;
+  CREATE TABLE meetings_and_calls AS SELECT c.person_id, c.kind, c.source, c.at, shown(e.title) AS title FROM brain.ai_contacts c JOIN brain.ai_events e ON e.id = c.event_id;
+  CREATE TABLE notes AS SELECT id, scope AS app, kind, shown(title) AS title, created_at, props ->> '$.edited' AS edited_at, props ->> '$.due' AS due, done FROM brain.ai_notes WHERE scope <> 'world';
+  CREATE TABLE note_people AS SELECT note_id, person_id FROM brain.ai_note_people WHERE note_id IN (SELECT id FROM notes);
   CREATE TABLE group_messages AS SELECT m.id, g.name AS group_name, iif(m.from_me, NULL, m.person_id) AS person_id, m.channel AS source, m.from_me AS from_user, m.sent_at
     FROM brain.ai_messages m JOIN brain.ai_groups g ON g.id = m.group_id;
   CREATE TABLE facts AS
@@ -44,6 +47,8 @@ function open(path: string) {
   const db = new DatabaseSync(':memory:')
   db.exec(`PRAGMA hard_heap_limit = ${MEMORY}; PRAGMA temp_store = MEMORY;`)
   db.function('planted', (body) => Number(isPlanted(String(body))))
+  // Without contact details, as in every document.
+  db.function('shown', (title) => (title === null ? null : label(String(title))))
   db.prepare('ATTACH ? AS brain').run(`${pathToFileURL(path)}?mode=ro`)
   db.exec('PRAGMA busy_timeout = 2000')
   // One read transaction, so that the tables fit together while an import is running.

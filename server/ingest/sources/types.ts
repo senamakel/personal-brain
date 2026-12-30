@@ -33,7 +33,7 @@ export type GroupIn = {
   people: string[]
 }
 
-/** Something you wrote yourself in another app. Always stored as private. */
+/** Something you wrote yourself in another app. A model reads it only if its source is switched on and it isn't private. */
 export type NoteIn = {
   /** "note", or "task" for a reminder */
   kind?: 'note' | 'task'
@@ -57,6 +57,8 @@ export type NoteIn = {
   partial?: boolean
   /** Email addresses in it. Whoever in the brain has exactly this address is linked. */
   mentions?: string[]
+  /** Whether you tagged it #private in the other app. Left out if the reader can't tell. #private in the text always counts. */
+  private?: boolean
 }
 
 export type MessageIn = {

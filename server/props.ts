@@ -31,7 +31,8 @@ const hasPrivateTag = (props: Props) => [props.tags].flat().some(isPrivateTag)
 
 /** Errs on the side of private: also when "#private" is in the text, or a tag was stored in another spelling. */
 export const isPrivate = (note: { title: string; body: string; props: Props }) =>
-  PRIVATE_TEXT.test(`${note.title}\n${note.body}`) || hasPrivateTag(note.props)
+  // The path is where an imported note is in its app. For kept_private see importNotes. The same rule is note_privacy in migrations/018_ai_notes.sql.
+  PRIVATE_TEXT.test(`${note.title}\n${note.body}\n${note.props.path ?? ''}`) || hasPrivateTag(note.props) || note.props.kept_private != null
 
 /** Replaces the given keys and leaves the rest alone. null removes a key. Returns all of them. */
 export function setProps(db: Db, type: Taggable, id: unknown, change: Props) {

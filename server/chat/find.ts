@@ -214,7 +214,7 @@ export function findFacts(db: Db, today: Date, filter: FactFilter, limit = 20) {
 }
 
 /** Without "pnpm ingest" or "pnpm embed" there are no documents yet, and then searching them would find nothing. */
-export const hasDocuments = (db: Db) => db.prepare("SELECT 1 FROM documents WHERE kind = 'conversation' LIMIT 1").get() !== undefined
+export const hasDocuments = (db: Db) => db.prepare("SELECT 1 FROM documents WHERE kind = 'conversation' OR (kind = 'note' AND scope <> 'world') LIMIT 1").get() !== undefined
 
 /** The closest pieces of chats, profiles, insights and open notes, by meaning and by words. It has no total: something is always closest. */
 export async function findRelated(db: Db, today: Date, options: Pick<SearchOptions, 'query' | 'scope' | 'person'>, limit = 8) {
@@ -231,7 +231,7 @@ export async function findRelated(db: Db, today: Date, options: Pick<SearchOptio
       ...(h.personId !== null && { person_id: h.personId, name: (nameOf.get(h.personId) as { name: string }).name }),
       ...(h.kind === 'conversation'
         ? { messages: (messagesOf.all(JSON.stringify(h.messageIds)) as any[]).map((m) => showMessage(m, today, 300)) }
-        : { title: h.title, text: cut(h.body, 900) }),
+        : { ...(h.noteId !== null && h.scope !== 'world' && { note_id: h.noteId, app: h.scope }), title: h.title, text: cut(h.body, 900) }),
     })),
   }
 }

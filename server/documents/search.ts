@@ -23,6 +23,7 @@ export type Hit = {
   scope: string | null
   personId: number | null
   groupId: number | null
+  noteId: number | null
   title: string
   body: string
   snippet: string
@@ -94,7 +95,7 @@ export function searchDocuments(db: Db, options: SearchOptions, embedder?: Pick<
   for (const list of [byWords, byMeaning]) list.forEach((id, i) => scores.set(id, (scores.get(id) ?? 0) + (RANK_OFFSET + 1) / (RANK_OFFSET + 1 + i) / 2))
   const best = [...scores].sort((a, b) => b[1] - a[1]).slice(0, limit)
   const read = db.prepare(
-    `SELECT id, kind, scope, person_id AS personId, group_id AS groupId, title, body, first_at AS firstAt, last_at AS lastAt,
+    `SELECT id, kind, scope, person_id AS personId, group_id AS groupId, note_id AS noteId, title, body, first_at AS firstAt, last_at AS lastAt,
        (SELECT json_group_array(message_id) FROM document_messages WHERE document_id = d.id) AS messageIds FROM ai_documents d WHERE id = ?`,
   )
   const [inWords, inMeaning] = [new Set(byWords), new Set(byMeaning)]

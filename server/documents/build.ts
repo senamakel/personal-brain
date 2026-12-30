@@ -192,22 +192,25 @@ export function* insights(db: Db, id: number | null = null): Generator<Doc> {
   }
 }
 
-/** What you are working on: only the open notes of the world scope, and never a private one. */
+/** What you are working on, and what you wrote in other apps if their source is on. Only open ones, and never a private one. */
 function* notes(db: Db, id: number | null = null): Generator<Doc> {
   const rows = db
-    .prepare("SELECT id, kind, title, body, props, created_at AS at FROM notes WHERE scope = 'world' AND NOT done AND (?1 IS NULL OR id = ?1) ORDER BY id")
-    .all(id) as { id: number; kind: string; title: string; body: string; props: string; at: string }[]
+    .prepare('SELECT id, scope, kind, title, body, props, created_at AS at FROM ai_notes WHERE NOT done AND (?1 IS NULL OR id = ?1) ORDER BY id')
+    .all(id) as { id: number; scope: string; kind: string; title: string; body: string; props: string; at: string }[]
   for (const n of rows) {
     const props = parseProps(n.props)
     if (isPrivate({ title: n.title, body: n.body, props })) continue
     const tags = tagsOf(props).map(line).filter(Boolean)
-    const about = [...(tags.length ? [`Tags: ${tags.join(', ')}`] : []), ...propLines(props)].join('\n')
+    const mine = n.scope === 'world'
+    // Of an imported one, its id and address in the app say nothing.
+    const { path, due, edited } = props
+    const about = [...(tags.length ? [`Tags: ${tags.join(', ')}`] : []), ...propLines(mine ? props : { ...(path != null && { path }), ...(due != null && { due }) })].join('\n')
     const texts = pieces(cleaned(n.body), CHUNK_CHARS)
     for (const [i, text] of (texts.length ? texts : ['']).entries())
       yield {
-        key: i ? `note:${n.id}:${i}` : `note:${n.id}`, kind: 'note', scope: 'world', noteId: n.id,
-        title: `My ${label(n.kind)}: ${label(n.title)}`, text: [about, text && quote(text)].filter(Boolean).join('\n\n'),
-        firstAt: n.at, lastAt: n.at,
+        key: i ? `note:${n.id}:${i}` : `note:${n.id}`, kind: 'note', scope: n.scope, noteId: n.id,
+        title: mine ? `My ${label(n.kind)}: ${label(n.title)}` : `My ${n.kind === 'task' ? 'reminder' : 'note'} from ${sourceLabel(n.scope)}: ${label(n.title)}`, text: [about, text && quote(text)].filter(Boolean).join('\n\n'),
+        firstAt: n.at, lastAt: !mine && typeof edited === 'string' ? edited : n.at,
       }
   }
 }

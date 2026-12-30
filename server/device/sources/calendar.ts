@@ -146,6 +146,7 @@ export const calendar: DeviceSource = {
 
         const uid = i.originUid ?? i.uid
         const id = i.originUid ? `${uid}/${new Date(moment(i.originDate ?? i.start)).toISOString()}` : uid
+        if (events.has(id) && i.privacy) events.get(id)!.private = true
         if (events.has(id)) { skip(batch, 'the same event in another calendar'); continue }
         const going = organizing ? answer === undefined || answer === ACCEPTED : answer === ACCEPTED
         const small = others.size <= MOST_MET && !i.allDay

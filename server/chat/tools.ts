@@ -6,7 +6,7 @@ import type { Db } from '../db.ts'
 import { propose, type Change } from './changes.ts'
 import { nothingSeen, remember, type Seen } from './cite.ts'
 import { findFacts, findMessages, findPeople, findRelated, hasDocuments, hidePlanted } from './find.ts'
-import { contactDetails, costs, findInsights, pipelineStatus, readNotes, readPerson, statistics } from './look.ts'
+import { contactDetails, costs, findInsights, findNotes, pipelineStatus, readNote, readNotes, readPerson, statistics } from './look.ts'
 import { sourceLabel } from '../documents/build.ts'
 import { runSql } from './sql.ts'
 import { keepPeople, type Part } from './store.ts'
@@ -43,6 +43,8 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
   const { today } = ctx
   // Can't see anyone you keep private, nor a source that is switched off. Only suggestions are written to ctx.db.
   const db = forAi(ctx.db)
+  // Without any, the model isn't told of tools that would find nothing.
+  const hasNotes = db.prepare("SELECT 1 FROM ai_notes WHERE scope <> 'world' LIMIT 1").get() !== undefined
   let changes = 0
   /** Suggestions whose card has yet to be shown, after the step that made it */
   const prepared: number[] = []
@@ -182,6 +184,22 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       run: ({ include_done }) => readNotes(db, include_done ?? false),
       found: (r) => says(some(r.total, 'note'), r.private_notes_you_cannot_see > 0 && `${r.private_notes_you_cannot_see} private and not read`),
     }),
+    ...(hasNotes ? [define({
+      name: 'search_notes',
+      description:
+        "Find and count the user's notes, pages and reminders from other apps, such as Notion or Apple Notes. All words have to be in one note. Leave about out to list the latest. person_id finds those that mention somebody by email address. Read a note with read_note before you rely on it.",
+      shape: { about: about.describe('Words that all have to fit'), source, person_id: id.optional(), after: date.optional().describe('Last edited since this day'), before: date.optional(), limit: limit(30) },
+      label: (a) => `Searched your notes: ${says(quoted(a.about), a.person_id !== undefined && 'about one person', from(a.source), a.after && `since ${a.after}`, a.before && `before ${a.before}`) || 'the latest'}`,
+      run: ({ limit, ...filter }) => findNotes(db, filter, limit),
+      found: (r) => `${r.total.toLocaleString('en')} found`,
+    }), define({
+      name: 'read_note',
+      description: 'The text of one note from another app. A long one comes in parts: ask again with from set to continue_from.',
+      shape: { note_id: id, from: z.number().int().min(0).optional() },
+      label: () => 'Read a note',
+      run: ({ note_id, from }) => readNote(db, note_id, from) ?? { error: 'There is no note with this id' },
+      found: (r) => ('title' in r ? r.title : 'there is none with that id'),
+    })] : []),
     define({
       name: 'statistics',
       description: 'Totals for the whole brain or one source: people, messages by year and month, topics, tags, facts and insights.',
@@ -192,11 +210,13 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
     }),
     define({
       name: 'query_database',
-      description: `One read-only SQLite SELECT, for counts, rankings and comparisons the other tools can't do. At most 100 rows come back, so count in SQL. No message texts, notes or contact details. Tables:
+      description: `One read-only SQLite SELECT, for counts, rankings and comparisons the other tools can't do. At most 100 rows come back, so count in SQL. No message texts, texts of notes or contact details. Tables:
 people(id, name, role, company, source, topic, messages, messages_from_user, talked_to, first_contact, last_contact)
 messages(id, person_id, source, from_user, sent_at), only chats with one person
 group_messages(id, group_name, person_id, source, from_user, sent_at), what was written in groups. That is not contact with anybody.
-meetings_and_calls(person_id, kind, source, at), kind is meeting or call, and at when it last took place. A repeating meeting is one row. Only what has happened, and there are no titles.
+meetings_and_calls(person_id, kind, source, at, title), kind is meeting or call, and at when it last took place. A repeating meeting is one row. Only what has happened. Calls and private meetings have no title.
+notes(id, app, kind, title, created_at, edited_at, due, done), from other apps such as Notion. kind is note or task
+note_people(note_id, person_id), who is mentioned in one
 facts(id, person_id, kind, value, message_id, sent_at)
 tags(person_id, tag)
 insights(id, title, body, score, created_by, created_at, status), insight_people(insight_id, person_id)

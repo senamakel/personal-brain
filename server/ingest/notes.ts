@@ -1,17 +1,31 @@
 import type { Db } from '../db.ts'
+import { isPrivate, isPrivateTag } from '../props.ts'
 import { byHandle } from './events.ts'
 import type { NoteIn } from './sources/types.ts'
 
+/** They keep tags apart from the text, so a file that doesn't say whether a note is private was made before the reader looked. */
+const TAGS_APART = ['apple-notes', 'reminders']
+/** The property of a Notion page that holds its tags, as propertyList in notion/blocks.ts writes it. */
+const TAG_PROPERTY = /^- \*\*(?:tags?|labels?):\*\* (.*)$/gim
+
+/** What the app itself says: tagged #private there, not tagged, or nobody can tell. */
+function privateInApp(n: NoteIn): 'app' | 'unchecked' | null {
+  if (n.private || (n.source === 'notion' && [...n.body.matchAll(TAG_PROPERTY)].some(([, tags]) => tags.split(',').some(isPrivateTag)))) return 'app'
+  return n.private === undefined && TAGS_APART.includes(n.source) ? 'unchecked' : null
+}
+
 /**
- * Stores notes from another app in a scope of their own, private from the first moment. Importing them again
- * updates the text and leaves tags and properties alone, so a #private you took off stays off.
+ * Stores notes from another app in a scope of their own, which has a switch like every source. Importing them again
+ * updates the text and leaves your tags and properties alone, so a #private you added or took off here stays that way. Whether it is
+ * private in the app is kept apart from your tags, in "kept_private", and follows the app.
  */
 export function importNotes(db: Db, notes: NoteIn[]) {
   const find = db.prepare("SELECT id FROM notes WHERE scope = ? AND props ->> '$.imported_id' = ?")
-  const add = db.prepare('INSERT INTO notes (scope, kind, title, body, done, props, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+  const add = db.prepare('INSERT INTO notes (scope, kind, title, body, done, props, created_at, ai_private) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
   // What you finished here stays finished. The app doesn't know about it.
   const update = db.prepare('UPDATE notes SET title = ?1, body = ?2, done = max(done, ?4) WHERE id = ?3 AND (title <> ?1 OR body <> ?2 OR done < ?4)')
   const setDue = db.prepare("UPDATE notes SET props = CASE WHEN ?1 IS NULL THEN json_remove(props, '$.due') ELSE json_set(props, '$.due', ?1) END WHERE id = ?2 AND props ->> '$.due' IS NOT ?1")
+  const keep = db.prepare("UPDATE notes SET props = CASE WHEN ?1 IS NULL THEN json_remove(props, '$.kept_private') ELSE json_set(props, '$.kept_private', ?1) END WHERE id = ?2 AND props ->> '$.kept_private' IS NOT ?1")
   // Where it is in the other app. Things you added to the properties stay.
   const place = db.prepare("UPDATE notes SET props = json_patch(props, ?1) WHERE id = ?2 AND json_patch(props, ?1) <> props")
   const stored = db.prepare("SELECT props ->> '$.edited' AS edited, props ->> '$.partial' AS partial FROM notes WHERE id = ?")
@@ -20,8 +34,9 @@ export function importNotes(db: Db, notes: NoteIn[]) {
   const people = notes.some((n) => n.mentions?.length) ? byHandle(db) : undefined
   let added = 0
   for (const n of notes) {
-    // The agents read the world scope.
+    // That one has no switch.
     if (n.source === 'world') throw new Error('Imported notes can\'t go into the "world" scope')
+    const kept = privateInApp(n)
     const known = find.get(n.source, n.id) as { id: number } | undefined
     const done = Number(n.done ?? false)
     const more = { ...(n.editedAt && { edited: n.editedAt }), ...(n.url && { url: n.url }), ...(n.path && { path: n.path }), ...(n.partial && { partial: true }) }
@@ -32,10 +47,13 @@ export function importNotes(db: Db, notes: NoteIn[]) {
         if ((old.edited && old.edited > n.editedAt) || (n.partial && !old.partial)) continue
         place.run(JSON.stringify({ path: null, partial: null, ...more }), known.id)
       }
+      // An old file says nothing new.
+      if (kept !== 'unchecked') keep.run(kept, known.id)
       update.run(n.title, n.body, known.id, done)
       if (n.kind === 'task') setDue.run(n.due ?? null, known.id)
     } else {
-      id = Number(add.run(n.source, n.kind ?? 'note', n.title, n.body, done, JSON.stringify({ tags: ['private'], imported_id: n.id, ...(n.due && { due: n.due }), ...more }), n.createdAt).lastInsertRowid)
+      const props = { imported_id: n.id, ...(n.due && { due: n.due }), ...more, ...(kept && { kept_private: kept }) }
+      id = Number(add.run(n.source, n.kind ?? 'note', n.title, n.body, done, JSON.stringify(props), n.createdAt, Number(isPrivate({ ...n, props }))).lastInsertRowid)
       added++
     }
     if (n.editedAt || n.mentions) unlink.run(id!)

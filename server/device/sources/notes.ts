@@ -1,7 +1,9 @@
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { skip } from '../../ingest/sources/types.ts'
-import { DeviceError, openCopy, requireColumns } from '../snapshot.ts'
+import type { DatabaseSync } from 'node:sqlite'
+import { isPrivateTag } from '../../props.ts'
+import { columnsOf, DeviceError, openCopy, requireColumns } from '../snapshot.ts'
 import { checkDates, emptyDeviceBatch, fromApple, type DeviceSource } from '../types.ts'
 
 const FILE = 'Library/Group Containers/group.com.apple.notes/NoteStore.sqlite'
@@ -49,7 +51,20 @@ export function textOfNote(data: Uint8Array): string | undefined {
   }
 }
 
-type Row = { id: string; title: string | null; data: Uint8Array | null; locked: number; deleted: number; foreign: number; created: number | null; modified: number | null; folder: number | null }
+/**
+ * The notes tagged #private, by Z_PK. A tag is not in the text: it is an object of its own that points to its note. Undefined if this
+ * version of Notes stores them in a way we don't know, and then nobody can tell.
+ */
+function taggedPrivate(db: DatabaseSync): Set<number> | undefined {
+  const columns = columnsOf(db, 'ZICCLOUDSYNCINGOBJECT')
+  const links = columns.filter((c) => /^ZNOTE\d*$/.test(c))
+  if (!columns.includes('ZALTTEXT') || !links.length) return undefined
+  const rows = db.prepare(`SELECT ZALTTEXT AS tag, coalesce(${[...links, 'NULL'].join(', ')}) AS note FROM ZICCLOUDSYNCINGOBJECT WHERE ZALTTEXT LIKE '#%' AND coalesce(ZMARKEDFORDELETION, 0) = 0`).all() as { tag: string; note: number | null }[]
+  const found = rows.filter((r) => isPrivateTag(r.tag))
+  return found.some((r) => r.note === null) ? undefined : new Set(found.map((r) => r.note!))
+}
+
+type Row = { pk: number; id: string; title: string | null; data: Uint8Array | null; locked: number; deleted: number; foreign: number; created: number | null; modified: number | null; folder: number | null }
 
 export const notes: DeviceSource = {
   name: 'apple-notes',
@@ -82,11 +97,12 @@ export const notes: DeviceSource = {
       )
       const rows = db
         .prepare(
-          `SELECT n.ZIDENTIFIER AS id, n.ZTITLE1 AS title, d.ZDATA AS data, n.ZISPASSWORDPROTECTED = 1 AS locked, n.ZMARKEDFORDELETION = 1 AS deleted, n.ZFOLDER AS folder,
+          `SELECT n.Z_PK AS pk, n.ZIDENTIFIER AS id, n.ZTITLE1 AS title, d.ZDATA AS data, n.ZISPASSWORDPROTECTED = 1 AS locked, n.ZMARKEDFORDELETION = 1 AS deleted, n.ZFOLDER AS folder,
              n.ZSERVERSHAREDATA IS NOT NULL OR coalesce(n.ZZONEOWNERNAME, '__defaultOwner__') <> '__defaultOwner__' AS "foreign", n.ZCREATIONDATE3 AS created, n.ZMODIFICATIONDATE1 AS modified
            FROM ZICCLOUDSYNCINGOBJECT n JOIN ZICNOTEDATA d ON d.Z_PK = n.ZNOTEDATA ORDER BY n.Z_PK`,
         )
         .all() as Row[]
+      const tagged = taggedPrivate(db)
       let unreadable = 0
       for (const n of rows) {
         const at = fromApple(n.created ?? n.modified ?? 0).toISOString()
@@ -104,7 +120,7 @@ export const notes: DeviceSource = {
           else {
             // The first line is the title.
             const [first, ...rest] = text.split('\n')
-            batch.notes!.push({ source: 'apple-notes', id: n.id, title: (first.trim() || n.title?.trim() || 'Note').slice(0, 200), body: first.length > 200 ? text : rest.join('\n').trim(), createdAt: at })
+            batch.notes!.push({ source: 'apple-notes', id: n.id, title: (first.trim() || n.title?.trim() || 'Note').slice(0, 200), body: first.length > 200 ? text : rest.join('\n').trim(), createdAt: at, ...(tagged && { private: tagged.has(n.pk) }) })
           }
         }
       }

@@ -1,7 +1,9 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { skip } from '../../ingest/sources/types.ts'
-import { openCopy, requireColumns } from '../snapshot.ts'
+import type { DatabaseSync } from 'node:sqlite'
+import { isPrivateTag } from '../../props.ts'
+import { columnsOf, openCopy, requireColumns } from '../snapshot.ts'
 import { checkDates, emptyDeviceBatch, fromApple, type DeviceSource, type ReadOptions } from '../types.ts'
 
 const FOLDER = 'Library/Group Containers/group.com.apple.reminders/Container_v1/Stores'
@@ -9,7 +11,20 @@ const TABLES = {
   ZREMCDREMINDER: ['ZCKIDENTIFIER', 'ZTITLE', 'ZNOTES', 'ZCOMPLETED', 'ZMARKEDFORDELETION', 'ZCREATIONDATE', 'ZLASTMODIFIEDDATE', 'ZDUEDATE', 'ZALLDAY', 'ZTIMEZONE', 'ZLIST', 'ZCKZONEOWNERNAME'],
   ZREMCDBASELIST: ['Z_PK', 'ZSHARINGSTATUS', 'ZMARKEDFORDELETION', 'ZSHAREDOWNERNAME'],
 }
-type Row = { id: string | null; title: string | null; body: string | null; done: number; deleted: number; created: number | null; modified: number | null; due: number | null; allDay: number; shared: number }
+type Row = { pk: number; private?: boolean; id: string | null; title: string | null; body: string | null; done: number; deleted: number; created: number | null; modified: number | null; due: number | null; allDay: number; shared: number }
+
+/** The reminders tagged #private, by Z_PK. Undefined if this version stores tags in a way we don't know, and then nobody can tell. */
+function taggedPrivate(db: DatabaseSync): Set<number> | undefined {
+  const names = columnsOf(db, 'ZREMCDHASHTAGLABEL').filter((c) => /^Z(?:CANONICAL)?NAME\d*$/.test(c))
+  const objects = columnsOf(db, 'ZREMCDOBJECT')
+  const links = objects.filter((c) => /^ZREMINDER\d*$/.test(c))
+  if (!names.length || !links.length || !objects.includes('ZHASHTAGLABEL')) return undefined
+  const labels = (db.prepare(`SELECT Z_PK AS id, ${names.map((c, i) => `${c} AS n${i}`).join(', ')} FROM ZREMCDHASHTAGLABEL`).all() as Record<string, unknown>[])
+    .filter(({ id: _, ...values }) => Object.values(values).some((v) => v !== null && isPrivateTag(v))).map((l) => l.id as number)
+  const rows = db.prepare(`SELECT coalesce(${[...links, 'NULL'].join(', ')}) AS pk FROM ZREMCDOBJECT WHERE ZHASHTAGLABEL IN (SELECT value FROM json_each(?)) ${objects.includes('ZMARKEDFORDELETION') ? 'AND coalesce(ZMARKEDFORDELETION, 0) = 0' : ''}`)
+    .all(JSON.stringify(labels)) as { pk: number | null }[]
+  return rows.some((r) => r.pk === null) ? undefined : new Set(rows.map((r) => r.pk!))
+}
 
 /** One database for each account. */
 function rows(options: ReadOptions) {
@@ -18,13 +33,15 @@ function rows(options: ReadOptions) {
     const { db, close } = openCopy(join(folder, file), options)
     try {
       requireColumns(db, 'Reminders', TABLES)
-      return db
+      const tagged = taggedPrivate(db)
+      const found = db
         .prepare(
-          `SELECT r.ZCKIDENTIFIER AS id, r.ZTITLE AS title, r.ZNOTES AS body, r.ZCOMPLETED = 1 AS done, r.ZMARKEDFORDELETION = 1 OR coalesce(l.ZMARKEDFORDELETION, 0) = 1 AS deleted, r.ZCREATIONDATE AS created, r.ZLASTMODIFIEDDATE AS modified,
+          `SELECT r.Z_PK AS pk, r.ZCKIDENTIFIER AS id, r.ZTITLE AS title, r.ZNOTES AS body, r.ZCOMPLETED = 1 AS done, r.ZMARKEDFORDELETION = 1 OR coalesce(l.ZMARKEDFORDELETION, 0) = 1 AS deleted, r.ZCREATIONDATE AS created, r.ZLASTMODIFIEDDATE AS modified,
              r.ZDUEDATE AS due, r.ZALLDAY AS allDay, coalesce(l.ZSHARINGSTATUS, 0) <> 0 OR l.ZSHAREDOWNERNAME IS NOT NULL OR coalesce(r.ZCKZONEOWNERNAME, '__defaultOwner__') <> '__defaultOwner__' AS shared
            FROM ZREMCDREMINDER r LEFT JOIN ZREMCDBASELIST l ON l.Z_PK = r.ZLIST ORDER BY r.Z_PK`,
         )
-        .all() as Row[]
+        .all() as unknown as Row[]
+      return tagged ? found.map((r) => ({ ...r, private: tagged.has(r.pk) })) : found
     } finally {
       close()
     }
@@ -61,6 +78,7 @@ export const reminders: DeviceSource = {
         batch.notes!.push({
           source: 'reminders', id: r.id, kind: 'task', done: Boolean(r.done), title: title.slice(0, 200), body: [title.length > 200 ? title : '', r.body?.replaceAll('\ufffc', '').trim()].filter(Boolean).join('\n\n'),
           createdAt: fromApple(r.created ?? r.modified ?? 0).toISOString(), ...(r.due !== null && { due: dayOf(r.due, Boolean(r.allDay), options.zone) }),
+          ...(r.private !== undefined && { private: r.private }),
         })
       }
     }

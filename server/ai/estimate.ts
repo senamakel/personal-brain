@@ -40,8 +40,12 @@ export function estimateSource(db: Db, source: string, env = process.env) {
          WHERE x.event_id = e.id AND NOT p.ai_private AND (p.source = ?1 OR p.id IN (SELECT id FROM ai_people)))`,
     )
     .get(source) as { events: number }
+  // As in documents/build.ts: every piece of a page has a heading.
+  const { notes, noteChars } = db
+    .prepare("SELECT count(*) AS notes, coalesce(sum(n + 60 * (1 + n / 2000)), 0) AS noteChars FROM (SELECT length(title) + length(body) AS n FROM notes WHERE scope = ? AND scope <> 'world' AND NOT ai_private AND NOT done)")
+    .get(source) as { notes: number; noteChars: number }
   const embedded = db.prepare('SELECT coalesce(sum(tokens), 0) AS tokens FROM ai_documents WHERE scope = ? AND id IN (SELECT document_id FROM vectors)').get(source) as { tokens: number }
-  const embedTokens = Math.max(0, Math.ceil((written.chars + written.messages * 32) / 2.3 + people * 20) - embedded.tokens)
+  const embedTokens = Math.max(0, Math.ceil((written.chars + written.messages * 32 + noteChars) / 2.3 + people * 20) - embedded.tokens)
 
   const [llm, embed] = [llmConfig(env), embedConfig(env)]
   const [read, vector, agent] = [priceOf(llm), priceOf(embed), priceOf(llmConfig(env, 'AGENT'))]
@@ -50,7 +54,7 @@ export function estimateSource(db: Db, source: string, env = process.env) {
     read && vector && agentCost !== undefined
       ? (extract.tokens * read.input + extract.requests * ANSWER_TOKENS * read.output + embedTokens * vector.input) / 1e6 + written.wrote * agentCost
       : null
-  return { people, messages: written.messages, events, unread: extract.messages, readTokens: extract.tokens, embedTokens, tokens: extract.tokens + embedTokens, jobs: written.wrote, cost }
+  return { people, messages: written.messages, events, notes, unread: extract.messages, readTokens: extract.tokens, embedTokens, tokens: extract.tokens + embedTokens, jobs: written.wrote, cost }
 }
 
 /** Where each kind of request goes, as it is set up now. */

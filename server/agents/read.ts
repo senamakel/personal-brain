@@ -2,6 +2,7 @@ import type { Db } from '../db.ts'
 import { contactWith } from '../events.ts'
 import { freshnessSql } from '../fresh.ts'
 import type { Embedder } from '../documents/client.ts'
+import { notesAbout } from '../documents/notes.ts'
 import { hideNames } from '../ai/access.ts'
 import { embedQuery, searchDocuments } from '../documents/search.ts'
 import { NO_TRACE, type Trace } from '../tracing.ts'
@@ -142,11 +143,13 @@ export function readPerson(db: Db, today: Date, id: number, { maxMessages = PROF
     messages.unshift(message)
   }
   const met = contactWith(db, id, today)
+  const notes = notesAbout(db, id, 3, 500).map(({ note_id: _, ...n }) => n)
   return {
     ...person,
     facts: facts.filter(trusted).map((f) => showFact(f, today)).map(({ person_id: _, name: __, ...f }) => f),
     // Only for those it is true of, so that everyone else reads as before.
-    ...(met && { meetings_and_calls: { meetings: met.meetings, calls: met.calls, ...(met.last && { last_date: met.last, days_ago: daysAgo(met.last, today) }), ...(met.next && { next_meeting: met.next }) } }),
+    ...(met && { meetings_and_calls: { meetings: met.meetings, calls: met.calls, ...(met.last && { last_date: met.last, days_ago: daysAgo(met.last, today) }), ...(met.next && { next_meeting: met.next }), ...(met.titles && { titles: met.titles }) } }),
+    ...(notes.length && { notes_mentioning_them: notes }),
     messages_in_total: total.n,
     latest_messages: messages,
   }

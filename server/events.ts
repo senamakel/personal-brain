@@ -1,7 +1,8 @@
 import type { Db } from './db.ts'
+import { label } from './documents/text.ts'
 
-// Meetings and calls, see migrations/011_events.sql. Titles are for you alone: nothing in here may go to a model
-// except dates and counts, through contactWith().
+// Meetings and calls, see migrations/011_events.sql. A model gets them from the ai_ views, which
+// have no title for what you marked private in your calendar.
 
 export const eventTypes = /* GraphQL */ `
   "A meeting or a call. A repeating meeting is one event."
@@ -10,7 +11,7 @@ export const eventTypes = /* GraphQL */ `
     "meeting or call"
     kind: String!
     source: String!
-    "Null for calls, and always for a model."
+    "Null for calls, and for a model also if it is marked private in the calendar"
     title: String
     "The next time if it is coming up, otherwise the latest. Only a day, such as 2026-03-01, if allDay."
     at: String!
@@ -57,8 +58,9 @@ export const MET = `(SELECT person_id AS met_id, count(*) FILTER (WHERE kind = '
 
 export const lastContact = (message: string | null, met: string | null) => (message && met ? (message > met ? message : met) : (message ?? met))
 
-/** Dates and counts for the agents, or null. No titles: they can say anything, and nobody chose to share them. */
-// For a model only, so from the ai_ views: nothing of a calendar or call list that is switched off.
+const TITLES = 5
+/** Dates, counts and the latest titles for the agents, or null. */
+// For a model only, so from the ai_ views: nothing of a calendar or call list that is switched off, and no title of what is private.
 export function contactWith(db: Db, person: number, today: Date) {
   const now = today.toISOString()
   const { meetings, calls, last } = db
@@ -66,7 +68,14 @@ export function contactWith(db: Db, person: number, today: Date) {
     .get(person, now) as { meetings: number; calls: number; last: string | null }
   const next = nextMeeting(db, person, now, 'ai_')
   if (!last && !next) return null
-  return { meetings, calls, last: last?.slice(0, 10) ?? null, next: next?.slice(0, 10) ?? null }
+  // Those that are coming up first, then the latest. A title can be about anything, so it is cleaned like any other text.
+  const titles = (db
+    .prepare(
+      `SELECT title, at FROM (SELECT e.title, CASE WHEN e.repeats IS NULL THEN e.starts_at WHEN e.next_at > ?2 THEN e.next_at ELSE coalesce(e.next_at, e.last_at, e.starts_at) END AS at
+         FROM ai_events e JOIN ai_event_people p ON p.event_id = e.id WHERE p.person_id = ?1 AND e.title <> '') ORDER BY at DESC LIMIT ${TITLES}`,
+    )
+    .all(person, now) as { title: string; at: string }[]).map((t) => ({ date: t.at.slice(0, 10), title: label(t.title) }))
+  return { meetings, calls, last: last?.slice(0, 10) ?? null, next: next?.slice(0, 10) ?? null, ...(titles.length && { titles }) }
 }
 
 const nextMeeting = (db: Db, person: number, now: string, only: 'ai_' | '' = '') =>

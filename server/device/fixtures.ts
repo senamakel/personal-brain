@@ -155,7 +155,7 @@ export const notesPath = (home: string) => join(home, 'Library/Group Containers/
 export function notesTables(): Record<string, Row[]> {
   const object = (pk: number, more: Row): Row => ({
     Z_PK: pk, ZIDENTIFIER: `N${pk}`, ZTITLE1: null, ZFOLDER: 1, ZPARENT: null, ZFOLDERTYPE: null, ZNOTEDATA: pk, ZISPASSWORDPROTECTED: 0, ZMARKEDFORDELETION: 0, ZSERVERSHAREDATA: null, ZZONEOWNERNAME: null,
-    ZCREATIONDATE3: apple('2025-05-01T10:00:00Z'), ZMODIFICATIONDATE1: apple('2026-05-01T10:00:00Z'), ...more,
+    ZCREATIONDATE3: apple('2025-05-01T10:00:00Z'), ZMODIFICATIONDATE1: apple('2026-05-01T10:00:00Z'), ZALTTEXT: null, ZNOTE1: null, ...more,
   })
   const folder = (pk: number, more: Row = {}) => object(pk, { ZFOLDER: null, ZNOTEDATA: null, ZFOLDERTYPE: 0, ...more })
   return {
@@ -167,6 +167,8 @@ export function notesTables(): Record<string, Row[]> {
     ZICNOTEDATA: [10, 11, 12, 13, 14, 15, 16].map((pk) => ({ Z_PK: pk, ZDATA: pk === 15 ? null : pk === 11 ? new Uint8Array([1, 2, 3]) : noteData(`Plan ${pk}\nAsk the bank\n\ufffcabout ${'it '.repeat(80)}`) })),
   }
 }
+/** A tag in a note, which its text doesn't have. */
+export const noteTag = (pk: number, note: number, tag: string, more: Row = {}): Row => ({ ...notesTables().ZICCLOUDSYNCINGOBJECT[0], Z_PK: pk, ZIDENTIFIER: `T${pk}`, ZFOLDERTYPE: null, ZALTTEXT: tag, ZNOTE1: note, ...more })
 export const makeNotes = (home: string, tables = notesTables()) => makeDb(notesPath(home), tables)
 
 /** Mail's index, and a file for each mail. "urls" are the folder it is in and its Gmail labels. */
@@ -238,7 +240,8 @@ export function makeCalls(home: string) {
 }
 
 export const remindersPath = (home: string) => join(home, 'Library/Group Containers/group.com.apple.reminders/Container_v1/Stores/Data-1.sqlite')
-export function makeReminders(home: string) {
+/** `tags` are pairs of a reminder and its tag. */
+export function makeReminders(home: string, tags: [reminder: number, tag: string][] = [[2, 'errand']]) {
   const reminder = (pk: number, more: Row = {}): Row => ({
     Z_PK: pk, ZCKIDENTIFIER: `R${pk}`, ZTITLE: `Reminder ${pk}`, ZNOTES: null, ZCOMPLETED: 0, ZMARKEDFORDELETION: 0, ZCREATIONDATE: apple('2026-02-01T10:00:00Z'), ZLASTMODIFIEDDATE: apple('2026-02-02T10:00:00Z'),
     ZDUEDATE: null, ZALLDAY: 0, ZTIMEZONE: null, ZLIST: 1, ZCKZONEOWNERNAME: '__defaultOwner__', ...more,
@@ -249,5 +252,7 @@ export function makeReminders(home: string) {
       reminder(3, { ZCOMPLETED: 1 }), reminder(4, { ZMARKEDFORDELETION: 1 }), reminder(5, { ZLIST: 2 }), reminder(6, { ZTITLE: ' ' }),
     ],
     ZREMCDBASELIST: [1, 2].map((pk) => ({ Z_PK: pk, ZSHARINGSTATUS: pk - 1, ZMARKEDFORDELETION: 0, ZSHAREDOWNERNAME: null })),
+    ZREMCDHASHTAGLABEL: tags.map(([, tag], i) => ({ Z_PK: i + 1, ZNAME: tag, ZCANONICALNAME: tag.toLowerCase() })),
+    ZREMCDOBJECT: tags.map(([reminder], i) => ({ Z_PK: i + 1, ZHASHTAGLABEL: i + 1, ZREMINDER3: reminder })),
   })
 }

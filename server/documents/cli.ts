@@ -11,7 +11,7 @@ import { countDocuments, embedDocuments } from './embed.ts'
 
 const USAGE = `Usage: pnpm embed [options]
 
-Makes your messages, people, insights and open notes searchable by meaning. First turns them into short
+Makes your messages, people, insights, open notes and notes from other apps searchable by meaning. First turns them into short
 Markdown documents on this computer, then sends the new and changed ones to an embedding model.
 
   --dry-run          Show how much there is to do and what it would cost. Sends nothing.
@@ -19,7 +19,7 @@ Markdown documents on this computer, then sends the new and changed ones to an e
   --limit <n>        Embed at most n documents
   --concurrency <n>  Requests to make at the same time (default 4)
 
-Sources you switched off in the dashboard and people you keep private are never sent.`
+Sources you switched off in the dashboard, and people and notes you keep private, are never sent.`
 
 /** Dollars per token, from OpenRouter's public price list. Asking for it says nothing about you. */
 async function priceOf({ model, baseUrl, isOpenRouter }: EmbedConfig) {

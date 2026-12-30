@@ -2,6 +2,7 @@ import { hideNames } from '../ai/access.ts'
 import type { Db } from '../db.ts'
 import { contactWith } from '../events.ts'
 import { day, NOT_ME, profiles, READABLE, sourceLabel } from './build.ts'
+import { notesAbout } from './notes.ts'
 import { label, line, quote, safe } from './text.ts'
 
 type PersonRow = { id: number; name: string; source: string }
@@ -9,8 +10,8 @@ type MessageRow = { id: number; fromMe: number; sentAt: string; text: string }
 type InsightRow = { title: string; body: string }
 
 /**
- * Everything about one person as Markdown: who they are, what was found, and the latest messages with
- * their ids, oldest first. Contact details stay out, as in every document. It is made for models, so it is null for anyone
+ * Everything about one person as Markdown: who they are, what was found, and the titles of the latest meetings,
+ * notes that mention them, and the latest messages with their ids, oldest first. Contact details stay out, as in every document. It is made for models, so it is null for anyone
  * they may not read about, as if there were no such person.
  */
 export function personMarkdown(db: Db, id: number | string, messages = 100) {
@@ -36,12 +37,16 @@ export function personMarkdown(db: Db, id: number | string, messages = 100) {
     met.last && `last on ${met.last}`, met.next && `next meeting on ${met.next}`,
   ].filter(Boolean).join(', ')
 
+  const notes = notesAbout(db, person.id, 5, 600)
+
   const text = [
     `# ${name}`,
     `Person ${person.id}, from ${sourceLabel(person.source)}`,
     ...(times ? [`Besides messages: ${times}`] : []),
+    ...(met?.titles ? [met.titles.map((t) => `- ${t.date}: ${t.title}`).join('\n')] : []),
     ...(profile ? [profile.text] : []),
     ...(insights.length ? ['## Insights', insights.map((i) => `- **${label(i.title)}** ${line(i.body)}`).join('\n')] : []),
+    ...(notes.length ? ['## Mentioned in notes', ...notes.map((n) => `**${n.title}** ${n.date}, from ${sourceLabel(n.app)}\n${quote(n.text)}`)] : []),
     ...(latest.length ? [`## Messages (${latest.length < total ? `latest ${latest.length} of ${total}` : total})`] : []),
     ...latest.reverse().map((m) => `**${m.fromMe ? 'Me' : name}** ${day(m.sentAt)}, message ${m.id}\n${quote(safe(m.text))}`),
   ].join('\n\n')

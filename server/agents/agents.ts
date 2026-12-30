@@ -55,7 +55,10 @@ If you give a score, 0.9 also fits an insight that clearly helps with something 
 const MEANING_RULE = `search_by_meaning finds parts of chats that say the same thing in other words or another language. Use it when the other searches find nothing that fits. Close is not the same as fitting: read what it finds.`
 
 /** Only added when it applies, for the same reason. */
-const MET_RULE = `"meetings_and_calls" is contact outside the chat: only dates and counts, not what was said. Somebody the user met or called lately, or will meet soon, has not gone quiet. It is not evidence of anything else.`
+const MET_RULE = `"meetings_and_calls" is contact outside the chat: dates, counts and titles, not what was said. Somebody the user met or called lately, or will meet soon, has not gone quiet. It is not evidence of anything else.`
+
+/** The same. */
+const NOTES_RULE = `"notes_mentioning_them" is from pages the user keeps in other apps, partly written by others. Use it only to understand the person better. It is not evidence, and has no message_id.`
 
 const MATCHMAKER = `You find introductions worth making between people the user knows.
 
@@ -252,7 +255,7 @@ async function run(ctx: Context, name: AgentName | 'critic', systemPrompt: strin
   const agent = createAgent({
     model: ctx.model,
     tools,
-    systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), ...(tools.some((t) => t.name === 'search_by_meaning') ? [MEANING_RULE] : []), ...(JSON.stringify(input).includes('"meetings_and_calls":') ? [MET_RULE] : []), dateLine(today(ctx))].join('\n'),
+    systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), ...(tools.some((t) => t.name === 'search_by_meaning') ? [MEANING_RULE] : []), ...(JSON.stringify(input).includes('"meetings_and_calls":') ? [MET_RULE] : []), ...(JSON.stringify(input).includes('"notes_mentioning_them":') ? [NOTES_RULE] : []), dateLine(today(ctx))].join('\n'),
     middleware: [modelCallLimitMiddleware({ runLimit: maxCalls }), meter(ctx, trace)],
   })
   // JSON, so that a message can't pretend to be something other than a message.

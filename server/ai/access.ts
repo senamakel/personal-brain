@@ -5,7 +5,7 @@ import { SOURCES } from '../ingest/catalog.ts'
 import { isPrivate, isPrivateTag, parseProps, setProps, tagsOf } from '../props.ts'
 import { KeptPrivate } from './model-fetch.ts'
 
-// "May a model see this?" is answered by the ai_ views in migrations/012_ai_privacy.sql, 015_ai_groups.sql and 017_note_people.sql. Whatever reads for a model
+// "May a model see this?" is answered by the ai_ views in migrations/012_ai_privacy.sql, 015_ai_groups.sql and 018_ai_notes.sql. Whatever reads for a model
 // uses ai_people, ai_messages, ai_facts and so on instead of the tables, or a connection from forAi, which can't see anything else.
 // Here is the rest: changing the rule, noticing a change halfway, and names in what other people wrote.
 
@@ -138,9 +138,9 @@ export function forAi(db: Db): Db {
     const columns = ai.prepare('SELECT name FROM pragma_table_info(?)').all(`ai_${table}`).map(({ name }) => (table === 'people' && name === 'name_source' ? 'NULL AS name_source' : `"${name}"`))
     ai.exec(`CREATE TEMP VIEW ${table} AS SELECT ${columns.join(', ')} FROM main.ai_${table}`)
   }
-  // What you imported from a notes app stays out, as everywhere.
+  // The view already leaves private ones out. For your own notes the tag is also read here, where every script has its letters.
   ai.function('is_private_note', (title, body, props) => Number(isPrivate({ title: String(title), body: String(body), props: parseProps(String(props)) })))
-  ai.exec("CREATE TEMP VIEW notes AS SELECT * FROM main.notes WHERE scope = 'world' AND NOT is_private_note(title, body, props)")
+  ai.exec("CREATE TEMP VIEW notes AS SELECT * FROM main.ai_notes WHERE scope <> 'world' OR NOT is_private_note(title, body, props)")
   // Earlier conversations can be about anyone.
   for (const table of ['chats', 'chat_messages', 'chat_changes']) ai.exec(`CREATE TEMP VIEW ${table} AS SELECT * FROM main.${table} WHERE false`)
   connections.set(db, ai)
@@ -153,8 +153,12 @@ export type Withheld = {
   privateMessages: number
   /** Meetings and calls */
   events: number
-  /** From a notes app. No switch lets a model read those. */
+  /** From a notes app, all of them */
   notes: number
+  /** Those of them that are private, on or off */
+  privateNotes: number
+  /** Those of the private ones of which nobody knows yet whether you wanted that, see 018_ai_notes.sql */
+  uncheckedNotes: number
 }
 // "main", because on a connection from forAi the plain table has no private groups.
 const IN_OPEN_GROUP = openGroup('group_id').replace('FROM groups', 'FROM main.groups')
@@ -163,9 +167,9 @@ export const withheld = (db: Db): Withheld[] =>
   (
     db
       .prepare(
-        `WITH e AS (SELECT source, count(*) AS n FROM main.events GROUP BY 1), i AS (SELECT scope AS source, count(*) AS n FROM main.notes WHERE scope NOT IN ('world', 'manual') GROUP BY 1)
+        `WITH e AS (SELECT source, count(*) AS n FROM main.events GROUP BY 1), i AS (SELECT scope AS source, count(*) AS n, sum(ai_private) AS private, sum(ai_private AND props ->> '$.kept_private' = 'unchecked') AS unchecked FROM main.notes WHERE scope NOT IN ('world', 'manual') GROUP BY 1)
          SELECT every.source, NOT coalesce(s.allowed, 0) AS off, count(p.id) AS people, coalesce(sum(m.n), 0) AS messages,
-           coalesce(sum(ai_private), 0) AS privatePeople, coalesce(sum(iif(ai_private, m.n, closed)), 0) AS privateMessages, coalesce(e.n, 0) AS events, coalesce(i.n, 0) AS notes
+           coalesce(sum(ai_private), 0) AS privatePeople, coalesce(sum(iif(ai_private, m.n, closed)), 0) AS privateMessages, coalesce(e.n, 0) AS events, coalesce(i.n, 0) AS notes, coalesce(i.private, 0) AS privateNotes, coalesce(i.unchecked, 0) AS uncheckedNotes
          FROM (SELECT source FROM main.people p WHERE ${NOT_ME} UNION SELECT source FROM e UNION SELECT source FROM i) AS every
            LEFT JOIN main.people p ON p.source = every.source AND ${NOT_ME} LEFT JOIN (SELECT person_id, count(*) AS n, sum(NOT ${IN_OPEN_GROUP}) AS closed FROM main.messages GROUP BY 1) m ON m.person_id = p.id
            LEFT JOIN ai_sources s ON s.source = every.source LEFT JOIN e ON e.source = every.source LEFT JOIN i ON i.source = every.source
@@ -177,24 +181,22 @@ export const withheld = (db: Db): Withheld[] =>
 const some = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 const labelOf = (source: string) => (Object.hasOwn(SOURCES, source) ? SOURCES[source].label : source)
 
-/** Nothing in it that a switch could open. */
-export const onlyNotes = (w: { people: number; events: number }) => w.people === 0 && w.events === 0
-
 /** Lines for the terminal: what a run leaves out, and why. */
 export function skippedLines(db: Db, source?: string) {
   return withheld(db).filter((w) => !source || w.source === source).flatMap((w) => {
     const what = [
-      (w.people > 0 || !w.events) && some(w.people, 'person', 'people'), (w.messages > 0 || !w.events) && some(w.messages, 'message'), w.events > 0 && some(w.events, w.source === 'calls' ? 'call' : 'meeting'),
+      (w.people > 0 || !(w.events || w.notes)) && some(w.people, 'person', 'people'), (w.messages > 0 || !(w.events || w.notes)) && some(w.messages, 'message'),
+      w.events > 0 && some(w.events, w.source === 'calls' ? 'call' : 'meeting'), w.notes > 0 && some(w.notes, 'note'),
     ].filter(Boolean).join(', ')
-    if (onlyNotes(w)) return [`  Not read by AI: ${some(w.notes, 'note')} from ${labelOf(w.source)}. Imported notes never are, only what you copy to My world.`]
     if (w.off) return [`  Not read by AI: ${labelOf(w.source)} (${what}), because this source is switched off. You can change that on the Sources page.`]
-    return w.privatePeople || w.privateMessages ? [`  Not read by AI: ${some(w.privateMessages, 'message')} from ${labelOf(w.source)}, because you keep ${some(w.privatePeople, 'person', 'people')} and any group tagged #private away from it.`] : []
+    const notes = w.privateNotes ? [`  Not read by AI: ${some(w.privateNotes, 'note')} from ${labelOf(w.source)}, because they are private.${w.uncheckedNotes ? ` For ${w.uncheckedNotes.toLocaleString('en')} of them that is only until you import them again, which tells whether they are tagged #private in the app.` : ''}`] : []
+    return w.privatePeople || w.privateMessages ? [...notes, `  Not read by AI: ${some(w.privateMessages, 'message')} from ${labelOf(w.source)}, because you keep ${some(w.privatePeople, 'person', 'people')} and any group tagged #private away from it.`] : notes
   })
 }
 
 /** For --source: throws if there is no such source, so that a typo doesn't look like "nothing to do". */
 export function checkSource(db: Db, source: string | undefined) {
-  if (source === undefined || db.prepare('SELECT 1 FROM people WHERE source = ?').get(source)) return source
-  const known = db.prepare("SELECT DISTINCT source FROM people WHERE source <> 'manual' ORDER BY 1").all().map((r) => r.source)
+  if (source === undefined || db.prepare("SELECT 1 FROM people WHERE source = ?1 UNION ALL SELECT 1 FROM notes WHERE scope = ?1 AND scope <> 'world'").get(source)) return source
+  const known = db.prepare("SELECT source FROM people WHERE source <> 'manual' UNION SELECT scope FROM notes WHERE scope NOT IN ('world', 'manual') ORDER BY 1").all().map((r) => r.source)
   throw new Error(`There is no source "${source}". ${known.length ? `There is ${known.join(', ')}.` : 'Nothing has been imported yet.'}`)
 }

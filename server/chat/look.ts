@@ -1,6 +1,7 @@
-import { deep, withheld } from '../ai/access.ts'
+import { deep, hideNames, withheld } from '../ai/access.ts'
 import { contactWith } from '../events.ts'
 import type { Db } from '../db.ts'
+import { AI_NOTES, headOf, notesAbout, textOf, type NoteRow } from '../documents/notes.ts'
 import { hideContacts } from '../documents/text.ts'
 import { SOURCES } from '../ingest/catalog.ts'
 import { dashboardResolvers } from '../dashboard.ts'
@@ -41,6 +42,7 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
   const notes = p.notes && !isPrivate({ title: '', body: p.notes, props: {} }) ? cut(p.notes, 1_000) : undefined
   const { facts, total: factTotal } = findFacts(db, today, { person_id: id }, 40)
   const met = contactWith(db, id, today)
+  const mentions = notesAbout(db, id, 5, 300)
   return {
     person_id: p.id, name: p.name, role: p.role, company: p.company, source: p.source, tags: tagsOf(parseProps(p.props)),
     topic: topics(db).find((t) => t.people.includes(String(id)))?.name ?? null,
@@ -50,7 +52,8 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
     facts: facts.map(({ kind, value, message_id, date, said_in_a_group }) => ({ kind, value, message_id, date, ...(said_in_a_group && { said_in_a_group }) })),
     insights: findInsights(db, today, { person_id: id, status: 'any' }, 10).insights,
     knows: { total: known[0]?.total ?? 0, closest: known.map(({ person_id, name }) => ({ person_id, name })) },
-    ...(met && { meetings_and_calls: { ...met, note: 'Only dates and counts. last_contact is about messages.' } }),
+    ...(met && { meetings_and_calls: { ...met, note: 'Dates, counts and the latest titles. last_contact is about messages.' } }),
+    ...(mentions.length && { notes_mentioning_them: mentions }),
     messages_in_total: totals.total, written_by_the_user: totals.sent, first_contact: day(totals.first), last_contact: day(totals.last),
     messages_shown: messages.length,
     // Oldest first.
@@ -97,6 +100,45 @@ export function readNotes(db: Db, includeDone: boolean) {
   return { total: wanted.length, shown: notes.length, private_notes_you_cannot_see: all - shared.length, notes }
 }
 
+export type NoteFilter = { about?: string; source?: string; person_id?: number; after?: string; before?: string }
+const EXCERPT = 300
+/** Notes from other apps. Finds and counts all of them, by words in the title, the text or where it is. Open ones first, then the latest. */
+export function findNotes(db: Db, filter: NoteFilter, limit = 15) {
+  const rows = db
+    .prepare(
+      `SELECT * FROM (${AI_NOTES}) WHERE (?1 IS NULL OR scope = ?1) AND (?2 IS NULL OR id IN (SELECT note_id FROM ai_note_people WHERE person_id = ?2)) AND (?3 IS NULL OR at >= ?3) AND (?4 IS NULL OR at < ?4)
+       ORDER BY done, at DESC, id DESC`,
+    )
+    .all(filter.source ?? null, filter.person_id ?? null, filter.after ?? null, filter.before ?? null) as NoteRow[]
+  const about = matcher(filter.about ?? '')
+  const any = matcher(filter.about ?? '', true)
+  const found = rows.filter((n) => about(`${n.title}\n${n.path ?? ''}\n${n.body}`))
+  // One with the words in its title is most likely the one that is meant.
+  if (filter.about) found.sort((a, b) => Number(any(b.title)) - Number(any(a.title)))
+  const hide = hideNames(db)
+  const bySource: Record<string, number> = {}
+  for (const n of found) bySource[n.scope] = (bySource[n.scope] ?? 0) + 1
+  const notes = found.slice(0, limit).map((n) => {
+    // The paragraph with the words, or else the first.
+    const text = textOf(n, hide)
+    const from = filter.about ? Math.max(0, text.indexOf(text.split('\n').find((l) => any(l)) ?? '')) : 0
+    return { ...headOf(n, hide), excerpt: `${from ? '…' : ''}${cut(text.slice(from), EXCERPT)}` }
+  })
+  return { total: found.length, by_app: bySource, shown: notes.length, cut_off: found.length > notes.length, notes }
+}
+
+const PAGE_CHARS = 8_000
+/** One note in full, in parts if it is long. */
+export function readNote(db: Db, id: number, from = 0) {
+  const n = db.prepare(`${AI_NOTES} AND id = ?`).get(id) as NoteRow | undefined
+  if (!n) return null
+  const hide = hideNames(db)
+  const text = textOf(n, hide)
+  const people = db.prepare('SELECT p.id AS person_id, p.name FROM ai_note_people x JOIN ai_people p ON p.id = x.person_id WHERE x.note_id = ? ORDER BY p.name LIMIT 30').all(id) as { person_id: number; name: string }[]
+  const end = from + PAGE_CHARS
+  return { ...headOf(n, hide), ...(people.length && { mentions: people }), characters: text.length, text: text.slice(from, end), ...(end < text.length && { continue_from: end }) }
+}
+
 export function statistics(db: Db, source: string | null) {
   const { Query } = dashboardResolvers(db)
   const { activity, factKinds, ...totals } = Query.stats(null, { scope: source })
@@ -122,16 +164,24 @@ export function statistics(db: Db, source: string | null) {
     facts_by_kind: Object.fromEntries((factKinds as Row[]).map((k) => [k.name, k.count])),
     insights_by_status: findInsights(db, new Date(), { status: 'any', source: source ?? undefined }, 0).by_status,
     messages_by_year: years,
+    ...notesFromApps(db, source),
     messages_by_month: (activity as Row[]).slice(-12),
   }
+}
+
+function notesFromApps(db: Db, source: string | null) {
+  const rows = db.prepare("SELECT scope AS app, count(*) AS notes FROM ai_notes WHERE scope <> 'world' AND (?1 IS NULL OR scope = ?1) GROUP BY 1 ORDER BY 2 DESC").all(source)
+  return rows.length ? { notes_from_other_apps: rows } : {}
 }
 
 /** What the model can say about the gaps: how many, never who. A source is named only if it is one of the well-known ones. */
 export function keptAway(db: Db) {
   const all = withheld(db)
   const off = all.filter((w) => w.off)
+  const notes = all.reduce((n, w) => n + (w.off ? 0 : w.privateNotes), 0)
   return {
     people_kept_private: all.reduce((n, w) => n + w.privatePeople, 0),
+    ...(notes && { notes_from_other_apps_kept_private: notes }),
     sources_switched_off: off.length,
     ...(off.length && { switched_off: off.map((w) => w.source).filter((s) => Object.hasOwn(SOURCES, s)) }),
   }
