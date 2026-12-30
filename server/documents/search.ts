@@ -3,7 +3,7 @@ import type { Kind } from './build.ts'
 import { createEmbedder, type Embedder } from './client.ts'
 import { embedConfig } from './config.ts'
 import { hasVectors, nearest } from './index-cache.ts'
-import { cleaned, safe } from './text.ts'
+import { cleaned } from './text.ts'
 
 export type SearchOptions = {
   query: string
@@ -83,7 +83,7 @@ export function searchDocuments(db: Db, options: SearchOptions, embedder?: Pick<
   )
   const [inWords, inMeaning] = [new Set(byWords), new Set(byMeaning)]
   return best.map(([id, score]) => {
-    const row = read.get(id) as Omit<Hit, 'messageIds'> & { messageIds: string }
+    const row = read.get(id) as unknown as Omit<Hit, 'messageIds'> & { messageIds: string }
     return { ...row, messageIds: JSON.parse(row.messageIds), snippet: snippetOf(row.body, words), score, byWords: inWords.has(id), byMeaning: inMeaning.has(id) }
   })
 }
@@ -100,7 +100,7 @@ const MAX_ASKED = 200
 
 /** The query's vector, or null if the service doesn't answer: words alone will do then. Contact details in it stay here. */
 export async function embedQuery(embedder: Embedder, query: string, signal?: AbortSignal) {
-  const text = safe(cleaned(query)).slice(0, QUERY_CHARS)
+  const text = cleaned(query).slice(0, QUERY_CHARS)
   if (!/\p{L}{2}/u.test(text.replace(/\[\w+\]/g, ''))) return null
   const key = `${embedder.model} ${embedder.dimensions} ${text}`
   let vector = asked.get(key)

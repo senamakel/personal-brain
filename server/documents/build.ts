@@ -31,12 +31,12 @@ const OVERLAP_CHARS = 300
 const PROFILE_CHARS = 4_000
 const DAY_MS = 86_400_000
 
-const NOT_ME = `NOT (p.source = 'manual' AND p.external_id IS 'me')`
+export const NOT_ME = `NOT (p.source = 'manual' AND p.external_id IS 'me')`
 /** The same messages the agents can read. */
-const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND ${NOT_ME}`
+export const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND ${NOT_ME}`
 
 export const sourceLabel = (source: string) => (Object.hasOwn(SOURCES, source) ? SOURCES[source].label : label(source))
-const day = (at: string) => at.slice(0, 10)
+export const day = (at: string) => at.slice(0, 10)
 const period = (first: string, last: string) => (day(first) === day(last) ? day(first) : `${day(first)} to ${day(last)}`)
 const hasWords = (text: string) => text.replace(/\[(?:code|blob|secret|hidden|email|phone)\]|https?:\/\/\S+|[^\p{L}]/gu, '').length >= 15
 
@@ -110,7 +110,7 @@ function propLines(props: Props) {
 }
 
 /** Who somebody is, one line per fact. Tags and properties stay out if one of them says #private. */
-function* profiles(db: Db, id: number | null = null): Generator<Doc> {
+export function* profiles(db: Db, id: number | null = null): Generator<Doc> {
   const people = db
     .prepare(`SELECT p.id, p.name, p.source, p.role, p.company, p.props FROM people p WHERE ${NOT_ME} AND (?1 IS NULL OR p.id = ?1) ORDER BY p.id`)
     .all(id) as { id: number; name: string; source: string; role: string | null; company: string | null; props: string }[]
@@ -148,7 +148,7 @@ function* profiles(db: Db, id: number | null = null): Generator<Doc> {
 }
 
 /** What was found before, except what you dismissed. */
-function* insights(db: Db, id: number | null = null): Generator<Doc> {
+export function* insights(db: Db, id: number | null = null): Generator<Doc> {
   const rows = db
     .prepare(
       `SELECT i.id, i.person_id AS personId, i.title, i.body, i.created_at AS at, p.source,

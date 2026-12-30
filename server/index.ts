@@ -1,3 +1,4 @@
+import './env.ts'
 import { createServer } from 'node:http'
 import { createYoga } from 'graphql-yoga'
 import { openDb } from './db.ts'

@@ -12,6 +12,8 @@
     "demo": "BRAIN_DB=data/demo.db PORT=4001 sh -c 'node server/seed.ts && exec concurrently -k -n api,web \"node --watch server/index.ts\" \"vite --port 5174 --strictPort --bypass-lock\"'",
     "seed": "node server/seed.ts",
     "ingest": "node --env-file-if-exists=.env server/ingest/cli.ts",
+    "embed": "node --env-file-if-exists=.env server/documents/cli.ts",
+    "person": "node --env-file-if-exists=.env server/documents/person-cli.ts",
     "worker": "node --env-file-if-exists=.env server/agents/cli.ts",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.ts",
