@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql'
 import { transaction, type Db } from '../db.ts'
+import { rebuild } from '../documents/build.ts'
 import { parseProps, setProps, tagsOf, toTag } from '../props.ts'
 
 /** What the agent can suggest. It only ever stores a suggestion; `decide` is the one place that carries it out. */
@@ -52,15 +53,18 @@ function apply(db: Db, change: Change) {
     const { kind, title, body, tags } = change.args
     const { lastInsertRowid } = db.prepare("INSERT INTO notes (scope, kind, title, body) VALUES ('world', ?, ?, ?)").run(kind, title.trim(), body)
     setProps(db, 'NOTE', lastInsertRowid, { tags })
+    rebuild(db, 'NOTE', lastInsertRowid)
   } else if (change.kind === 'tag_people') {
     const propsOf = db.prepare('SELECT props FROM people WHERE id = ?')
     for (const id of change.args.person_ids) {
       const row = propsOf.get(id) as { props: string } | undefined
       if (!row) throw new Error('One of these people no longer exists')
       setProps(db, 'PERSON', id, { tags: [...tagsOf(parseProps(row.props)), ...change.args.tags] })
+      rebuild(db, 'PERSON', id)
     }
   } else {
     setProps(db, 'INSIGHT', change.args.insight_id, { status: change.args.status })
+    rebuild(db, 'INSIGHT', change.args.insight_id)
   }
 }
 

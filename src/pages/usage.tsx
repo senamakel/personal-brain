@@ -37,7 +37,7 @@ const USAGE = `query ($range: UsageRange, $scope: String) { usage(range: $range,
 const REFRESH_MS = 15_000
 
 const NAMES: Record<string, string> = {
-  extract: 'Extract facts', agents: 'Find insights', chat: 'Chat',
+  extract: 'Extract facts', embed: 'Embed', search: 'Search by meaning', agents: 'Find insights', chat: 'Chat',
   'fact-extractor': 'Fact extractor', matchmaker: 'Matchmaker', 'follow-up': 'Follow-up', 'second-look': 'Second look', critic: 'Critic',
 }
 const nameOf = (key: string) => NAMES[key] ?? key

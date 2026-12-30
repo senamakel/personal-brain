@@ -2,7 +2,10 @@ import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown'
 import { MessageSquareText } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import remarkGfm from 'remark-gfm'
+import { useAuiState } from '@assistant-ui/react'
 import { PersonLink } from '@/components/person'
+import { SourceIcon } from '@/components/source-icon'
+import type { Shown } from './runtime'
 
 const PLUGINS = [remarkGfm]
 /** Only what a citation or a web address looks like. */
@@ -13,11 +16,14 @@ const keepUrl = (url: string) => (/^(person:\d+|message:\d+-\d+|https?:\/\/\S+)$
  * else could have put it there, with private data in it.
  */
 function Link({ href = '', children }: { href?: string; children?: ReactNode }) {
+  const { sources } = useAuiState((s) => s.message.metadata.custom) as Shown
   const [, kind, id] = href.match(/^(person:|message:\d+-)(\d+)$/) ?? []
   if (!kind) return href && href !== children ? <span className="break-words">{children} <span className="text-muted-foreground">({href})</span></span> : <span className="break-words">{children}</span>
+  const source = kind === 'person:' && sources[id]
   return (
     <PersonLink id={id} className="underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
       {children}
+      {source && <SourceIcon source={source} alone className="ml-1" />}
       {kind !== 'person:' && <MessageSquareText aria-label=", opens the chat" className="ml-1 inline size-3 align-baseline text-muted-foreground" />}
     </PersonLink>
   )

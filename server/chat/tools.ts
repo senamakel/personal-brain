@@ -4,8 +4,9 @@ import { z } from 'zod'
 import type { Db } from '../db.ts'
 import { propose, type Change } from './changes.ts'
 import { nothingSeen, remember, type Seen } from './cite.ts'
-import { findFacts, findMessages, findPeople, hidePlanted } from './find.ts'
+import { findFacts, findMessages, findPeople, findRelated, hasDocuments, hidePlanted } from './find.ts'
 import { contactDetails, costs, findInsights, pipelineStatus, readNotes, readPerson, statistics } from './look.ts'
+import { sourceLabel } from '../documents/build.ts'
 import { runSql } from './sql.ts'
 import { keepPeople, type Part } from './store.ts'
 
@@ -16,7 +17,7 @@ export type ToolContext = {
   /** The answer being written, which suggested changes belong to */
   answerId: number
   seen: Seen
-  onStart: (id: string, summary: string) => void
+  onStart: (step: { id: string; args: object; summary: string }) => void
   onDone: (part: Extract<Part, { type: 'tool' | 'change' }>) => void
 }
 
@@ -34,7 +35,7 @@ const people = (n: number) => some(n, 'person', 'people')
 /** Puts the parts of a filter that are there into words. */
 const says = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(', ')
 const quoted = (text?: string) => text && `"${text}"`
-const from = (source?: string) => source && `from ${source}`
+const from = (source?: string) => source && `from ${sourceLabel(source)}`
 
 /** The tools, for one answer. All of them only read, except the last three, which store a suggestion for you to confirm. */
 export function chatTools(ctx: ToolContext): ClientTool[] {
@@ -59,7 +60,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       const callId: string = config?.toolCall?.id ?? crypto.randomUUID()
       const label = spec.label(args)
       const step = { type: 'tool' as const, id: callId, name: spec.name, args }
-      ctx.onStart(callId, label)
+      ctx.onStart({ ...step, summary: label })
       try {
         const result = hidePlanted(await spec.run(args))
         ctx.signal.throwIfAborted()
@@ -143,6 +144,15 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       run: ({ limit, ...filter }) => findMessages(db, today, filter, limit),
       found: (r) => `${r.total.toLocaleString('en')} found`,
     }),
+    ...(hasDocuments(db) ? [define({
+      name: 'search_by_meaning',
+      description:
+        'Find the chats, profiles, insights and notes that are closest in meaning, whatever words they use. Best for "who could help with ...", "what was said about ..." and for whatever the word searches miss. It always returns the closest, even if nothing really fits, so read them. It can\'t count.',
+      shape: { query: z.string().min(2).max(300).describe('A short description of what to look for'), person_id: id.optional(), source, limit: limit(15) },
+      label: (a) => `Searched by meaning: ${says(a.query, a.person_id !== undefined && 'one person', from(a.source))}`,
+      run: ({ query, person_id, source, limit }) => findRelated(db, today, { query, person: person_id, scope: source }, limit),
+      found: (r) => `read the closest ${r.shown}`,
+    })] : []),
     define({
       name: 'search_facts',
       description:
@@ -173,7 +183,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       name: 'statistics',
       description: 'Totals for the whole brain or one source: people, messages by year and month, topics, tags, facts and insights.',
       shape: { source },
-      label: (a) => `Counted ${a.source ? `everything from ${a.source}` : 'everything'}`,
+      label: (a) => `Counted ${a.source ? `everything from ${sourceLabel(a.source)}` : 'everything'}`,
       run: ({ source }) => statistics(db, source ?? null),
       found: (r) => `${people(r.people)}, ${some(r.messages, 'message')}`,
     }),

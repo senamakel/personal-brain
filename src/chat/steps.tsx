@@ -1,4 +1,5 @@
 import { Check, ChevronRight, LoaderCircle, X } from 'lucide-react'
+import { SourceIcon } from '@/components/source-icon'
 import { plural } from '@/lib/format'
 import type { Step } from './stream'
 
@@ -8,6 +9,7 @@ const Row = ({ step }: { step: Step }) => {
     <li className="flex items-start gap-2">
       <Icon aria-hidden className={`mt-0.5 size-3 shrink-0 ${step.running ? 'motion-safe:animate-spin' : ''}`} />
       <span className="min-w-0 break-words">
+        {step.source && <SourceIcon source={step.source} className="mr-1.5" />}
         {step.summary}
         {step.running && <span className="sr-only"> (running)</span>}
       </span>

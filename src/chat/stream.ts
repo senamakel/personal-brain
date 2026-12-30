@@ -1,7 +1,8 @@
 /** The answer to POST /chat, one JSON object per line. See server/chat/http.ts, which writes them. */
 export type Change = { id: number; kind: 'add_note' | 'tag_people' | 'set_insight_status'; title: string; details: string[]; people: { id: number; name: string }[]; status: string; note: string | null }
-export type Step = { type: 'tool'; id: string; summary: string; failed?: boolean; running?: boolean }
-export type Part = { type: 'text'; text: string } | Step | { type: 'change'; change: Change }
+export type Step = { type: 'tool'; id: string; summary: string; source?: string; failed?: boolean; running?: boolean }
+/** `sources` come with the finished text: where each linked person is from, by id. */
+export type Part = { type: 'text'; text: string; sources?: Record<string, string> } | Step | { type: 'change'; change: Change }
 export type Status = 'running' | 'done' | 'stopped' | 'failed'
 export type Message = {
   /** Stays the same while the message is on screen */

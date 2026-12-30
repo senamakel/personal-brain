@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts'
 import { isPlanted } from '../agents/planted.ts'
+import { search as searchDocuments, type SearchOptions } from '../documents/search.ts'
 import { parseProps, tagsOf } from '../props.ts'
 import { topics } from '../topics.ts'
 
@@ -22,6 +23,12 @@ export function matcher(query: string, any = false) {
   const words = wordsOf(query).filter((w) => !FILLER.has(w))
   const patterns = words.map((w) => new RegExp(`(?<![\\p{L}\\p{N}])${stem(w)}${w.length < 4 ? '(?![\\p{L}\\p{N}])' : ''}`, 'iu'))
   return (text: string) => patterns.length === 0 || (any ? patterns.some((p) => p.test(text)) : patterns.every((p) => p.test(text)))
+}
+
+/** Names have no endings to leave out: "Petra" is not "Petrov". */
+function nameMatcher(query: string) {
+  const patterns = wordsOf(query).map((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w}`, 'iu'))
+  return (text: string) => patterns.every((p) => p.test(text))
 }
 
 export type PeopleFilter = {
@@ -67,7 +74,8 @@ export function findPeople(db: Db, today: Date, filter: PeopleFilter, limit = 15
     .all(filter.source ?? null, filter.talked_to == null ? null : Number(filter.talked_to), filter.last_contact_before ?? null, filter.last_contact_after ?? null) as PersonRow[]
   const topicOf = new Map(topics(db).flatMap((t) => t.people.map((id) => [Number(id), t.name] as const)))
   const about = matcher(filter.about ?? '')
-  const [name, role, company] = [filter.name, filter.role, filter.company].map((q) => matcher(q ?? ''))
+  const name = nameMatcher(filter.name ?? '')
+  const [role, company] = [filter.role, filter.company].map((q) => matcher(q ?? ''))
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase().replace(/^#/, '')
 
   const found = rows.flatMap((p) => {
@@ -131,10 +139,7 @@ function toFts(query: string) {
 
 type MessageRow = { id: number; personId: number; name: string; source: string; fromMe: number; sentAt: string; text: string; next: string | null }
 
-/**
- * Word search over messages. When the combined search of server/documents arrives, use it here to find the
- * ids for sort "best"; the filters, the total and the shape stay as they are.
- */
+/** Word search over messages. It finds and counts all of them, which search by meaning can't. */
 export function findMessages(db: Db, today: Date, { promises, ...filter }: MessageFilter, limit = 15) {
   if (promises) filter = { ...filter, any_of: PROMISES, from_user: true }
   const words = (filter.any_of ?? []).map(toFts).filter(Boolean).join(' OR ')
@@ -201,4 +206,27 @@ export function findFacts(db: Db, today: Date, filter: FactFilter, limit = 20) {
     ...(f.text && { message: cut(f.text, 200) }),
   }))
   return { total: found.length, about_people: new Set(found.map((f) => f.personId)).size, by_kind: byKind, shown: facts.length, cut_off: found.length > facts.length, facts }
+}
+
+/** Without "pnpm ingest" or "pnpm embed" there are no documents yet, and then searching them would find nothing. */
+export const hasDocuments = (db: Db) => db.prepare('SELECT 1 FROM documents LIMIT 1').get() !== undefined
+
+/** The closest pieces of chats, profiles, insights and open notes, by meaning and by words. It has no total: something is always closest. */
+export async function findRelated(db: Db, today: Date, options: Pick<SearchOptions, 'query' | 'scope' | 'person'>, limit = 8) {
+  const hits = await searchDocuments(db, { ...options, limit })
+  const nameOf = db.prepare('SELECT name FROM people WHERE id = ?')
+  const messagesOf = db.prepare(
+    `SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text, p.name FROM messages m JOIN people p ON p.id = m.person_id
+     WHERE m.id IN (SELECT value FROM json_each(?)) AND m.clean_body <> '' ORDER BY m.sent_at, m.id LIMIT 12`,
+  )
+  return {
+    shown: hits.length,
+    results: hits.map((h) => ({
+      kind: h.kind,
+      ...(h.personId !== null && { person_id: h.personId, name: (nameOf.get(h.personId) as { name: string }).name }),
+      ...(h.kind === 'conversation'
+        ? { messages: (messagesOf.all(JSON.stringify(h.messageIds)) as any[]).map((m) => showMessage(m, today, 300)) }
+        : { title: h.title, text: cut(h.body, 900) }),
+    })),
+  }
 }

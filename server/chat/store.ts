@@ -21,7 +21,11 @@ export type Part =
     }
   | { type: 'change'; id: number }
 /** As the page gets it. */
-export type ShownPart = { type: 'text'; text: string } | { type: 'tool'; id: string; summary: string; failed?: boolean; running?: boolean } | { type: 'change'; change: ShownChange }
+export type ShownStep = { type: 'tool'; id: string; summary: string; /** If it looked at only one */ source?: string; failed?: boolean; running?: boolean }
+export type ShownPart =
+  | { type: 'text'; text: string; /** Of the people linked in it, by id */ sources?: Record<string, string> }
+  | ShownStep
+  | { type: 'change'; change: ShownChange }
 export type Status = 'running' | 'done' | 'stopped' | 'failed'
 export type ChatMessage = { id: number; role: 'user' | 'assistant'; parts: Part[]; status: Status; note: string | null; cost: number | null; createdAt: number }
 
@@ -53,10 +57,20 @@ export function readMessages(db: Db, chatId: number): ChatMessage[] {
   return rows.map((m) => ({ ...m, parts: JSON.parse(m.parts) }))
 }
 
+export function showStep({ id, summary, args, failed }: { id: string; summary: string; args: object; failed?: boolean }): ShownStep {
+  const { source } = args as { source?: unknown }
+  return { type: 'tool', id, summary, ...(typeof source === 'string' && { source }), ...(failed && { failed }) }
+}
+
+function sourcesOf(db: Db, text: string) {
+  const ids = [...text.matchAll(/\]\((?:person:|message:\d+-)(\d+)\)/g)].map((m) => m[1])
+  return Object.fromEntries((db.prepare('SELECT id, source FROM people WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids)) as { id: number; source: string }[]).map((p) => [p.id, p.source]))
+}
+
 export const showParts = (db: Db, parts: Part[]): ShownPart[] =>
   parts.flatMap((p): ShownPart[] => {
-    if (p.type === 'text') return [p]
-    if (p.type === 'tool') return [{ type: 'tool', id: p.id, summary: p.summary, ...(p.failed && { failed: true }) }]
+    if (p.type === 'text') return [{ ...p, sources: sourcesOf(db, p.text) }]
+    if (p.type === 'tool') return [showStep(p)]
     const change = showChange(db, p.id)
     return change ? [{ type: 'change', change }] : []
   })

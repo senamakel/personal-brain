@@ -3,7 +3,8 @@ import { ActionBarPrimitive, AuiIf, ComposerPrimitive, MessagePrimitive, ThreadP
 import { ArrowDown, ArrowUp, Check, CircleAlert, Copy, Pencil, RotateCw, Square } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
 import { Button } from '@/components/ui/button'
-import { dollars, sourceName } from '@/lib/format'
+import { SourceLabel } from '@/components/source-icon'
+import { dollars } from '@/lib/format'
 import { useBrain } from '@/store'
 import { ChangeCard } from './change-card'
 import { Markdown } from './markdown'
@@ -220,7 +221,7 @@ function Composer() {
       </ComposerPrimitive.Root>
       {ready && (
         <p className="mt-1.5 text-xs text-muted-foreground">
-          {scope ? `Looks at ${sourceName(scope)} only, as chosen at the top. ` : ''}Your question and what it finds go to {model}. It can be wrong: open the links to check.
+          {scope && <>Looks at <SourceLabel source={scope} /> only, as chosen at the top. </>}Your question and what it finds go to {model}. It can be wrong: open the links to check.
         </p>
       )}
     </>
