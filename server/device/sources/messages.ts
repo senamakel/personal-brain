@@ -12,7 +12,8 @@ const TABLES = {
   chat_message_join: ['chat_id', 'message_id'],
 }
 const GROUP = 43
-const NANO = 1e9
+/** Dates are in nanoseconds, too big for a JavaScript number, so SQLite turns them into seconds. */
+const SECONDS = (column: string) => `${column} / 1e9`
 
 /**
  * Most messages have their text only in attributedBody, an NSAttributedString in Apple's old "typedstream" format.
@@ -37,7 +38,7 @@ function* messages(db: Copy['db'], options: ReadOptions, skipped: Record<string,
   // Deleted messages are in no chat any more, so joining leaves them out.
   const rows = db
     .prepare(
-      `SELECT m.guid, m.text, m.attributedBody AS rich, m.date AS at, m.is_from_me AS fromMe, m.item_type AS item, m.associated_message_type AS reaction, m.is_spam AS spam, h.id AS sender,
+      `SELECT m.guid, m.text, m.attributedBody AS rich, ${SECONDS('m.date')} AS at, m.is_from_me AS fromMe, m.item_type AS item, m.associated_message_type AS reaction, m.is_spam AS spam, h.id AS sender,
          c.guid AS chat, c.style, c.chat_identifier AS identifier, c.display_name AS name, c.is_filtered AS filtered
        FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID JOIN chat c ON c.ROWID = j.chat_id LEFT JOIN handle h ON h.ROWID = m.handle_id ORDER BY m.ROWID, c.ROWID`,
     )
@@ -70,7 +71,7 @@ function* messages(db: Copy['db'], options: ReadOptions, skipped: Record<string,
         continue
       }
       if (!chats.has(id)) chats.set(id, { id, group, handle, name: r.name || null })
-      yield { id: r.guid, chat: chats.get(id)!, fromMe: r.fromMe === 1, sender: { handle: r.sender ? toHandle(r.sender, options.country) : undefined }, body, sentAt: fromApple(r.at / NANO) }
+      yield { id: r.guid, chat: chats.get(id)!, fromMe: r.fromMe === 1, sender: { handle: r.sender ? toHandle(r.sender, options.country) : undefined }, body, sentAt: fromApple(r.at) }
     }
   }
   if (unreadable > (read + unreadable) / 20) throw new DeviceError(`The text of ${unreadable} of ${read + unreadable} messages could not be read. Messages probably stores it in a new way that this version doesn't know yet, so nothing was read.`)
@@ -85,8 +86,8 @@ export const imessage: DeviceSource = {
     try {
       requireColumns(db, 'Messages', TABLES)
       const { chats, groups } = db.prepare(`SELECT count(DISTINCT chat_identifier) FILTER (WHERE style <> ${GROUP}) AS chats, sum(style = ${GROUP}) AS groups FROM chat`).get() as { chats: number; groups: number }
-      const { n, first, last } = db.prepare('SELECT count(*) AS n, min(date) AS first, max(date) AS last FROM message').get() as { n: number; first: number; last: number }
-      return { people: chats, messages: n, items: `${groups ?? 0} groups, most senders are companies`, ...(n && { first: fromApple(first / NANO).toISOString(), last: fromApple(last / NANO).toISOString() }) }
+      const { n, first, last } = db.prepare(`SELECT count(*) AS n, min(${SECONDS('date')}) AS first, max(${SECONDS('date')}) AS last FROM message`).get() as { n: number; first: number; last: number }
+      return { people: chats, messages: n, items: `${groups ?? 0} groups, most senders are companies`, ...(n && { first: fromApple(first).toISOString(), last: fromApple(last).toISOString() }) }
     } finally {
       close()
     }
