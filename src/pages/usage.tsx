@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { ColumnChart, COST, RECEIVED, SENT, type Series } from '@/components/charts'
+import { LangfuseStatus } from '@/components/langfuse-status'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, Chip, LINK, Note, PageHeader, Panel, Total } from '@/components/panel'
 import { PersonLink } from '@/components/person'
@@ -63,6 +64,7 @@ export function Usage() {
       <Answer query={query} className="flex flex-col gap-3">
         {({ usage }) => (
           <>
+            {usage.traced && <LangfuseStatus />}
             {usage.traced ? <Numbers traced={usage.traced} range={range} /> : <Missing status={usage.status} problem={usage.problem} />}
             <NotCounted untraced={usage.untraced} />
           </>
@@ -180,7 +182,7 @@ const Calls = ({ title, calls, empty, langfuse }: { title: string; calls: Call[]
     title={title}
     action={
       <a href={langfuse} target="_blank" rel="noreferrer" className={cn(LINK, 'flex items-center gap-1 text-xs')}>
-        Langfuse <ExternalLink aria-hidden className="size-3" />
+        Langfuse <ExternalLink aria-hidden className="size-3 text-edit" />
       </a>
     }
   >

@@ -28,7 +28,7 @@ export default function App() {
   const View = unlisted?.view ?? VIEWS[page.path] ?? Overview
 
   useEffect(() => void load(), [load])
-  useEffect(() => void (document.title = page.path ? `${page.name} · Personal Brain` : 'Personal Brain'), [page])
+  useEffect(() => void (document.title = page.path ? `${page.name} · Superbrain` : 'Superbrain'), [page])
 
   return (
     <>

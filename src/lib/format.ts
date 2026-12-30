@@ -27,6 +27,12 @@ export function dayName(at: string) {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year !== new Date().getFullYear() && { year: 'numeric' }), ...(onlyDay && { timeZone: 'UTC' }) })
 }
 export const timeOf = (at: string) => toDate(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+export const dateOf = (at: string) => toDate(at).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })
+/** Counts days for longer than ago() does, because for a need the difference between 20 and 50 days matters. */
+export function daysAgo(at: string) {
+  const days = Math.floor((Date.now() - toDate(at).getTime()) / 86_400_000)
+  return days >= 1 && days < 100 ? (days === 1 ? 'yesterday' : `${days} days ago`) : days === 0 ? 'today' : ago(at)
+}
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [

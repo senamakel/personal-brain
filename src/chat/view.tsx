@@ -26,7 +26,7 @@ export default function ChatView({ panel = false }: { panel?: boolean }) {
         {!panel && (
           <div className="hidden w-60 shrink-0 flex-col gap-2 border-r border-white/[0.07] p-2 lg:flex">
             <Button variant="outline" className="justify-start" onClick={begin}>
-              <Plus /> New chat
+              <Plus className="text-confirm" /> New chat
             </Button>
             <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
               <Conversations />
@@ -37,10 +37,10 @@ export default function ChatView({ panel = false }: { panel?: boolean }) {
           <header className={`flex h-12 shrink-0 items-center gap-1 border-b border-white/[0.07] pr-2 pl-4 ${panel ? 'md:h-14' : 'lg:hidden'}`}>
             {panel ? <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title ?? 'New chat'}</h2> : <p className="min-w-0 flex-1 truncate text-sm font-semibold">{title ?? 'New chat'}</p>}
             <Button variant="ghost" size="icon" aria-label="New chat" title="New chat" onClick={begin}>
-              <Plus />
+              <Plus className="text-confirm" />
             </Button>
             <Button variant="ghost" size="icon" aria-label="Earlier conversations" title="Earlier conversations" aria-expanded={listing} onClick={() => setListing(!listing)}>
-              <History />
+              <History className="text-agent" />
             </Button>
             {panel && (
               <>

@@ -37,7 +37,7 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
   const topic = constellation?.name ?? null
   const lit = useMemo(() => found ?? (constellation ? new Set(constellation.people) : null), [found, constellation])
 
-  // Newest lead first, so each person takes the colour of their latest one.
+  // Highest weight first, so each person takes the colour of the one that matters most.
   const signalOf = useMemo(() => {
     const map = new Map<string, SignalKind>()
     for (const lead of leads) if (isSignal(lead.kind) && !map.has(lead.person.id)) map.set(lead.person.id, lead.kind)

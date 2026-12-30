@@ -6,6 +6,7 @@ import { EVENT, EventList } from '@/components/events'
 import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { SourceLabel } from '@/components/source-icon'
+import { When } from '@/components/when'
 import { FACT, INSIGHT, type BrainEvent, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
 import { plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -124,6 +125,7 @@ export function Overview() {
                         <p className="mt-0.5 line-clamp-2 text-pretty break-words text-muted-foreground">{i.body}</p>
                         <p className="mt-1 text-xs text-muted-foreground">
                           <People people={i.people} />
+                          {i.evidenceAt && <span className="block"><When at={i.evidenceAt} /></span>}
                         </p>
                       </div>
                     </li>
@@ -149,7 +151,7 @@ export function Overview() {
       </div>
 
       <div className="grid gap-2 xl:grid-cols-3">
-        <Panel title="Latest from people you talk to" className="xl:col-span-2">
+        <Panel title="Top signals from people you talk to" className="xl:col-span-2">
           <Answer query={query}>
             {({ leads }) => (
               <div className="grid gap-5 md:grid-cols-3 md:gap-4">
@@ -199,7 +201,7 @@ function Leads({ kind, leads }: { kind: (typeof SIGNAL_KINDS)[number]; leads: Fa
           <li key={l.id}>
             <PersonLink id={l.person.id} className={cn(ROW, 'block px-2 py-2 text-sm')}>
               <span className="line-clamp-2 break-words">{l.value}</span>
-              <span className="block truncate text-xs text-muted-foreground">{l.person.name}</span>
+              <span className="block text-xs text-muted-foreground">{l.person.name}, <When at={l.saidAt} /></span>
             </PersonLink>
           </li>
         ))}

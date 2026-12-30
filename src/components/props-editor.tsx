@@ -41,7 +41,7 @@ export function PropsEditor({ on, id, props, name }: { on: Taggable; id: string;
                 aria-label={`Remove tag ${tag}`}
                 onClick={() => void editProps(on, id, (now) => ({ tags: tagsOf(now).filter((t) => t !== tag) }))}
               >
-                <X />
+                <X className="text-remove" />
               </Button>
             </li>
           ))}
@@ -59,7 +59,7 @@ export function PropsEditor({ on, id, props, name }: { on: Taggable; id: string;
                 aria-label={`Remove property ${key}`}
                 onClick={() => void editProps(on, id, () => ({ [key]: null }))}
               >
-                <X />
+                <X className="text-remove" />
               </Button>
             </li>
           ))}

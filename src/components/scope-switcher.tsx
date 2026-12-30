@@ -17,7 +17,7 @@ export function ScopeSwitcher() {
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <Button variant="outline" className="h-10 max-w-44 px-3" aria-label={`Scope: ${name}`}>
-          {scope ? <SourceIcon source={scope} alone className="size-4" /> : <Layers className="text-muted-foreground" />}
+          {scope ? <SourceIcon source={scope} alone className="size-4" /> : <Layers className="text-agent" />}
           <span className="hidden truncate sm:block">{name}</span>
           <ChevronDown className="text-muted-foreground" />
         </Button>
@@ -29,10 +29,10 @@ export function ScopeSwitcher() {
               <DropdownMenu.RadioItem key={s.name} value={s.name} className={ITEM}>
                 <span className="grid size-4 place-items-center">
                   <DropdownMenu.ItemIndicator>
-                    <Check className="size-4" />
+                    <Check className="size-4 text-confirm" />
                   </DropdownMenu.ItemIndicator>
                 </span>
-                {s.name ? <SourceIcon source={s.name} className="size-4" /> : <Layers aria-hidden className="size-4 text-muted-foreground" />}
+                {s.name ? <SourceIcon source={s.name} className="size-4" /> : <Layers aria-hidden className="size-4 text-agent" />}
                 <span className="min-w-0 flex-1 truncate">{s.name ? sourceName(s.name) : 'All sources'}</span>
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {s.people.toLocaleString('en')}

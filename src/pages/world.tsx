@@ -46,7 +46,7 @@ export function World() {
             title={k.group}
             action={
               <Button variant="ghost" size="icon-sm" aria-label={`Add a ${k.kind}`} onClick={() => start(k.kind)}>
-                <Plus />
+                <Plus className="text-confirm" />
               </Button>
             }
           >
@@ -134,7 +134,7 @@ function AddNote({ kind, setKind, field }: AddProps) {
         onChange={(e) => setText(e.target.value)}
       />
       <Button type="submit" size="lg" className="h-10 px-3" aria-label="Add note">
-        <Plus /> <span className="hidden sm:block">Add</span>
+        <Plus className="text-confirm" /> <span className="hidden sm:block">Add</span>
       </Button>
     </form>
   )
@@ -218,7 +218,7 @@ function NoteEditor({ note, onClose }: { note: NoteType; onClose: () => void }) 
       >
         <Input autoFocus aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => void save()} />
         <Button type="submit" variant="ghost" size="icon" aria-label="Save and close">
-          <X />
+          <X className="text-remove" />
         </Button>
       </form>
       <textarea

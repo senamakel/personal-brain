@@ -119,7 +119,7 @@ function Question() {
         <ActionBarPrimitive.Root hideWhenRunning className="flex transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 md:opacity-0">
           <ActionBarPrimitive.Edit asChild>
             <Button variant="ghost" size="icon-xs" aria-label="Edit this question" title="Edit" className={ACTION}>
-              <Pencil />
+              <Pencil className="text-edit" />
             </Button>
           </ActionBarPrimitive.Edit>
         </ActionBarPrimitive.Root>
@@ -158,13 +158,13 @@ function Answer() {
         <ActionBarPrimitive.Root hideWhenRunning className="-ml-1.5 flex items-center gap-0.5">
           <ActionBarPrimitive.Copy asChild>
             <Button variant="ghost" size="icon-xs" aria-label="Copy the answer" title="Copy" className={`${ACTION} group/copy`}>
-              <Copy className="group-data-[copied]/copy:hidden" />
-              <Check className="hidden group-data-[copied]/copy:block" />
+              <Copy className="text-edit group-data-[copied]/copy:hidden" />
+              <Check className="hidden text-confirm group-data-[copied]/copy:block" />
             </Button>
           </ActionBarPrimitive.Copy>
           <ActionBarPrimitive.Reload asChild>
             <Button variant="ghost" size="icon-xs" aria-label="Try again" title="Try again" className={ACTION}>
-              <RotateCw />
+              <RotateCw className="text-again" />
             </Button>
           </ActionBarPrimitive.Reload>
           {cost ? <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">{dollars(cost)}</span> : null}
@@ -218,7 +218,7 @@ function Composer() {
         <AuiIf condition={(s) => s.thread.isRunning}>
           <ComposerPrimitive.Cancel asChild>
             <Button size="icon" variant="outline" aria-label="Stop" title="Stop">
-              <Square className="fill-current" />
+              <Square className="fill-current text-remove" />
             </Button>
           </ComposerPrimitive.Cancel>
         </AuiIf>

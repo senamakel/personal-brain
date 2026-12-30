@@ -26,7 +26,7 @@ function Link({ href = '', children }: { href?: string; children?: ReactNode }) 
     <PersonLink id={id} className="underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
       {children}
       {source && <SourceIcon source={source} alone className="ml-1" />}
-      {kind !== 'person:' && <MessageSquareText aria-label=", opens the chat" className="ml-1 inline size-3 align-baseline text-muted-foreground" />}
+      {kind !== 'person:' && <MessageSquareText aria-label=", opens the chat" className="ml-1 inline size-3 align-baseline text-edit" />}
     </PersonLink>
   )
 }
