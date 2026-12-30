@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openDb } from '../db.ts'
-import { maybeSameJson } from '../device/cli.ts'
+import { chatList, maybeSameJson } from '../device/cli.ts'
 import { emptyDeviceBatch } from '../device/types.ts'
 import { addressBook } from '../device/people.ts'
 import { importBatch, runRules } from '../ingest/pipeline.ts'
@@ -458,8 +458,10 @@ test('no key or password gets into a file or the database, and no model may read
   expect(db.prepare("SELECT (SELECT count(*) FROM ai_messages) AS messages, (SELECT count(*) FROM ai_people WHERE source <> 'manual') AS people").get()).toEqual({ messages: 0, people: 0 })
   db.close()
 })
-test('the list of people who may be the same hides secrets in names', () => {
-  const batch = { ...emptyDeviceBatch(), maybeSame: [{ id: 'a', contact: 'b', name: `Ada ghp_${'a1'.repeat(15)}` }] }
+test('the lists of people to look at hide secrets in names', () => {
+  const name = `Ada ghp_${'a1'.repeat(15)}`
+  expect(chatList([{ id: 'a', name, group: false, messages: 1 }], new Set())).toContain('\tAda [secret]\n')
+  const batch = { ...emptyDeviceBatch(), maybeSame: [{ id: 'a', contact: 'b', name }] }
   expect(JSON.parse(maybeSameJson(batch))).toEqual([{ id: 'a', contact: 'b', name: 'Ada [secret]' }])
 })
 test('remembers your addresses from every account', async () => {
