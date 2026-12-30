@@ -177,7 +177,7 @@ test('the follow-up agent cannot reach other chats', async () => {
 test('search finds other word forms and survives FTS syntax', () => {
   expect(searchMessages(db, TODAY, { words: 'Designers" OR (' }).map((m) => m.message_id).sort()).toEqual([1, 2])
   expect(searchMessages(db, TODAY, { words: '' })).toEqual([])
-  expect(searchFacts(db, TODAY, { words: 'time', not: ADA })).toMatchObject([{ person_id: BEN, kind: 'offer', days_ago: 8 }])
+  expect(searchFacts(db, TODAY, { words: 'time', scope: 't', not: ADA })).toMatchObject([{ person_id: BEN, kind: 'offer', days_ago: 8 }])
 })
 
 test('keys, headers and privacy settings', async () => {

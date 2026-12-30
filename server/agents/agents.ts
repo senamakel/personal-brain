@@ -202,7 +202,7 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
   const person = readPerson(db, now, id)
   if (!person) return []
   const { accepted, propose } = proposals(ctx, LIMITS.proposals)
-  const scope = scopeOf(db, id)
+  const scope = scopeOf(db, id)!
   const wanted = person.facts.filter((f) => f.kind === 'need' || f.kind === 'offer')
   const input = {
     person,

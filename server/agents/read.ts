@@ -149,4 +149,4 @@ export function readWorld(db: Db) {
 
 /** The source a person came from. Agents only look at people from the same one. */
 export const scopeOf = (db: Db, person: number) =>
-  (db.prepare('SELECT source FROM people WHERE id = ?').get(person) as { source: string }).source
+  (db.prepare('SELECT source FROM people WHERE id = ?').get(person) as { source: string } | undefined)?.source
