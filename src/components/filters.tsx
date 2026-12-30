@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { setParams, useRoute } from '@/lib/router'
 
 export const SELECT =
-  'h-8 max-w-44 rounded-lg border border-input bg-[#0f1a25] px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring'
+  'h-8 max-w-44 border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring'
 
 /** Searches what is on the page, and keeps it in the address as `q`. */
 export function FilterInput({ label }: { label: string }) {

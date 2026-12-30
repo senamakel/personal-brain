@@ -66,10 +66,10 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
     scene.current?.setGalaxy(galaxy, (s) => {
       if (s.place === 'me') return { color: '#ffffff', size: 19 }
       const signal = signalOf.get(s.id)
-      if (s.place === 'quiet') return { color: '#4a6a94', size: 0.95 * scale }
+      if (s.place === 'quiet') return { color: '#6a6a6a', size: 0.95 * scale }
       const talk = Math.min(Math.log2(1 + people[s.index].messageCount), 6)
       const size = (s.place === 'heard' ? 1.7 : 2.2 + 0.75 * talk) * scale
-      return signal ? { color: SIGNALS[signal].color, size: size + 1.6 } : { color: s.place === 'heard' ? '#5c7fae' : s.topic ? '#9cc4f5' : '#6f8fbb', size }
+      return signal ? { color: SIGNALS[signal].color, size: size + 1.6 } : { color: s.place === 'heard' ? '#7c7c7c' : s.topic ? '#d6d6d6' : '#929292', size }
     })
   }, [galaxy, signalOf, people])
 
@@ -85,7 +85,7 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
       const star = galaxy.byId.get(id)
       if (!star) return []
       const { isMe, name } = people[star.index]
-      return [{ key: id, at: star, lift: isMe ? 16 : 11, content: <span className={cn('text-[11px] text-[#d5e4f5]', (strong || isMe) && 'text-[13px] font-medium text-white')}>{isMe ? 'You' : name}</span> }]
+      return [{ key: id, at: star, lift: isMe ? 16 : 11, content: <span className={cn('text-[11px] text-[#cfcfcf]', (strong || isMe) && 'text-[13px] font-medium text-white')}>{isMe ? 'You' : name}</span> }]
     }
     const me = galaxy.stars.find((s) => s.place === 'me')
     // Those with the most messages are the ones you'd recognise.
@@ -102,7 +102,7 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
         // On the side that faces the camera at first.
         at: { x: r.radius * 0.3, y: 0, z: r.radius * 0.954 },
         lift: 0,
-        content: <span className="text-[10px] text-[#7d99b8]">{r.label}</span>,
+        content: <span className="text-[10px] text-[#8f8f8f]">{r.label}</span>,
       }))),
       ...(selected ? [] : galaxy.constellations.map((c): Tag => ({
         key: `topic ${c.name}`,
@@ -114,9 +114,9 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
             aria-pressed={topic === c.name}
             onClick={() => setTopic(topic === c.name ? null : c.name)}
             className={cn(
-              'pointer-events-auto cursor-pointer rounded-full bg-[#070c13]/60 px-2 py-0.5 text-xs font-medium tracking-wide text-[#9cc4f5] transition-colors hover:bg-white/10 hover:text-white',
+              'pointer-events-auto cursor-pointer bg-[#060606]/70 px-2 py-0.5 text-xs font-medium tracking-wide text-[#ededed] transition-colors hover:bg-white/10 hover:text-white',
               topic === c.name && 'bg-white/10 text-white',
-              topic && topic !== c.name && 'text-[#9cc4f5]/50',
+              topic && topic !== c.name && 'text-[#ededed]/45',
             )}
           >
             {c.name} <span className="font-normal opacity-60">{c.people.length}</span>
@@ -188,7 +188,7 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
           setTopic(null)
         }}
       />
-      <div ref={overlay} className="pointer-events-none absolute inset-0 select-none [text-shadow:0_0_3px_#05080d,0_0_3px_#05080d,0_0_8px_#05080d]">
+      <div ref={overlay} className="pointer-events-none absolute inset-0 select-none [text-shadow:0_0_3px_#060606,0_0_3px_#060606,0_0_8px_#060606]">
         {labels.map((l) => (
           <div key={l.key} className="invisible absolute top-0 left-0 whitespace-nowrap opacity-0 transition-[opacity,visibility] duration-300 motion-reduce:transition-none">
             {l.content}
@@ -197,7 +197,7 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
       </div>
       {tip && tipAt && !tip.isMe && (
         <p
-          className="pointer-events-none absolute top-0 left-0 rounded-lg border border-white/10 bg-[#0a121b]/90 px-2.5 py-1.5 text-xs whitespace-nowrap"
+          className="pointer-events-none absolute top-0 left-0 border border-white/10 bg-popover/95 px-2.5 py-1.5 text-xs whitespace-nowrap"
           style={{ transform: `translate(${tipAt.x}px, ${tipAt.y}px) translate(-50%, calc(-100% - 12px))` }}
         >
           <span className="block font-medium">{tip.name}</span>

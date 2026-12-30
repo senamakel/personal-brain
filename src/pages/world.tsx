@@ -95,7 +95,7 @@ function AddNote({ kind, setKind, field }: AddProps) {
         aria-label="Kind of note"
         value={kind}
         onChange={(e) => setKind(e.target.value)}
-        className="h-10 shrink-0 rounded-xl border border-input bg-[#0f1a25] px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+        className="h-10 shrink-0 border border-input bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
       >
         {[...KINDS, { kind: 'note', name: 'Note' }].map((k) => (
           <option key={k.kind} value={k.kind}>
@@ -108,11 +108,11 @@ function AddNote({ kind, setKind, field }: AddProps) {
         aria-label="New note"
         placeholder="What are you working on? #tags work here"
         enterKeyHint="done"
-        className="h-10 rounded-xl"
+        className="h-10"
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
-      <Button type="submit" size="lg" className="h-10 rounded-xl px-3" aria-label="Add note">
+      <Button type="submit" size="lg" className="h-10 px-3" aria-label="Add note">
         <Plus /> <span className="hidden sm:block">Add</span>
       </Button>
     </form>
@@ -134,14 +134,14 @@ function NoteRow({ note }: { note: NoteType }) {
   return (
     <li
       ref={row}
-      className={cn('flex items-start gap-2.5 rounded-xl px-2', editing && 'my-1 bg-white/5 py-2', note.done && !editing && 'opacity-50')}
+      className={cn('flex items-start gap-2.5 px-2', editing && 'my-1 bg-white/5 py-2', note.done && !editing && 'opacity-50')}
     >
       <input
         type="checkbox"
         aria-label={`Finished: ${note.title}`}
         checked={note.done}
         onChange={(e) => void updateNote(note.id, { done: e.target.checked })}
-        className={cn('mt-2.5 size-4 shrink-0 accent-[#4aa3ff] focus-visible:outline-2 focus-visible:outline-ring', editing && 'mt-2')}
+        className={cn('mt-2.5 size-4 shrink-0 accent-foreground focus-visible:outline-2 focus-visible:outline-ring', editing && 'mt-2')}
       />
       {editing ? (
         <NoteEditor note={note} onClose={close} />
@@ -207,7 +207,7 @@ function NoteEditor({ note, onClose }: { note: NoteType; onClose: () => void }) 
         value={body}
         onChange={(e) => setBody(e.target.value)}
         onBlur={() => void save()}
-        className="field-sizing-content max-h-60 min-h-16 w-full rounded-lg border border-input bg-input/30 px-2.5 py-1.5 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+        className="field-sizing-content max-h-60 min-h-16 w-full border border-input bg-input/30 px-2.5 py-1.5 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
       />
       <PropsEditor on="NOTE" id={note.id} props={note.props} name={note.title} />
       <Button

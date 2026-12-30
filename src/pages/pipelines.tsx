@@ -93,7 +93,7 @@ function Lanes({ pipelines }: { pipelines: Pipeline[] }) {
           </div>
           <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {planned.map((p) => (
-              <li key={p.source} className="flex flex-col gap-2 rounded-2xl border border-dashed border-white/10 px-5 py-4 text-muted-foreground">
+              <li key={p.source} className="flex flex-col gap-2 border border-dashed border-white/10 px-5 py-4 text-muted-foreground">
                 <p className="flex items-baseline justify-between text-sm">
                   {p.label} <span className="text-xs">Planned</span>
                 </p>
@@ -130,12 +130,12 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
   const selected = stages.find((s) => s.key === open)
   const active = status === 'active'
   return (
-    <section aria-label={label} className={cn(CARD, 'overflow-hidden', inScope && 'border-[#4aa3ff]/50 shadow-[0_0_40px_-12px_#4aa3ff80]')}>
+    <section aria-label={label} className={cn(CARD, 'overflow-hidden', inScope && 'border-foreground/50 shadow-[0_0_40px_-12px_#4aa3ff80]')}>
       <div className="flex flex-col gap-4 p-4 md:p-5 xl:flex-row xl:items-center xl:gap-6">
         <header className="xl:w-52 xl:shrink-0">
           <div className="flex items-center gap-2.5">
             <h2 className="text-lg font-semibold tracking-tight">{label}</h2>
-            <span className={cn('rounded-full px-2 py-0.5 text-xs', active ? 'bg-[#4aa3ff]/15 text-[#a9d2ff]' : 'bg-white/[0.07] text-muted-foreground')}>
+            <span className={cn(' px-2 py-0.5 text-xs', active ? 'bg-foreground/15 text-foreground' : 'bg-white/[0.07] text-muted-foreground')}>
               {active ? 'Active' : 'Ready'}
             </span>
           </div>
@@ -148,7 +148,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
               <CopyCommand command={command} />
             </div>
           )}
-          {inScope && <p className="mt-1 text-xs text-[#a9d2ff]">Your current scope</p>}
+          {inScope && <p className="mt-1 text-xs text-foreground">Your current scope</p>}
         </header>
         <ol className="flex min-w-0 flex-1 flex-col md:flex-row">
           {stages.map((s, i) => (
@@ -170,7 +170,7 @@ const Pipe = ({ flowing }: { flowing: boolean }) => (
     aria-hidden
     className={cn(
       'relative ml-7 h-5 w-0.5 shrink-0 self-start bg-white/10 md:ml-0 md:h-0.5 md:w-6 md:self-center lg:w-9',
-      flowing && 'bg-[#4aa3ff]/35',
+      flowing && 'bg-foreground/35',
     )}
   >
     {flowing &&
@@ -178,7 +178,7 @@ const Pipe = ({ flowing }: { flowing: boolean }) => (
         <span
           key={delay}
           style={{ animationDelay: `${delay}s` }}
-          className="absolute -top-0.5 -left-0.5 size-1.5 rounded-full bg-[#a9d2ff] opacity-0 shadow-[0_0_8px_2px_#4aa3ff] [--from:0_0] [--to:0_16px] motion-safe:animate-[flow_1.6s_linear_infinite] md:[--to:20px_0] lg:[--to:32px_0]"
+          className="absolute -top-0.5 -left-0.5 size-1.5 bg-foreground opacity-0 shadow-[0_0_8px_2px_#4aa3ff] [--from:0_0] [--to:0_16px] motion-safe:animate-[flow_1.6s_linear_infinite] md:[--to:20px_0] lg:[--to:32px_0]"
         />
       ))}
   </span>
@@ -194,19 +194,19 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
       aria-expanded={open}
       onClick={() => setParams({ source: pipeline.source, stage: open ? 'none' : stage.key }, true)}
       className={cn(
-        'flex min-w-0 flex-1 flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition-colors hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-ring',
-        open && 'border-[#4aa3ff]/60 bg-[#4aa3ff]/10 hover:border-[#4aa3ff]/60 hover:bg-[#4aa3ff]/15',
+        'flex min-w-0 flex-1 flex-col gap-2 border border-white/10 bg-white/[0.03] p-3 text-left transition-colors hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-ring',
+        open && 'border-foreground/60 bg-foreground/10 hover:border-foreground/60 hover:bg-foreground/15',
       )}
     >
       <span className="flex w-full items-center gap-2 text-sm font-medium">
         <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate">{stage.label}</span>
-        {finished && <Check aria-label="Up to date" className="ml-auto size-3.5 shrink-0 text-[#8cc4ff]" />}
+        {finished && <Check aria-label="Up to date" className="ml-auto size-3.5 shrink-0 text-foreground" />}
       </span>
-      <span aria-hidden className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full">
-        {stage.done > 0 && <span className="rounded-full bg-[#4aa3ff]" style={{ flexGrow: stage.done }} />}
-        {stage.failed > 0 && <span className="min-w-1.5 rounded-full bg-destructive" style={{ flexGrow: stage.failed }} />}
-        {(stage.pending > 0 || all === 0) && <span className="min-w-1.5 rounded-full bg-[#4aa3ff]/20" style={{ flexGrow: stage.pending || 1 }} />}
+      <span aria-hidden className="flex h-1.5 w-full gap-0.5 overflow-hidden">
+        {stage.done > 0 && <span className="bg-foreground" style={{ flexGrow: stage.done }} />}
+        {stage.failed > 0 && <span className="min-w-1.5 bg-destructive" style={{ flexGrow: stage.failed }} />}
+        {(stage.pending > 0 || all === 0) && <span className="min-w-1.5 bg-foreground/20" style={{ flexGrow: stage.pending || 1 }} />}
       </span>
       <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground md:flex-col">
         {all === 0 ? (
@@ -263,7 +263,7 @@ function StageDetail({ stage, source, command }: { stage: Stage; source: string;
       </div>
       <ul aria-label={`Tools in ${stage.label}`} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {stage.tools.map((t) => (
-          <li key={t.name} className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-white/[0.07] bg-card p-3.5 text-sm">
+          <li key={t.name} className="flex min-w-0 flex-col gap-1.5 border border-white/[0.07] bg-card p-3.5 text-sm">
             <p className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 font-medium break-words">{t.name}</span>
               <span className="shrink-0 text-xs text-muted-foreground capitalize">{t.kind}</span>
@@ -294,7 +294,7 @@ const Counts = ({ done, pending, failed, output, unit, outputUnit }: CountProps)
 
 const JOB_STATUS: Record<string, { name: string; icon?: LucideIcon; className: string }> = {
   queued: { name: 'Waiting', className: 'text-muted-foreground' },
-  running: { name: 'Running', className: 'text-[#a9d2ff]' },
+  running: { name: 'Running', className: 'text-foreground' },
   done: { name: 'Done', icon: Check, className: 'text-muted-foreground' },
   failed: { name: 'Failed', icon: X, className: 'text-destructive' },
 }
@@ -315,7 +315,7 @@ function Jobs({ source }: { source: string }) {
           const jobs = recentJobs.filter((j) => !onlyFailed || j.status === 'failed')
           if (jobs.length === 0) return <Note>{onlyFailed ? 'None of the latest jobs failed.' : 'No jobs yet. They are queued as messages are read.'}</Note>
           return (
-            <div className="max-h-96 overflow-y-auto rounded-xl border border-white/[0.07] bg-card [scrollbar-width:thin]" tabIndex={0} role="region" aria-label="Latest jobs">
+            <div className="max-h-96 overflow-y-auto border border-white/[0.07] bg-card [scrollbar-width:thin]" tabIndex={0} role="region" aria-label="Latest jobs">
               <table className="w-full table-fixed text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-card text-xs text-muted-foreground">
                   <tr>
@@ -334,7 +334,7 @@ function Jobs({ source }: { source: string }) {
                       <tr key={j.id} className="border-t border-white/5 align-top">
                         <td className="py-2 pr-2 pl-4">
                           <span className={cn('flex items-center gap-1.5', className)}>
-                            {Icon ? <Icon aria-hidden className="size-3.5" /> : <span aria-hidden className={cn('mx-1 size-1.5 rounded-full bg-current', j.status === 'running' && 'motion-safe:animate-pulse')} />}
+                            {Icon ? <Icon aria-hidden className="size-3.5" /> : <span aria-hidden className={cn('mx-1 size-1.5 bg-current', j.status === 'running' && 'motion-safe:animate-pulse')} />}
                             {name}
                           </span>
                         </td>
@@ -374,7 +374,7 @@ function CopyCommand({ command }: { command: string }) {
     }
   }
   return (
-    <span className="flex w-fit max-w-full items-center gap-1 rounded-lg bg-white/5 py-1 pr-1 pl-3">
+    <span className="flex w-fit max-w-full items-center gap-1 bg-white/5 py-1 pr-1 pl-3">
       <code className="min-w-0 font-mono text-xs break-words">{command}</code>
       <Button variant="ghost" size="icon-xs" aria-label={copied ? 'Copied' : `Copy ${command}`} onClick={() => void copy()}>
         {copied ? <Check /> : <Copy />}

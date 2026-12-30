@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Brain, Lightbulb, Menu, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Users, Workflow, X } from 'lucide-react'
+import { Lightbulb, Menu, Orbit, PanelLeftClose, PanelLeftOpen, Radio, Target, Users, Workflow, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { GlobalSearch } from '@/components/global-search'
 import { ScopeSwitcher } from '@/components/scope-switcher'
@@ -9,11 +9,11 @@ import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
 export const PAGES = [
-  { path: '', name: 'Overview', icon: Brain },
+  { path: '', name: 'Overview', icon: Orbit },
   { path: 'insights', name: 'Insights', icon: Lightbulb },
   { path: 'people', name: 'People', icon: Users },
   { path: 'signals', name: 'Signals', icon: Radio },
-  { path: 'world', name: 'My world', icon: Orbit },
+  { path: 'world', name: 'My world', icon: Target },
   { path: 'pipelines', name: 'Pipelines', icon: Workflow },
 ]
 
@@ -27,11 +27,11 @@ function Nav({ current, compact }: { current: string; compact?: boolean }) {
           aria-current={path === current ? 'page' : undefined}
           title={compact ? name : undefined}
           className={cn(
-            'flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring',
+            'flex h-9 items-center gap-3 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring',
             path === current && 'bg-white/[0.08] text-foreground',
           )}
         >
-          <Icon className={cn('size-[18px] shrink-0', path === current && 'text-[#4aa3ff]')} />
+          <Icon className={cn('size-[18px] shrink-0', path === current && 'text-foreground')} />
           <span className={cn(compact && 'sr-only')}>{name}</span>
         </a>
       ))}
@@ -41,7 +41,7 @@ function Nav({ current, compact }: { current: string; compact?: boolean }) {
 
 const Brand = () => (
   <span className="flex items-center gap-2.5 text-sm font-semibold whitespace-nowrap">
-    <span aria-hidden className="size-2.5 rounded-full bg-[#4aa3ff] shadow-[0_0_14px_3px_#4aa3ff80]" />
+    <span aria-hidden className="size-2 bg-foreground" />
     Personal Brain
   </span>
 )
@@ -88,9 +88,9 @@ export function Shell({ current, children }: { current: string; children: ReactN
   const error = useBrain((s) => s.error)
   return (
     <div className="flex h-dvh">
-      <aside className={cn('hidden shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-[#090e15] p-3 transition-[width] md:flex', wide ? 'w-52' : 'w-[67px]')}>
+      <aside className={cn('hidden shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 transition-[width] md:flex', wide ? 'w-52' : 'w-[59px]')}>
         <div className="flex h-10 items-center overflow-hidden pl-3.5">
-          {wide ? <Brand /> : <span aria-hidden className="size-2.5 rounded-full bg-[#4aa3ff] shadow-[0_0_14px_3px_#4aa3ff80]" />}
+          {wide ? <Brand /> : <span aria-hidden className="size-2 bg-foreground" />}
         </div>
         <Nav current={current} compact={!wide} />
         <Button
@@ -104,19 +104,19 @@ export function Shell({ current, children }: { current: string; children: ReactN
         </Button>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative z-30 flex h-16 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-[#090e15] px-3 md:justify-between md:px-6">
+        <div className="relative z-30 flex h-12 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-background px-3 md:justify-between md:px-3">
           <PhoneMenu current={current} />
           <GlobalSearch />
           <ScopeSwitcher />
         </div>
         {/* A page starts at its top, so each gets its own scroll container. */}
         <main key={current} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
-          <div className="mx-auto flex max-w-[1500px] flex-col gap-4 p-3 pb-10 md:gap-5 md:p-6">{children}</div>
+          <div className="mx-auto flex max-w-[1500px] flex-col gap-2 p-2 pb-10 md:p-3">{children}</div>
         </main>
       </div>
       {/* Above everything, because the drawer covers most of a phone. */}
       {error && (
-        <div role="alert" className="fixed inset-x-3 top-3 z-[60] mx-auto flex max-w-lg items-center gap-3 rounded-xl border border-destructive/40 bg-[#2a1418] py-2 pr-2 pl-4 text-sm shadow-2xl shadow-black/60">
+        <div role="alert" className="fixed inset-x-3 top-3 z-[60] mx-auto flex max-w-lg items-center gap-3 border border-destructive/40 bg-[#2a1418] py-2 pr-2 pl-4 text-sm shadow-2xl shadow-black/60">
           <p className="min-w-0 flex-1 break-words">{error}</p>
           <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => useBrain.setState({ error: null })}>
             <X />

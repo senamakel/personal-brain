@@ -58,7 +58,7 @@ export function Insights() {
         </Answer>
       </div>
       {moved && (
-        <div role="status" className="fixed inset-x-3 bottom-4 z-30 mx-auto flex max-w-md items-center gap-3 rounded-xl border border-white/10 bg-popover py-2 pr-2 pl-4 text-sm shadow-2xl shadow-black/60">
+        <div role="status" className="fixed inset-x-3 bottom-4 z-30 mx-auto flex max-w-md items-center gap-3 border border-white/10 bg-popover py-2 pr-2 pl-4 text-sm shadow-2xl shadow-black/60">
           <p className="min-w-0 flex-1 truncate">
             {moved.to === null ? 'Reopened' : moved.to === 'done' ? 'Done' : 'Dismissed'}: {moved.insight.title}
           </p>

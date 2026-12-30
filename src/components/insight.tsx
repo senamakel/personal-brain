@@ -16,7 +16,7 @@ export const People = ({ people }: { people: PersonRef[] }) =>
   people.map((p, i) => (
     <span key={p.id}>
       {i > 0 && ' and '}
-      <PersonLink id={p.id} className="text-[#8cc4ff] hover:underline">
+      <PersonLink id={p.id} className="text-foreground hover:underline">
         {p.name}
       </PersonLink>
     </span>
@@ -53,7 +53,7 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
           <h3 className="font-medium text-pretty break-words">{title}</h3>
           <p className="mt-0.5 max-w-3xl text-sm text-pretty break-words text-muted-foreground">{body}</p>
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="rounded-md bg-white/[0.07] px-1.5 py-0.5 text-foreground">{typeName(createdBy)}</span>
+            <span className="bg-white/[0.07] px-1.5 py-0.5 text-foreground">{typeName(createdBy)}</span>
             {people.length > 0 && (
               <span>
                 <People people={people} />
@@ -87,13 +87,13 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="flex items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <ChevronDown className={cn('size-3.5 transition-transform', !open && '-rotate-90')} />
           {messageIds.length ? `${plural(messageIds.length, 'message')} behind this` : 'Tags and properties'}
         </button>
         {open && (
-          <div className="mt-3 grid gap-5 rounded-xl bg-white/[0.03] p-4 lg:grid-cols-[1fr_18rem]">
+          <div className="mt-3 grid gap-5 bg-white/[0.03] p-4 lg:grid-cols-[1fr_18rem]">
             <div className="flex min-w-0 flex-col gap-4">
               {messageIds.length === 0 && <Note>No messages are linked to this one.</Note>}
               {messageIds.length > 0 && people.map((p) => <Evidence key={p.id} person={p} ids={messageIds} />)}

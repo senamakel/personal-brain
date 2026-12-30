@@ -5,7 +5,7 @@ import { sourceName } from '@/lib/format'
 import { hrefTo } from '@/lib/router'
 import { useBrain } from '@/store'
 
-const ITEM = 'flex cursor-default items-center gap-3 rounded-lg px-2.5 py-2 text-sm outline-none data-highlighted:bg-white/10'
+const ITEM = 'flex cursor-default items-center gap-3 px-2.5 py-2 text-sm outline-none data-highlighted:bg-white/10'
 
 export function ScopeSwitcher() {
   const scopes = useBrain((s) => s.scopes)
@@ -15,14 +15,14 @@ export function ScopeSwitcher() {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <Button variant="outline" className="h-10 max-w-44 rounded-xl px-3" aria-label={`Scope: ${name}`}>
+        <Button variant="outline" className="h-10 max-w-44 px-3" aria-label={`Scope: ${name}`}>
           <Layers className="text-muted-foreground" />
           <span className="hidden truncate sm:block">{name}</span>
           <ChevronDown className="text-muted-foreground" />
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 max-h-[70dvh] w-64 overflow-y-auto rounded-xl border border-white/10 bg-popover p-1.5 shadow-2xl shadow-black/60">
+        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 max-h-[70dvh] w-64 overflow-y-auto border border-white/10 bg-popover p-1.5 shadow-2xl shadow-black/60">
           <DropdownMenu.RadioGroup value={scope ?? ''} onValueChange={(value) => setScope(value || null)}>
             {[{ name: '', people: scopes.reduce((sum, s) => sum + s.people, 0) }, ...scopes].map((s) => (
               <DropdownMenu.RadioItem key={s.name} value={s.name} className={ITEM}>

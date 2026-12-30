@@ -82,7 +82,7 @@ const geometryOf = (a: ReturnType<typeof attributes>) => {
 function dust(arms: number) {
   const a = attributes(DUST + CLOUDS)
   const color = new Color()
-  const [core, middle, rim] = [new Color('#dfeaff'), new Color('#4d86e0'), new Color('#7a58d6')]
+  const [core, middle, rim] = [new Color('#ffffff'), new Color('#a8a8a8'), new Color('#6e6e6e')]
   for (let i = 0; i < DUST + CLOUDS; i++) {
     const id = String(i)
     const cloud = i >= DUST
@@ -118,9 +118,9 @@ const ringSegments = (rings: Ring[]) =>
       return { a: point(i), b: point(i + 0.5), color: RING, from: 1, to: 1 }
     }),
   )
-const RING = new Color('#25405c')
-const LINE = new Color('#7fb2e8')
-const ARC = new Color('#e6f4ff')
+const RING = new Color('#3a3a3a')
+const LINE = new Color('#c4c4c4')
+const ARC = new Color('#ffffff')
 
 export type Look = { color: string; size: number }
 export type Focus = { lit: Set<string> | null; selected: string | null; topic: string | null }
@@ -129,7 +129,7 @@ export type Intro = { a: string; b: string }
 /** The three.js side of the galaxy. React decides what is in it and what is lit; this draws it. */
 export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: () => void) {
   const renderer = new WebGLRenderer({ canvas, antialias: true })
-  renderer.setClearColor('#070c13')
+  renderer.setClearColor('#060606')
   const scene = new Scene()
   const camera = new PerspectiveCamera(FOV, 1, 1, 2000)
   const controls = new OrbitControls(camera, canvas)

@@ -41,7 +41,7 @@ export function PersonDrawer({ id }: { id: string | null }) {
           }}
           // Clicking someone else on the page switches to them instead of closing.
           onInteractOutside={(e) => e.preventDefault()}
-          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-white/10 bg-[#0b131c] shadow-2xl shadow-black/60 outline-none motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-right-8 motion-safe:fade-in md:w-[460px]"
+          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-white/10 bg-popover shadow-2xl shadow-black/60 outline-none motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-right-8 motion-safe:fade-in md:w-[460px]"
         >
           {id !== null && <Body key={id} id={id} />}
         </Dialog.Content>
@@ -155,7 +155,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           </div>
           {person.messages.length < person.messageCount &&
             (onMore ? (
-              <button type="button" onClick={onMore} className={`${LINK} mt-2 text-[#8cc4ff]`}>
+              <button type="button" onClick={onMore} className={`${LINK} mt-2 text-foreground`}>
                 Show older messages
               </button>
             ) : (

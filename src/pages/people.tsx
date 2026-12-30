@@ -45,7 +45,7 @@ export function People() {
       <button
         type="button"
         onClick={() => setParams({ sort: key === 'RECENT' ? null : key, page: null })}
-        className={cn('inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring', sort === key && 'text-foreground')}
+        className={cn('inline-flex items-center gap-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring', sort === key && 'text-foreground')}
       >
         {name}
         {sort === key && <ArrowDown className={cn('size-3', key === 'NAME' && 'rotate-180')} />}
@@ -111,7 +111,7 @@ export function People() {
                         <td className="hidden px-2 lg:table-cell">
                           <span className="flex max-h-6 flex-wrap gap-1.5 overflow-hidden">
                             {p.tags.map((t) => (
-                              <span key={t} className="max-w-32 truncate rounded-full bg-white/10 px-2 py-0.5 text-xs">
+                              <span key={t} className="max-w-32 truncate bg-white/10 px-2 py-0.5 text-xs">
                                 #{t}
                               </span>
                             ))}

@@ -91,7 +91,7 @@ export function GlobalSearch() {
             key: 'all',
             group: 'People',
             run: finish(() => void (location.hash = hrefTo('people', byTag ? { tag: filter.tag! } : { q: search.trim() }))),
-            content: <span className="text-[#8cc4ff]">See all {page.total.toLocaleString('en')} people</span>,
+            content: <span className="text-foreground">See all {page.total.toLocaleString('en')} people</span>,
           },
         ]
       : []),
@@ -137,7 +137,7 @@ export function GlobalSearch() {
         aria-activedescendant={showing && current >= 0 ? `search-${current}` : undefined}
         autoComplete="off"
         placeholder="Search people, messages, #tags"
-        className="h-10 rounded-xl pl-9"
+        className="h-10 pl-9"
         value={search}
         onFocus={() => setOpen(true)}
         onChange={(e) => setSearch(e.target.value)}
@@ -153,7 +153,7 @@ export function GlobalSearch() {
         hidden={!showing}
         // Keeps the focus in the field, so a click isn't lost to its blur.
         onMouseDown={(e) => e.preventDefault()}
-        className="absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[min(28rem,60dvh)] overflow-y-auto rounded-xl border border-white/10 bg-popover p-1.5 text-sm shadow-2xl shadow-black/60 max-sm:fixed max-sm:inset-x-3 max-sm:top-16"
+        className="absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[min(28rem,60dvh)] overflow-y-auto border border-white/10 bg-popover p-1.5 text-sm shadow-2xl shadow-black/60 max-sm:fixed max-sm:inset-x-3 max-sm:top-16"
       >
         {options.length === 0 && <p className="px-2.5 py-2 text-muted-foreground">{nothing}</p>}
         {options.map((o, i) => (
@@ -170,7 +170,7 @@ export function GlobalSearch() {
               ref={i === current ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onClick={o.run}
               onMouseMove={() => i !== current && setActive(i)}
-              className={cn('cursor-default rounded-lg px-2.5 py-1.5', i === current && 'bg-white/10')}
+              className={cn('cursor-default px-2.5 py-1.5', i === current && 'bg-white/10')}
             >
               {o.content}
             </div>
