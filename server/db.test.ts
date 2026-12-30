@@ -96,22 +96,3 @@ test('a migration that arrives after a later one has run is still applied, once'
     rmSync(dir, { recursive: true })
   }
 })
-
-test('imports are added whether or not the migrations before them are there', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'brain-'))
-  try {
-    const path = join(dir, 'brain.db')
-    const folder = new URL('./migrations/', import.meta.url)
-    const old = new DatabaseSync(path)
-    for (const file of readdirSync(folder).filter((f) => f < '006').sort()) old.exec(readFileSync(new URL(file, folder), 'utf8'))
-    old.exec("PRAGMA user_version = 5; INSERT INTO people (name, source, external_id) VALUES ('Ada', 'telegram', 'a')")
-    old.close()
-    openDb(path).close()
-    const db = openDb(path)
-    expect(db.prepare('SELECT name FROM migrations ORDER BY name').all().map((m) => m.name)).toEqual(readdirSync(folder).sort())
-    expect(db.prepare('SELECT (SELECT count(*) FROM imports) AS imports, (SELECT count(*) FROM people) AS people').get()).toEqual({ imports: 0, people: 1 })
-    db.close()
-  } finally {
-    rmSync(dir, { recursive: true })
-  }
-})

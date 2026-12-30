@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from '../db.ts'
 import { importFile } from './record.ts'
@@ -72,4 +73,18 @@ test('notes count too, even from a reader whose source is not in the catalog', (
   expect(db.prepare('SELECT source, people, messages, notes FROM imports ORDER BY id').all()).toEqual([
     { source: 'whatsapp', people: 1, messages: 1, notes: 0 }, { source: 'journal', people: 0, messages: 0, notes: 1 },
   ])
+})
+
+test('imports are added whether or not the migrations before them are there', () => {
+  const path = join(dir, 'brain.db')
+  const folder = new URL('../migrations/', import.meta.url)
+  const old = new DatabaseSync(path)
+  for (const file of readdirSync(folder).filter((f) => f < '006').sort()) old.exec(readFileSync(new URL(file, folder), 'utf8'))
+  old.exec("PRAGMA user_version = 5; INSERT INTO people (name, source, external_id) VALUES ('Ada', 'telegram', 'a')")
+  old.close()
+  openDb(path).close()
+  const upgraded = openDb(path)
+  expect(upgraded.prepare('SELECT name FROM migrations ORDER BY name').all().map((m) => m.name)).toEqual(readdirSync(folder).sort())
+  expect(upgraded.prepare('SELECT (SELECT count(*) FROM imports) AS imports, (SELECT count(*) FROM people) AS people').get()).toEqual({ imports: 0, people: 1 })
+  upgraded.close()
 })
