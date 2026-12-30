@@ -9,7 +9,14 @@ import { basicAuth, langfuseConfig } from './langfuse.ts'
 // sent in the background, and without Langfuse all of it does nothing.
 
 /** What a trace is about. Ids only: no names, so that a list of traces says nothing about anyone. */
-export type TraceInfo = { stage: 'extract' | 'agents'; source: string; personId: number; jobId?: number }
+export type TraceInfo = {
+  stage: 'extract' | 'agents' | 'chat'
+  source: string
+  personId?: number
+  jobId?: number
+  /** The row of chat_usage that pays for it */
+  chatUsageId?: number
+}
 export type CallResult = { output?: unknown; inputTokens?: number; outputTokens?: number; cost?: number }
 export type Call = {
   done: (result: CallResult) => void
@@ -24,7 +31,7 @@ export type Trace = {
   end: (error?: unknown) => void
 }
 type Observation = LangfuseAgent | LangfuseChain | LangfuseGeneration
-/** Model usage of one job that has safely arrived in Langfuse. */
+/** Model usage of one job, or one chat answer, that has safely arrived in Langfuse. */
 export type Arrived = { jobId: number; tokens: number; cost: number }
 
 const TIMEOUT_S = 5
@@ -110,10 +117,11 @@ function jobUsage({ attributes }: ReadableSpan): Arrived[] {
 /** Starts a trace. It groups the calls made for one job, or for one piece of a chat. */
 export function startTrace(name: string, info: TraceInfo): Trace {
   if (!processor) return NO_TRACE
-  const { stage, source, personId, jobId } = info
+  const { stage, source, personId, jobId, chatUsageId } = info
+  const paidBy = jobId ?? chatUsageId
   // Langfuse filters and groups on these per call, so every observation carries them.
   const shared = { 'langfuse.trace.name': name, 'langfuse.trace.tags': [`source:${source}`, `stage:${stage}`] }
-  const metadata = { stage, source, personId, ...(jobId && { jobId }) }
+  const metadata = { stage, source, ...(personId && { personId }), ...(jobId && { jobId }), ...(chatUsageId && { chatUsageId }) }
   const mark = <T extends Observation>(o: T) => {
     o.otelSpan.setAttributes(shared)
     return o
@@ -132,7 +140,7 @@ export function startTrace(name: string, info: TraceInfo): Trace {
           costDetails: { total: cost ?? 0 },
           metadata: { costReported: cost !== undefined },
         })
-        if (jobId) o.otelSpan.setAttributes({ 'brain.job': jobId, 'brain.tokens': total, 'brain.cost': cost ?? 0 })
+        if (paidBy) o.otelSpan.setAttributes({ 'brain.job': paidBy, 'brain.tokens': total, 'brain.cost': cost ?? 0 })
       }
       return {
         done: (result) => {
