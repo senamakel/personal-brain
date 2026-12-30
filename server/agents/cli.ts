@@ -1,0 +1,100 @@
+import { parseArgs } from 'node:util'
+import { Worker } from 'node:worker_threads'
+import { openDb } from '../db.ts'
+import { createModel } from './model.ts'
+import { countJobs, enqueueExisting } from './queue.ts'
+import type { Report, ThreadOptions } from './thread.ts'
+
+const USAGE = `Usage: pnpm worker [options]
+
+Runs the agents on the jobs "pnpm ingest" queued. Keeps waiting for more until you stop it.
+
+  --once             Stop when the queue is empty
+  --limit <n>        Start at most n jobs
+  --concurrency <n>  Jobs to run at the same time (default 4)
+  --enqueue          First queue everyone the agents haven't looked at yet
+  --verbose          Print what the critic rejected, and why`
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      once: { type: 'boolean', default: false },
+      limit: { type: 'string', default: '2000000000' },
+      concurrency: { type: 'string', default: '4' },
+      enqueue: { type: 'boolean' },
+      verbose: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  })
+  if (values.help) return console.log(USAGE)
+  const positive = (name: 'limit' | 'concurrency', max: number) => {
+    const n = Number(values[name])
+    if (!(Number.isInteger(n) && n > 0 && n <= max)) throw new Error(`--${name} must be a whole number from 1 to ${max}`)
+    return n
+  }
+  const limit = positive('limit', 2_000_000_000)
+  const concurrency = positive('concurrency', 32)
+
+  const db = openDb()
+  if (values.enqueue) console.log(`Queued ${enqueueExisting(db)} jobs`)
+  const model = createModel()
+  if (!model) throw new Error('Set OPENROUTER_API_KEY, or LLM_BASE_URL for a local model')
+  console.log(`${countJobs(db).queued} jobs waiting, using ${model.model}`)
+
+  const budget = new Int32Array(new SharedArrayBuffer(4))
+  budget[0] = limit
+  const total = { jobs: 0, insights: 0, rejected: 0, errors: 0, tokens: 0, cost: 0 }
+  let fatal = ''
+
+  const workerData: ThreadOptions = { once: values.once, budget }
+  const threads = Array.from({ length: Math.min(concurrency, limit) }, () => new Worker(new URL('./thread.ts', import.meta.url), { workerData }))
+  const stopAll = () => threads.forEach((t) => t.postMessage('stop'))
+  const onSignal = () => {
+    console.log('\nStopping. Unfinished jobs go back in the queue.')
+    stopAll()
+  }
+  // Only once, so a second Ctrl-C kills it.
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
+
+  await Promise.all(
+    threads.map(
+      (thread) =>
+        new Promise<void>((resolve) => {
+          thread.on('message', (r: Report) => {
+            total.jobs++
+            total.insights += r.insights
+            total.rejected += r.rejected.length
+            total.tokens += r.usage.tokens
+            total.cost += r.usage.cost
+            if (r.error) total.errors++
+            console.log(`${r.kind} for person ${r.personId}: ${r.error ? `failed, ${r.error}` : `${r.insights} insights, ${r.rejected.length} rejected`}`)
+            if (values.verbose) for (const reason of r.rejected) console.log(`  rejected ${reason}`)
+            if (r.fatal && !fatal) {
+              fatal = r.error!
+              stopAll()
+            }
+          })
+          // Its job is picked up again once the lease runs out.
+          thread.on('error', (err) => {
+            total.errors++
+            console.error('A worker thread crashed:', err)
+          })
+          thread.on('exit', () => resolve())
+        }),
+    ),
+  )
+
+  const { queued, failed } = countJobs(db)
+  console.log(
+    `Done: ${total.jobs} jobs, ${total.insights} new insights, ${total.rejected} rejected, ${total.errors} errors, ` +
+      `${total.tokens} tokens, $${total.cost.toFixed(4)}. ${queued} jobs waiting, ${failed} failed.`,
+  )
+  if (fatal) throw new Error(`Stopped: ${fatal}`)
+  if (total.errors) process.exitCode = 1
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err)
+  process.exitCode = 1
+})
