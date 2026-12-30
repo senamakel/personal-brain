@@ -17,7 +17,7 @@ const TRIGGERS: Record<string, JobKind[]> = {
   offer: ['matchmaker', 'follow-up'],
   plan: ['follow-up'],
 }
-export const iWroteTo = (person: string) => `EXISTS (SELECT 1 FROM messages WHERE person_id = ${person} AND from_me = 1)`
+export const iWroteTo = (person: string) => `EXISTS (SELECT 1 FROM direct_messages WHERE person_id = ${person} AND from_me = 1)`
 /**
  * Introductions are for people you have written to, plus those the second look found interesting.
  * Nearly everyone else is a cold pitch, which looks just like an offer worth passing on.
@@ -26,8 +26,11 @@ export const worthMatching = (person: string) => `(${iWroteTo(person)} OR EXISTS
   SELECT 1 FROM insight_people JOIN insights i ON i.id = insight_id WHERE insight_people.person_id = ${person} AND i.created_by = 'second-look'))`
 const kindsFor = (job: JobKind) => Object.keys(TRIGGERS).filter((k) => TRIGGERS[k].includes(job))
 
-/** Queues the agents interested in a new fact. A job that is already waiting covers it. */
-export function enqueueFor(db: Db, personId: number, factKind: string, now = Date.now()) {
+/**
+ * Queues the agents interested in a new fact. A job that is already waiting covers it. What somebody wrote in a
+ * group is not addressed to you, so there is nothing to follow up on.
+ */
+export function enqueueFor(db: Db, personId: number, factKind: string, { now = Date.now(), group = false } = {}) {
   const upsert = db.prepare(`
     INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE ?1 <> 'matchmaker' OR ${worthMatching('?2')}
     ON CONFLICT (kind, person_id) DO UPDATE SET
@@ -38,7 +41,7 @@ export function enqueueFor(db: Db, personId: number, factKind: string, now = Dat
       status = CASE status WHEN 'running' THEN 'running' ELSE 'queued' END,
       updated_at = CURRENT_TIMESTAMP
     WHERE status <> 'queued'`)
-  for (const kind of TRIGGERS[factKind] ?? []) upsert.run(kind, personId, now)
+  for (const kind of TRIGGERS[factKind] ?? []) if (!(group && kind === 'follow-up')) upsert.run(kind, personId, now)
 }
 
 /**
@@ -51,20 +54,20 @@ export function enqueueExisting(db: Db, now = Date.now()) {
       db
         .prepare(
           `INSERT INTO jobs (kind, person_id, run_at)
-           SELECT ?1, p.id, ?2 FROM people p JOIN messages m ON m.person_id = p.id
+           SELECT ?1, p.id, ?2 FROM people p JOIN direct_messages m ON m.person_id = p.id
            WHERE NOT (p.source = 'manual' AND p.external_id IS 'me') AND ${relevant}
            GROUP BY p.id ORDER BY max(m.sent_at) DESC
            ON CONFLICT (kind, person_id) DO UPDATE SET
              status = 'queued', run_at = excluded.run_at, attempts = 0, error = NULL, updated_at = CURRENT_TIMESTAMP
            WHERE status = 'failed' OR (status = 'done'
-             AND EXISTS (SELECT 1 FROM messages WHERE person_id = jobs.person_id AND extracted_at > jobs.updated_at))`,
+             AND EXISTS (SELECT 1 FROM ${kind === 'follow-up' ? 'direct_messages' : 'messages'} WHERE person_id = jobs.person_id AND extracted_at > jobs.updated_at))`,
         )
         .run(kind, now).changes,
     )
   const hasFact = (job: JobKind) =>
     `EXISTS (SELECT 1 FROM facts WHERE person_id = p.id AND kind IN (${kindsFor(job).map((k) => `'${k}'`).join(', ')}))`
   // Loose ends don't always leave a fact behind, so anyone who ever wrote to me counts.
-  const wroteToMe = 'EXISTS (SELECT 1 FROM messages WHERE person_id = p.id AND from_me = 0)'
+  const wroteToMe = 'EXISTS (SELECT 1 FROM direct_messages WHERE person_id = p.id AND from_me = 0)'
   return transaction(
     db,
     () => upsert('matchmaker', `${hasFact('matchmaker')} AND ${worthMatching('p.id')}`) + upsert('follow-up', wroteToMe),

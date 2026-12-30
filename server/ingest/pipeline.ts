@@ -6,6 +6,8 @@ import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
 import { isSensitive } from './sensitive.ts'
 import { importNotes } from './notes.ts'
+import { openGroup } from '../groups.ts'
+import { peopleWriter } from './people.ts'
 import type { Batch } from './sources/types.ts'
 
 const CHUNK_CHARS = 12_000
@@ -28,42 +30,49 @@ export function importBatch(db: Db, batch: Batch) {
     }
     const old = bySource()
 
-    const upsertPerson = db.prepare(`
-      INSERT INTO people (source, external_id, name, company, role, email) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (source, external_id) DO UPDATE SET
-        name = excluded.name,
-        company = coalesce(excluded.company, company),
-        role = coalesce(excluded.role, role),
-        email = coalesce(excluded.email, email)
-      RETURNING id`)
+    const storePerson = peopleWriter(db)
     const findPerson = db.prepare('SELECT id FROM people WHERE source = ? AND external_id = ?')
+    // One that came in before groups were kept apart learns which group it is from.
     const insertMessage = db.prepare(`
-      INSERT INTO messages (person_id, channel, external_id, from_me, body, sent_at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (channel, external_id) DO NOTHING`)
-    const rename = db.prepare(`
-      UPDATE people SET external_id = ?1 WHERE source = ?2 AND external_id = ?3
-        AND NOT EXISTS (SELECT 1 FROM people WHERE source = ?2 AND external_id = ?1)`)
+      INSERT INTO messages (person_id, channel, external_id, from_me, body, sent_at, group_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (channel, external_id) DO UPDATE SET group_id = excluded.group_id, person_id = excluded.person_id
+        WHERE excluded.group_id IS NOT NULL AND group_id IS NOT excluded.group_id`)
+    const storeGroup = db.prepare(`
+      INSERT INTO groups (source, external_id, name, members) VALUES (?, ?, ?, ?)
+      ON CONFLICT (source, external_id) DO UPDATE SET name = excluded.name, members = coalesce(excluded.members, members) RETURNING id`)
+    const leaveGroup = db.prepare('DELETE FROM group_members WHERE group_id = ?')
+    const joinGroup = db.prepare('INSERT INTO group_members VALUES (?, ?) ON CONFLICT DO NOTHING')
     const addContact = db.prepare("INSERT INTO facts (person_id, kind, value, origin) VALUES (?, ?, ?, 'rule') ON CONFLICT DO NOTHING")
     // An edited message is cleaned and read again, and what was found in the old text goes.
     const edit = db.prepare(`
       UPDATE messages SET body = ?1, clean_body = NULL, extracted_at = NULL WHERE channel = ?2 AND external_id = ?3 AND body <> ?1 RETURNING id`)
     const forget = db.prepare('DELETE FROM facts WHERE message_id = ?')
 
-    const me = (upsertPerson.get('manual', 'me', 'Me', null, null, null) as { id: number }).id
+    const me = storePerson({ source: 'manual', id: 'me', name: 'Me' })
     const touched = new Set<number>()
     for (const p of batch.people) {
-      for (const old of p.aliases ?? []) rename.run(p.id, p.source, old)
-      const row = upsertPerson.get(p.source, p.id, p.name, p.company ?? null, p.role ?? null, p.email ?? null)
-      const { id } = row as { id: number }
+      const id = storePerson(p)
       touched.add(id)
       for (const phone of p.phones ?? []) addContact.run(id, 'phone', phone)
       for (const email of p.emails ?? []) addContact.run(id, 'email', email)
     }
+    const groupIds = new Map<string, number>()
+    for (const g of batch.groups ?? []) {
+      const { id } = storeGroup.get(g.source, g.id, g.name, g.members ?? null) as { id: number }
+      groupIds.set(`${g.source} ${g.id}`, id)
+      leaveGroup.run(id)
+      for (const member of g.people) {
+        const person = findPerson.get(g.source, member) as { id: number } | undefined
+        if (person) joinGroup.run(id, person.id)
+      }
+    }
     for (const m of batch.messages) {
-      const person = findPerson.get(m.source, m.personId) as { id: number } | undefined
+      const group = m.groupId === undefined ? null : groupIds.get(`${m.source} ${m.groupId}`)
+      if (group === undefined) throw new Error(`Message ${m.id} refers to an unknown ${m.source} group`)
+      const person = group !== null && m.fromMe ? { id: me } : (findPerson.get(m.source, m.personId) as { id: number } | undefined)
       if (!person) throw new Error(`Message ${m.id} refers to unknown ${m.source} person ${m.personId}`)
       touched.add(person.id)
-      insertMessage.run(person.id, m.source, m.id, m.fromMe ? 1 : 0, m.body, m.sentAt)
+      insertMessage.run(person.id, m.source, m.id, m.fromMe ? 1 : 0, m.body, m.sentAt, group)
       if (!m.replace) continue
       const edited = edit.get(m.body, m.source, m.id) as { id: number } | undefined
       if (edited) forget.run(edited.id)
@@ -73,7 +82,7 @@ export function importBatch(db: Db, batch: Batch) {
     // Link everyone to me; more messages make a stronger tie (1 to about 5).
     const connect = db.prepare(`
       INSERT INTO connections (source_id, target_id, strength)
-      SELECT ?1, ?2, 1 + log10(1 + count(*)) FROM messages WHERE person_id = ?2
+      SELECT ?1, ?2, 1 + log10(1 + count(*)) FROM direct_messages WHERE person_id = ?2
       ON CONFLICT (source_id, target_id, kind) DO UPDATE SET strength = excluded.strength`)
     for (const id of touched) if (id !== me) connect.run(me, id)
 
@@ -119,22 +128,23 @@ export function runRules(db: Db) {
   }
 }
 
-type Pending = { id: number; personId: number; source: string; fromMe: number; sentAt: string; text: string }
+type Pending = { id: number; personId: number; groupId: number | null; source: string; fromMe: number; sentAt: string; text: string }
 
-/** Groups unprocessed messages into per-person chunks small enough for one request, latest conversations first. */
+/** Cuts unprocessed messages into chunks small enough for one request, each from one chat or one group, latest conversations first. */
 function pendingChunks(db: Db): Pending[][] {
   const rows = db
     .prepare(
-      `SELECT id, person_id AS personId, channel AS source, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
-       FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL
-       ORDER BY max(sent_at) OVER (PARTITION BY person_id) DESC, person_id, sent_at, id`,
+      `SELECT id, person_id AS personId, group_id AS groupId, channel AS source, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
+       FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL AND ${openGroup('group_id')}
+       ORDER BY max(sent_at) OVER (PARTITION BY group_id, iif(group_id IS NULL, person_id, NULL)) DESC, group_id, iif(group_id IS NULL, person_id, NULL), sent_at, id`,
     )
     .iterate() as Iterable<Pending>
   const chunks: Pending[][] = []
   let size = 0
   for (const row of rows) {
     const current = chunks.at(-1)
-    if (!current || current[0].personId !== row.personId || size + row.text.length > CHUNK_CHARS) {
+    const same = current && current[0].groupId === row.groupId && (row.groupId !== null || current[0].personId === row.personId)
+    if (!current || !same || size + row.text.length > CHUNK_CHARS) {
       chunks.push([row])
       size = row.text.length
     } else {
@@ -186,18 +196,24 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
   const worker = async () => {
     while (!stop && next < queue.length) {
       const chunk = queue[next++]
-      const lines: ChatLine[] = chunk.map((m) => ({ fromMe: Boolean(m.fromMe), sentAt: m.sentAt, text: m.text }))
-      const { source, personId } = chunk[0]
+      const writers = [...new Set(chunk.filter((m) => !m.fromMe).map((m) => m.personId))]
+      const lines: ChatLine[] = chunk.map((m) => ({
+        fromMe: Boolean(m.fromMe), sentAt: m.sentAt, text: m.text, ...(m.groupId !== null && !m.fromMe && { writer: writers.indexOf(m.personId) + 1 }),
+      }))
+      const { source, groupId } = chunk[0]
+      const personId = groupId === null ? chunk[0].personId : undefined
       const trace = startTrace('fact-extractor', { stage: 'extract', source, personId })
       try {
         const { facts, tokens, cost } = await extractor.extract(lines, trace)
         trace.end()
         transaction(db, () => {
           for (const f of facts) {
-            const { personId, id } = chunk[f.line]
+            const { personId, id, fromMe, groupId } = chunk[f.line]
+            // In a group, my messages are not in anybody's chat.
+            if (groupId !== null && fromMe) continue
             const { changes } = insertFact.run(personId, id, f.kind, f.value, extractor.model)
             result.facts += Number(changes)
-            if (changes) enqueueFor(db, personId, f.kind)
+            if (changes) enqueueFor(db, personId, f.kind, { group: groupId !== null })
           }
           for (const m of chunk) markDone.run(m.id)
         })
