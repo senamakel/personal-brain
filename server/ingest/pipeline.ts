@@ -82,12 +82,13 @@ export function runRules(db: Db) {
 
 type Pending = { id: number; personId: number; fromMe: number; sentAt: string; text: string }
 
-/** Groups unprocessed messages into per-person chunks small enough for one request. */
+/** Groups unprocessed messages into per-person chunks small enough for one request, latest conversations first. */
 function pendingChunks(db: Db): Pending[][] {
   const rows = db
     .prepare(
       `SELECT id, person_id AS personId, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
-       FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL ORDER BY person_id, sent_at, id`,
+       FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL
+       ORDER BY max(sent_at) OVER (PARTITION BY person_id) DESC, person_id, sent_at, id`,
     )
     .iterate() as Iterable<Pending>
   const chunks: Pending[][] = []
