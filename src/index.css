@@ -150,24 +150,18 @@
   to { translate: var(--to); opacity: 0; }
 }
 
-/* The galaxy next to the name, see src/components/brand.tsx. */
-.galaxy-tilt { transform: rotate(-20deg) scaleY(0.62); transform-origin: 12px 12px; }
-.galaxy-spin { transform-origin: 12px 12px; }
+/* The name below the logo, see src/components/brand.tsx. */
 .brand-name {
   background: linear-gradient(100deg, var(--foreground) 42%, #a78bfa 47%, #3da5ff 50%, #ffd02e 53%, var(--foreground) 58%) 100% 0 / 300% 100%;
   background-clip: text;
   color: transparent;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .galaxy-spin { animation: galaxy-spin 24s linear infinite; }
-  .galaxy-star { animation: galaxy-twinkle 4.4s ease-in-out infinite; }
   .brand-name { animation: brand-shine 9s ease-in-out infinite; }
 }
 @media (forced-colors: active) {
   .brand-name { background: none; color: CanvasText; }
 }
-@keyframes galaxy-spin { to { transform: rotate(-360deg); } }
-@keyframes galaxy-twinkle { 50% { opacity: 0.45; } }
 @keyframes brand-shine {
   0%, 70% { background-position: 100% 0; }
   100% { background-position: 0 0; }
