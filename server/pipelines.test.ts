@@ -14,7 +14,7 @@ const order = () => pipelines(db).map((p) => [p.source, p.status])
 
 test('without data, sources with a reader are ready and the others planned', () => {
   db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me')")
-  expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-notes', 'ready'], ['google', 'planned'], ['twitter', 'planned']])
+  expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-mail', 'ready'], ['apple-notes', 'ready'], ['gmail', 'ready'], ['google-contacts', 'ready'], ['google-chat', 'ready'], ['twitter', 'planned']])
   const [linkedin, , whatsapp] = pipelines(db)
   const google = pipelines(db).find((p) => p.source === 'google')
   expect(linkedin).toMatchObject({ label: 'LinkedIn', command: 'pnpm ingest path/to/linkedin-export', people: 0, lastImportAt: null })

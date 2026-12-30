@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { gzipSync } from 'node:zlib'
@@ -159,3 +159,20 @@ export function notesTables(): Record<string, Row[]> {
   }
 }
 export const makeNotes = (home: string, tables = notesTables()) => makeDb(notesPath(home), tables)
+
+/** Mail's index, and a file for each mail. "urls" are the folder it is in and its Gmail labels. */
+export function makeMail(home: string, mails: { id: number; urls: string[]; bytes: Uint8Array | null; partial?: boolean; deleted?: number }[]) {
+  const folder = join(home, 'Library/Mail/V10')
+  const urls = [...new Set(mails.flatMap((m) => m.urls))]
+  const number = (url: string) => urls.indexOf(url) + 1
+  makeDb(join(folder, 'MailData/Envelope Index'), {
+    messages: mails.map((m) => ({ ROWID: m.id, mailbox: number(m.urls[0]), deleted: m.deleted ?? 0, date_received: Date.parse('2026-03-03T10:00:05Z') / 1000 })),
+    mailboxes: urls.map((url) => ({ ROWID: number(url), url })),
+    labels: [{ message_id: 0, mailbox_id: 0 }, ...mails.flatMap((m) => m.urls.slice(1).map((url) => ({ message_id: m.id, mailbox_id: number(url) })))],
+  })
+  const files = join(folder, 'ACCOUNT/All.mbox/X/Data/1/Messages')
+  mkdirSync(files, { recursive: true })
+  for (const { id, bytes, partial } of mails)
+    if (bytes) writeFileSync(join(files, `${id}${partial ? '.partial' : ''}.emlx`), Buffer.concat([Buffer.from(`${bytes.length}   \n`), bytes, Buffer.from('<?xml version="1.0"?><plist>From here on it is not the mail</plist>')]))
+  return folder
+}

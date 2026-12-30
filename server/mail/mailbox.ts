@@ -10,6 +10,8 @@ import { letterText } from './reply.ts'
 const MAX_PEOPLE = 10
 /** So often has the same subject or the same start to come before it counts as written by a machine. */
 const REPEATS = 3
+/** So many mails from somebody who never answers anything are announcements, whatever they say. */
+const ANNOUNCEMENTS = 10
 const DAY_MS = 86_400_000
 
 /** Which folder or label a mail is in, whatever the mail program calls it. */
@@ -252,14 +254,17 @@ export class Mailbox {
 
     const wroteTo = new Set<string>()
     const shapes = new Map<string, number>()
-    const received = new Map<string, number>()
+    const opened = new Map<string, number>()
+    const answers = new Set<string>()
     for (const m of this.#found) {
       if (mine(m)) {
         if (m.to.length <= MAX_PEOPLE) for (const a of m.to) if (!isMachine(a.email) && !this.#lists.has(canonical(a.email))) wroteTo.add(canonical(a.email))
       } else {
         const from = canonical(m.from.email)
-        count(received, from)
-        if (m.opens) count(shapes, `${from}\n${shape(m.subject)}`)
+        if (m.opens) {
+          count(opened, from)
+          count(shapes, `${from}\n${shape(m.subject)}`)
+        } else answers.add(from)
         count(shapes, `${from}\n\n${shape(m.text)}`)
       }
     }
@@ -299,6 +304,7 @@ export class Mailbox {
       if (!known) {
         if (answered) return { reason: 'from somebody you never wrote to (--answered)' }
         if (!wide && m.doubt) return { reason: m.doubt }
+        if (!wide && opened.get(from)! >= ANNOUNCEMENTS && !answers.has(from)) return { reason: 'looks automatic, and you never wrote to them' }
         if (!wide && (shapes.get(`${from}\n${shape(m.subject)}`)! >= REPEATS || shapes.get(`${from}\n\n${shape(m.text)}`)! >= REPEATS)) return { reason: 'looks automatic, and you never wrote to them' }
         if (others.length === m.to.length) return { reason: 'not addressed to you, by somebody you never wrote to' }
       }

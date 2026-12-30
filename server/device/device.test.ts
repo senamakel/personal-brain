@@ -14,6 +14,10 @@ import { chatList, leftOut, main, permissionHelp, rehearse } from './cli.ts'
 import * as fixture from './fixtures.ts'
 import { addressBook, nameFrom, toPhone } from './people.ts'
 import { NoAccess, openCopy } from './snapshot.ts'
+import { ME, mail } from '../google/fixtures.ts'
+import { Mail } from '../mail/mime.ts'
+import { mailId } from '../mail/mailbox.ts'
+import { appleMail, placeOf } from './sources/apple-mail.ts'
 import { contacts, readContacts } from './sources/contacts.ts'
 import { imessage, textOf } from './sources/messages.ts'
 import { notes } from './sources/notes.ts'
@@ -398,4 +402,51 @@ test('the estimate counts what the fact extractor would really get', async () =>
   let lines = 0
   await runLlm(db, { model: 'fake', extract: async (l) => (requests++, (lines += l.length), { facts: [], tokens: 0, cost: 0 }) })
   expect(llm).toMatchObject({ requests, messages: lines })
+})
+
+// Mail
+
+const ALL = 'imap://ACCOUNT/%5BGmail%5D/All%20Mail'
+const SENT = 'imap://ACCOUNT/%5BGmail%5D/Sent%20Mail'
+const mails = () => [
+  { id: 1, urls: [ALL, SENT], bytes: mail({ From: `Me <${ME}>`, To: 'ada@orbit.example' }, 'Lunch?') },
+  { id: 2, urls: [ALL], bytes: mail({ Subject: 'Re: Lunch', 'Message-ID': '<two@x>' }, 'Yes\n\nOn Tue, 3 Mar 2026 Me <me@gmail.com> wrote:\n> Lunch?'), partial: true },
+  { id: 3, urls: ['imap://ACCOUNT/%5BGmail%5D/Bin'], bytes: mail({ Subject: 'Old' }) },
+  { id: 4, urls: [ALL], bytes: mail({ Subject: 'Deleted' }), deleted: 1 },
+  { id: 5, urls: [ALL], bytes: mail({ Subject: 'News', 'List-Unsubscribe': '<https://x.example>' }) },
+  { id: 6, urls: [ALL], bytes: null },
+]
+test('reads what people wrote from Mail, and changes nothing there', () => {
+  const folder = fixture.makeMail(home, mails())
+  const index = join(folder, 'MailData/Envelope Index')
+  const before = print(index)
+  const batch = appleMail.read(options)
+  expect(batch.messages.map((m) => [m.source, m.personId, m.fromMe, m.body])).toEqual([['apple-mail', 'ada@orbit.example', true, 'Subject: Lunch\n\nLunch?'], ['apple-mail', 'ada@orbit.example', false, 'Yes']])
+  expect(batch.skipped).toEqual({ 'in the trash': 2, 'newsletter or bulk mail': 1, 'not downloaded to this Mac': 1 })
+  expect(appleMail.survey(options)).toMatchObject({ messages: 6 })
+  expect(print(index)).toEqual(before)
+  expect(copiesLeft()).toEqual([])
+})
+test('leaves out mail that is in the Google export already', () => {
+  fixture.makeMail(home, mails())
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'gmail-ids.txt'), `${mailId(new Mail(mail({ 'Message-ID': '<two@x>' })))}\n`)
+  const batch = appleMail.read(options)
+  expect(batch.messages).toHaveLength(1)
+  expect(batch.skipped).toMatchObject({ 'already in your Gmail export': 1 })
+})
+test('stops if Mail stores its mails in another way', () => {
+  fixture.makeMail(home, mails().map((m) => ({ ...m, urls: [ALL] })))
+  expect(() => appleMail.read(options)).toThrow('which address is yours')
+  rmSync(join(home, 'Library/Mail'), { recursive: true })
+  const folder = fixture.makeMail(home, mails())
+  writeFileSync(join(folder, 'ACCOUNT/All.mbox/X/Data/1/Messages/6.emlx'), 'something else')
+  expect(() => appleMail.read(options)).toThrow('could not be read')
+  rmSync(folder, { recursive: true })
+  expect(() => appleMail.read(options)).toThrow('no mails')
+})
+test('knows folders by their names in several languages', () => {
+  expect(placeOf(['imap://A/Gel%C3%B6schte%20Objekte'])).toMatchObject({ leftOut: 'trash' })
+  expect(placeOf(['imap://A/INBOX', 'imap://A/Gesendet'])).toEqual({ leftOut: undefined, sent: true })
+  expect(placeOf(['imap://A/Spam%20research', 'imap://A/100%'])).toEqual({ leftOut: undefined, sent: false })
 })

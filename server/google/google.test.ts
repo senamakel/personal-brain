@@ -170,7 +170,8 @@ test.each([
   ['spam', {}, { leftOut: 'spam' }],
   ['in the trash', {}, { leftOut: 'trash' }],
   ['draft', {}, { leftOut: 'draft' }],
-  ['from a mailing list', { 'List-Id': '<club.example>' }],
+  ['from a mailing list or group address (see --groups)', { 'List-Id': '<club.example>' }],
+  ['newsletter or bulk mail', { 'List-Id': '<club.example>', 'Feedback-ID': 'x' }],
   ['newsletter or bulk mail', { 'List-Unsubscribe': '<https://x.example>' }],
   ['newsletter or bulk mail', { Precedence: 'bulk' }],
   ['automatic answer or notification', { 'Auto-Submitted': 'auto-replied' }],
@@ -200,6 +201,11 @@ test('somebody who always writes the same is a program', () => {
   expect(batchOf([sent({ To: 'bo@demo.example' }), ...orders]).skipped).toEqual({ 'looks automatic, and you never wrote to them': 3 })
   expect(batchOf([sent({ To: 'bo@demo.example' }), ...orders.slice(1)]).messages).toHaveLength(3)
   expect(batchOf([sent(), ...orders]).messages).toHaveLength(4)
+})
+test('so is somebody who only ever starts new conversations', () => {
+  const mails = Array.from({ length: 10 }, (_, i): [Buffer] => [mail({ Subject: `Topic ${'abcdefghij'[i]}` }, `${'klmnopqrst'[i]} is what this one is about`)])
+  expect(batchOf([sent({ To: 'bo@demo.example' }), ...mails]).messages).toHaveLength(1)
+  expect(batchOf([sent({ To: 'bo@demo.example' }), ...mails, [mail({ Subject: 'Re: Topic' }, 'An answer')]]).messages).toHaveLength(12)
 })
 test('unsubscribing by mail is not writing to somebody', () => {
   const batch = batchOf([sent({ To: 'ada@orbit.example', Subject: 'unsubscribe' }, 'Unsubscribe'), [mail({}), { automatic: true }]])
@@ -248,6 +254,31 @@ test('gives each mail in a thread to who wrote it, and yours to whom they are fo
   expect(batch.skipped).toEqual({ 'from you to several people at once': 1 })
   // Cy only got copies.
   expect(batch.people.map((p) => p.id)).toEqual(['ada@orbit.example', 'bo@demo.example'])
+})
+test('a group address is nobody, and what people you know write to it comes only with --groups', () => {
+  const list = (post: string) => ({ 'List-Id': '<x.company.example>', 'List-Post': `<https://groups.example>, <mailto:${post}>`, 'List-Unsubscribe': '<mailto:x>', 'X-Google-Group-Id': '1', Precedence: 'list' })
+  const mails = [
+    sent(), // Ada is somebody you write to
+    sent({ To: 'crew@company.example', Subject: 'Hi crew' }), sent({ To: 'crew@company.example', Cc: 'bo@demo.example', Subject: 'Hi Bo' }),
+    [mail({ To: 'crew@company.example', ...list('crew@company.example') }, 'From Ada to the crew')] as [Buffer],
+    [mail({ From: 'cy@demo.example', To: 'crew@company.example', ...list('crew@company.example') }, 'From a stranger to the crew')] as [Buffer],
+  ]
+  const batch = batchOf(mails)
+  expect(batch.people.map((p) => p.id)).toEqual(['ada@orbit.example', 'bo@demo.example'])
+  expect(batch.skipped).toEqual({ 'from you to a mailing list or group address': 1, 'from a mailing list or group address (see --groups)': 2 })
+  expect(batchOf(mails, { groups: true }).messages.map((m) => m.body)).toContainEqual(expect.stringContaining('From Ada to the crew'))
+  expect(batchOf(mails, { groups: true }).skipped).toMatchObject({ 'from a mailing list or group address (see --groups)': 1 })
+  // Unless the group is one of your own addresses.
+  const mine = [...mails, sent({ From: 'crew@company.example', Subject: 'As the crew' })]
+  expect(batchOf(mine).messages.map((m) => m.body)).toContainEqual(expect.stringContaining('From a stranger'))
+})
+test('cuts what somebody ends most mails with, but not what they say', () => {
+  const from = (n: number, end: string) => Array.from({ length: n }, (_, i): [Buffer] => [mail({ Subject: `Re: ${i}` }, `Point ${i}\n\n${end}`)])
+  const bodies = (mails: [Buffer][]) => batchOf([sent({ To: 'bo@demo.example' }), ...mails]).messages.slice(1).map((m) => m.body)
+  expect(bodies(from(6, 'Ada Example | Orbit\nwww.orbit.example'))).toEqual([0, 1, 2, 3, 4, 5].map((i) => `Point ${i}`))
+  expect(bodies(from(4, 'Ada Example | Orbit'))[0]).toBe('Point 0\n\nAda Example | Orbit')
+  expect(bodies(Array.from({ length: 6 }, (_, i): [Buffer] => [mail({ Subject: `Re: ${i}`, Date: `Tue, 03 Mar 2026 10:0${i}:00 +0000` }, 'Yes')]))).toEqual([])
+  expect(batchOf([sent(), ...Array.from({ length: 6 }, (_, i): [Buffer] => [mail({ Subject: `Re: ${i}` }, 'Yes')])]).messages.at(-1)!.body).toBe('Yes')
 })
 test('names people as they call themselves, or as in your contacts if the address is exactly the same', () => {
   const book = addressBook([
