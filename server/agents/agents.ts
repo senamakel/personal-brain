@@ -191,7 +191,7 @@ function makeTool<T extends z.ZodRawShape>(
 
 const asText = (m: BaseMessage) => ({ role: m.type, content: m.content, ...(AIMessage.isInstance(m) && m.tool_calls?.length && { tool_calls: m.tool_calls }) })
 
-/** Counts tokens as they are spent, so failed jobs are accounted for too, and traces every call. */
+/** Counts tokens as they are spent, so failed jobs are accounted for too, and traces every call. The next call shows what the tools returned. */
 const meter = ({ usage, signal, model }: Context, trace: Trace) => {
   const name = (model as { model?: string }).model ?? 'unknown'
   // However the abort surfaces, it isn't the model's fault.
@@ -212,17 +212,6 @@ const meter = ({ usage, signal, model }: Context, trace: Trace) => {
         usage.cost += raw?.cost ?? 0
         call.done({ output: asText(message), inputTokens: input_tokens, outputTokens: output_tokens, cost: raw?.cost })
         return message
-      } catch (err) {
-        call.fail(reason(err))
-        throw err
-      }
-    },
-    wrapToolCall: async (request, next) => {
-      const call = trace.tool(request.toolCall.name, request.toolCall.args)
-      try {
-        const result = await next(request)
-        call.done({ output: 'content' in result ? result.content : undefined })
-        return result
       } catch (err) {
         call.fail(reason(err))
         throw err

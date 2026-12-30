@@ -42,7 +42,7 @@ test('upgrading from version 3 keeps everything and adds empty props', () => {
 
     openDb(path).close()
     const db = openDb(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
     expect(db.prepare('SELECT name, props FROM people').all()).toEqual([{ name: 'Ada', props: '{}' }, { name: 'Ben', props: '{}' }])
     expect(db.prepare('SELECT title, props FROM insights').all()).toEqual([{ title: 'a', props: '{}' }])
     expect(db.prepare('SELECT count(*) AS n FROM insight_people').get()).toEqual({ n: 2 })
@@ -70,7 +70,7 @@ test('upgrading from version 2 links existing insights to their person and messa
     old.close()
 
     const db = openDb(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
     expect(db.prepare('SELECT * FROM insight_people').all()).toEqual([{ insight_id: 1, person_id: 1 }])
     expect(db.prepare('SELECT * FROM insight_messages').all()).toEqual([{ insight_id: 1, message_id: 1 }])
     expect(db.prepare('SELECT count(*) AS n FROM jobs').get()).toEqual({ n: 0 })

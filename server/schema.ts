@@ -5,6 +5,7 @@ import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FIL
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
+import { usageResolvers, usageTypes } from './usage.ts'
 import { isPrivate, parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
 
 const typeDefs = /* GraphQL */ `
@@ -238,8 +239,8 @@ export function buildSchema(db: Db) {
   const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
 
   return createSchema({
-    typeDefs: [typeDefs, dashboardTypes, pipelineTypes],
-    resolvers: [dashboardResolvers(db), {
+    typeDefs: [typeDefs, dashboardTypes, pipelineTypes, usageTypes],
+    resolvers: [dashboardResolvers(db), usageResolvers(db), {
       Props: PropsScalar,
       Query: {
         scopes: () =>

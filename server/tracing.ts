@@ -1,5 +1,5 @@
 import { LangfuseSpanProcessor } from '@langfuse/otel'
-import { setLangfuseTracerProvider, startObservation, type LangfuseAgent, type LangfuseChain, type LangfuseGeneration, type LangfuseTool } from '@langfuse/tracing'
+import { setLangfuseTracerProvider, startObservation, type LangfuseAgent, type LangfuseChain, type LangfuseGeneration } from '@langfuse/tracing'
 import { ExportResultCode } from '@opentelemetry/core'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import { BasicTracerProvider, type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base'
@@ -16,15 +16,14 @@ export type Call = {
   /** Also takes what is known about the cost: an unusable answer is paid for as well. */
   fail: (error: unknown, result?: CallResult) => void
 }
-/** A piece of work that model calls and tools belong to. */
+/** A piece of work that model calls belong to. */
 export type Trace = {
   /** Work inside this one, like the critic within a job. */
   agent: (name: string) => Trace
   call: (request: { model: string; input: unknown }) => Call
-  tool: (name: string, input: unknown) => Call
   end: (error?: unknown) => void
 }
-type Observation = LangfuseAgent | LangfuseChain | LangfuseGeneration | LangfuseTool
+type Observation = LangfuseAgent | LangfuseChain | LangfuseGeneration
 /** Model usage of one job that has safely arrived in Langfuse. */
 export type Arrived = { jobId: number; tokens: number; cost: number }
 
@@ -32,7 +31,7 @@ const TIMEOUT_S = 5
 const FLUSH_MS = 5_000
 
 const NOTHING: Call = { done() {}, fail() {} }
-export const NO_TRACE: Trace = { agent: () => NO_TRACE, call: () => NOTHING, tool: () => NOTHING, end() {} }
+export const NO_TRACE: Trace = { agent: () => NO_TRACE, call: () => NOTHING, end() {} }
 
 let processor: LangfuseSpanProcessor | undefined
 let onArrived: ((usage: Arrived[]) => void) | undefined
@@ -122,13 +121,6 @@ export function startTrace(name: string, info: TraceInfo): Trace {
 
   const wrap = (parent: Observation, agent: string): Trace => ({
     agent: (name) => wrap(mark(parent.startObservation(name, { metadata }, { asType: 'agent' })), name),
-    tool: (name, input) => {
-      const o = mark(parent.startObservation(name, { input, metadata }, { asType: 'tool' }))
-      return {
-        done: ({ output }) => void o.update({ output }).end(),
-        fail: (error) => void o.update(problem(error)).end(),
-      }
-    },
     call: ({ model, input }) => {
       const o = mark(parent.startObservation(agent, { model, input, metadata: { ...metadata, agent } }, { asType: 'generation' }))
       const record = ({ output, inputTokens = 0, outputTokens = 0, cost }: CallResult) => {
