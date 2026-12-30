@@ -84,6 +84,12 @@ const insight = {
   score: z.number().min(0).max(1).describe('How valuable this is'),
 }
 
+/** `tool` with types TypeScript can follow. Whatever the function returns is shown to the model as JSON. */
+const makeTool = <S extends z.ZodObject>(
+  fields: { name: string; description: string; schema: S; returnDirect?: boolean },
+  fn: (args: z.output<S>) => unknown,
+): ClientTool => tool((args: any) => JSON.stringify(fn(args)), fields) as ClientTool
+
 /** Counts tokens as they are spent, so failed jobs are accounted for too. */
 const meter = (usage: Usage) =>
   createMiddleware({
@@ -135,33 +141,30 @@ export async function matchmaker(ctx: Context, personId: number): Promise<Propos
     ctx,
     MATCHMAKER,
     [
-      tool(({ words, kinds }) => JSON.stringify(searchFacts(db, today(ctx), { words, kinds, not: personId })), {
+      makeTool({
         name: 'search_facts',
         description: 'Search short facts about everyone else. Returns facts matching any of the words, best first.',
         schema: z.object({
           words: z.string().describe('Several words, including synonyms. Empty for the newest facts.'),
           kinds: z.array(z.enum(FACT_KINDS)).optional().describe('Only these kinds. Leave out for all.'),
         }),
-      }),
-      tool(({ words }) => JSON.stringify(searchMessages(db, today(ctx), { words, not: personId })), {
+      }, ({ words, kinds }) => searchFacts(db, today(ctx), { words, kinds, not: personId })),
+      makeTool({
         name: 'search_messages',
         description: "Search everyone else's messages. Returns messages matching any of the words, best first.",
         schema: z.object({ words: z.string().describe('Several words, including synonyms') }),
-      }),
-      tool(({ person_id }) => JSON.stringify(readPerson(db, today(ctx), person_id)), {
+      }, ({ words }) => searchMessages(db, today(ctx), { words, not: personId })),
+      makeTool({
         name: 'read_person',
         description: "Read someone's facts and latest messages.",
         schema: z.object({ person_id: z.number().int() }),
-      }),
-      tool(
-        ({ other_person_id, title, body, message_ids, score }) =>
-          propose({ agent: 'matchmaker', personIds: [personId, other_person_id], messageIds: message_ids, title, body, score }),
-        {
+      }, ({ person_id }) => readPerson(db, today(ctx), person_id)),
+      makeTool({
           name: 'propose_insight',
           description: 'Propose introducing the person you were given to someone else.',
           schema: z.object({ other_person_id: z.number().int(), ...insight }),
-        },
-      ),
+        }, ({ other_person_id, title, body, message_ids, score }) =>
+          propose({ agent: 'matchmaker', personIds: [personId, other_person_id], messageIds: message_ids, title, body, score })),
     ],
     { person, existing_insights: readInsights(db, [personId]) },
     LIMITS.agentCalls,
@@ -179,21 +182,18 @@ export async function followUp(ctx: Context, personId: number): Promise<Proposal
     ctx,
     FOLLOW_UP,
     [
-      tool(({ words }) => JSON.stringify(searchMessages(db, today(ctx), { words, person: personId })), {
+      makeTool({
         name: 'search_messages',
         description: 'Search the whole chat with this person, including messages older than the ones you were given.',
         schema: z.object({ words: z.string().describe('Several words, including synonyms') }),
-      }),
-      tool(
-        ({ title, body, message_ids, score }) =>
-          propose({ agent: 'follow-up', personIds: [personId], messageIds: message_ids, title, body, score }),
-        {
+      }, ({ words }) => searchMessages(db, today(ctx), { words, person: personId })),
+      makeTool({
           name: 'propose_insight',
           description: 'Propose the next step for the user.',
           schema: z.object(insight),
           returnDirect: true,
-        },
-      ),
+        }, ({ title, body, message_ids, score }) =>
+          propose({ agent: 'follow-up', personIds: [personId], messageIds: message_ids, title, body, score })),
     ],
     { person, existing_insights: readInsights(db, [personId]) },
     LIMITS.agentCalls,
@@ -210,23 +210,15 @@ export async function critic(ctx: Context, proposal: Proposal): Promise<Verdict>
     ctx,
     CRITIC,
     [
-      tool(
-        ({ words, person_id }) =>
-          personIds.includes(person_id)
-            ? JSON.stringify(searchMessages(db, today(ctx), { words, person: person_id }))
-            : 'That person is not part of this insight.',
-        {
+      makeTool({
           name: 'search_messages',
           description: 'Search the chat with one of the people in the insight, for example to see if something was settled.',
           schema: z.object({ person_id: z.number().int(), words: z.string() }),
-        },
-      ),
-      tool(
-        (v) => {
-          verdict = v
-          return 'Done.'
-        },
-        {
+        }, ({ words, person_id }) =>
+          personIds.includes(person_id)
+            ? searchMessages(db, today(ctx), { words, person: person_id })
+            : 'That person is not part of this insight.'),
+      makeTool({
           name: 'decide',
           description: 'Approve or reject the insight. Call this exactly once.',
           schema: z.object({
@@ -235,8 +227,10 @@ export async function critic(ctx: Context, proposal: Proposal): Promise<Verdict>
             score: z.number().min(0).max(1),
           }),
           returnDirect: true,
-        },
-      ),
+        }, (v) => {
+          verdict = v
+          return 'Done.'
+        }),
     ],
     {
       proposed_insight: { kind: proposal.agent === 'matchmaker' ? 'introduction' : 'follow-up', title, body },
