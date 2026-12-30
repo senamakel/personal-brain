@@ -211,3 +211,14 @@ test('bad notes are refused with a reason, and nothing is stored', async () => {
   expect((await gql('mutation { updateNote(id: 99, input: { title: "x" }) { id } }')).errors[0].message).toBe('No note with id 99')
   expect((await gql('{ notes { title body } }')).data.notes).toEqual([{ title: 'Kept', body: '' }])
 })
+
+test('insights with the same score start with the one about the newest messages', async () => {
+  const db = openDb(':memory:')
+  db.exec(`INSERT INTO people (id, name) VALUES (1, 'Ada');
+    INSERT INTO messages (id, person_id, channel, from_me, body, sent_at) VALUES (1, 1, 't', 0, 'new', '2026-12-01T10:00:00Z'), (2, 1, 't', 0, 'old', '2026-01-01T10:00:00Z');
+    INSERT INTO insights (id, title, body, score) VALUES (1, 'new', '', 0.7), (2, 'old', '', 0.7), (3, 'none', '', 0.7), (4, 'best', '', 0.9);
+    INSERT INTO insight_messages VALUES (1, 1), (2, 2);`)
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
+  const res = await yoga.fetch(`http://test/graphql?query=${encodeURIComponent('{ insights { title } }')}`)
+  expect(((await res.json()) as any).data.insights.map((i: any) => i.title)).toEqual(['best', 'new', 'old', 'none'])
+})

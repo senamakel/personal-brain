@@ -260,7 +260,7 @@ export function buildSchema(db: Db) {
         insights: (_: unknown, { scope, status, limit }: Row) =>
           all(
             `${INSIGHTS} WHERE ${INSIGHT_IN_SCOPE} AND (?2 IS NULL OR coalesce(props ->> '$.status', 'open') = ?2)
-             ORDER BY score DESC, id DESC LIMIT ?3`,
+             ORDER BY score DESC, (SELECT max(m.sent_at) FROM insight_messages c JOIN messages m ON m.id = c.message_id WHERE c.insight_id = insights.id) DESC, id DESC LIMIT ?3`,
             scope ?? null,
             status ?? null,
             clamp(limit),
