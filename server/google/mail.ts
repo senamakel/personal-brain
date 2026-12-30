@@ -39,7 +39,7 @@ export function canonical(email: string) {
 
 const NO_REPLY = /(?:^|[._+-])(?:no|do-?not|not?|never)[._-]?(?:reply|responder|respond|antwort(?:en)?)|noreply|donotreply|^(?:mailer-daemon|postmaster|bounces?|daemon|root|nobody|auto(?:mated|mailer|reply)?|system)(?:$|[._+-])|(?:^|[._+-])(?:notifications?|notify|alerts?|newsletters?|mailer|digest|unsubscribe|reminders?|robot|bot)(?:$|[._+-])/i
 /** An address made for one conversation or one receiver, such as reply+a1b2c3d4e5@... Whoever wrote to it wrote to a program. */
-const TOKEN = /[+=_.-][a-z0-9_=-]*(?:\d[a-z0-9]*){6,}|^[a-z]*(?:\d[a-z]*){12,}$|^[0-9a-f-]{20,}$|^.{45,}$/i
+const TOKEN = /[+=-][a-z0-9_=-]*(?:\d[a-z0-9]*){6,}|^[a-z]*(?:\d[a-z]*){12,}$|^[0-9a-f-]{20,}$|^.{45,}$/i
 export const isMachine = (email: string) => NO_REPLY.test(local(email)) || TOKEN.test(local(email))
 /** Shared by a team, so it isn't one person. */
 const ROLE = /^(?:info|hello|hi|hey|contact|contacto?|kontakt|support|help(?:desk)?|service|customer[._-]?(?:service|care|support|success)|care|sales|billing|invoic(?:e|es|ing)|accounts?|accounting|payments?|receipts?|orders?|shipping|delivery|bookings?|reservations?|team|the[._-]?team|members?(?:hip)?|community|news|updates?|marketing|promo(?:tions?)?|offers?|deals?|events?|press|media|jobs|careers|recruit(?:ing|ment)|talent|hr|admin(?:istrator)?|office|legal|privacy|security|abuse|compliance|webmaster|feedback|survey|surveys|mail|email|e-?mails?|post|welcome|onboarding|verify|verification|confirm(?:ation)?s?|registration|register|login|account[._-]?\w*|enquir(?:y|ies)|inquir(?:y|ies)|rechnung(?:en)?|kundenservice|service[._-]\w+|statements?|e-?statements?|transactions?|tickets?|subscriptions?|store|shop)\d*$/i

@@ -49,7 +49,7 @@ const unflow = (text: string) => text.replace(/^(?!-- $)(?!>)(.*) \n(?!>|-- ?$|\
 const MARK = String.raw`[*_>|\s]*`
 /** "On Tue, Ada wrote:" in the languages mail programs use. */
 const WROTE = String.raw`(?:wrote|writes|schrieb|geschrieben|a écrit|écrit|escribió|escribio|ha scritto|escreveu|schreef|skrev|kirjoitti|napisał(?:\(a\))?|napsal(?:\(a\))?|yazdı|написала?|пише|пишет|a scris|írta|写道|寫道|のメール|님이 작성)`
-const ATTRIBUTION = new RegExp(String.raw`^${MARK}(?:(?:on|am|le|el|il|em|op|den|dne|dnia|в|vào|pada|2\d{3}|\d{1,2}|於|在|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\b?[^\n]{4,300}?|[^\n]{0,120}[<(]?[\w.+-]+@[\w.-]+[^\n]{0,40}?)${WROTE}[^\n:：]{0,40}[:：]${MARK}$`, 'iu')
+const ATTRIBUTION = new RegExp(String.raw`^${MARK}(?:(?:on|am|le|el|il|em|op|den|dne|dnia|в|vào|pada|2\d{3}|\d{1,2}|於|在|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)(?![a-z])[^\n]{4,300}?|[^\n]{0,120}[<(]?[\w.+-]+@[\w.-]+[^\n]{0,40}?)${WROTE}[^\n:：]{0,40}[:：]${MARK}$`, 'iu')
 const DIVIDER = new RegExp(String.raw`^${MARK}(?:-{2,}|_{2,}|={2,}|\+{2,})\s*(?:original|forwarded|ursprüngliche|weitergeleitete|message d'origine|message transféré|mensaje original|mensaje reenviado|mensagem original|mensagem encaminhada|messaggio originale|messaggio inoltrato|oorspronkelijk|doorgestuurd|пересылаемое|исходное|reply|原始|转发|轉寄)[^\n]{0,60}$|^${MARK}(?:begin forwarded message|anfang der weitergeleiteten|début du message (?:réexpédié|transféré)|inicio del mensaje reenviado|inizio messaggio inoltrato)[^\n]{0,20}:?${MARK}$|^${MARK}-{3,} ?on [^\n]{4,200} wrote ?-{3,}${MARK}$`, 'iu')
 const FORWARDED = /forward|weitergeleitet|transf[ée]r|réexp|reenvi|encaminh|inoltrat|doorgestuurd|пересыла|转发|轉寄/i
 /** The little table Outlook and phones put above the mail that is answered. */

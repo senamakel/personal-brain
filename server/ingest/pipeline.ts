@@ -4,7 +4,7 @@ import { startTrace } from '../tracing.ts'
 import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
 import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
-import { isSensitive } from './sensitive.ts'
+import { isSensitiveIn } from './sensitive.ts'
 import { importNotes } from './notes.ts'
 import type { Batch } from './sources/types.ts'
 
@@ -90,7 +90,7 @@ export function importBatch(db: Db, batch: Batch) {
  * by older rules. That leaves extracted_at alone, so none of them is paid for twice.
  */
 export function runRules(db: Db) {
-  const pending = db.prepare('SELECT id, person_id, from_me, body FROM messages WHERE id > ? AND (clean_body IS NULL OR clean_version < ?) ORDER BY id LIMIT ?')
+  const pending = db.prepare('SELECT id, person_id, channel, from_me, body FROM messages WHERE id > ? AND (clean_body IS NULL OR clean_version < ?) ORDER BY id LIMIT ?')
   const setClean = db.prepare('UPDATE messages SET clean_body = ?, clean_version = ? WHERE id = ?')
   const insertFact = addFact(db)
   // Found before the filter for one-time codes and bank messages existed.
@@ -99,12 +99,12 @@ export function runRules(db: Db) {
   let facts = 0
   let last = 0
   for (;;) {
-    const rows = pending.all(last, CLEAN_VERSION, RULES_BATCH) as { id: number; person_id: number; from_me: number; body: string }[]
+    const rows = pending.all(last, CLEAN_VERSION, RULES_BATCH) as { id: number; person_id: number; channel: string; from_me: number; body: string }[]
     if (rows.length === 0) return { messages, facts }
     transaction(db, () => {
       for (const row of rows) {
         // An empty clean_body is one that no agent, chat, fact extractor or search document reads.
-        const sensitive = isSensitive(row.body)
+        const sensitive = isSensitiveIn(row.channel, row.body)
         if (sensitive) forget.run(row.id)
         const prose = sensitive ? '' : toMarkdown(row.body)
         // My own email or links say nothing about the other person.
