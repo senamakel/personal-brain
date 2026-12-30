@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { importFile } from './record.ts'
 import { detectSource } from './sources/index.ts'
 
@@ -11,7 +12,7 @@ let dir: string
 let db: Db
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brain-'))
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
 })
 afterEach(() => {
   db.close()
@@ -83,7 +84,7 @@ test('imports are added whether or not the migrations before them are there', ()
   old.exec("PRAGMA user_version = 5; INSERT INTO people (name, source, external_id) VALUES ('Ada', 'telegram', 'a')")
   old.close()
   openDb(path).close()
-  const upgraded = openDb(path)
+  const upgraded = switchOn(openDb(path))
   expect(upgraded.prepare('SELECT name FROM migrations ORDER BY name').all().map((m) => m.name)).toEqual(readdirSync(folder).sort())
   expect(upgraded.prepare('SELECT (SELECT count(*) FROM imports) AS imports, (SELECT count(*) FROM people) AS people').get()).toEqual({ imports: 0, people: 1 })
   upgraded.close()

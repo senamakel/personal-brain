@@ -2,10 +2,11 @@
 import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from './db.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { buildSchema } from './schema.ts'
 
 let db: Db
-beforeEach(() => void (db = openDb(':memory:')))
+beforeEach(() => void (db = switchOn(openDb(':memory:'))))
 
 async function ask() {
   const query = `{

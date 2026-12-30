@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { compact, toMarkdown } from './clean.ts'
 import { llmConfig } from '../llm-config.ts'
 import { createExtractor, parseFacts, type ChatLine, type Extractor } from './llm.ts'
@@ -14,7 +15,7 @@ let dir: string
 let db: Db
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brain-'))
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
 })
 afterEach(() => {
   vi.unstubAllGlobals()

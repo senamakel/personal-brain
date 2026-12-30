@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { readPerson, readWorld, searchMessages } from '../agents/read.ts'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { buildDocuments } from '../documents/build.ts'
 import { importBatch, runLlm, runRules } from '../ingest/pipeline.ts'
 import { importFile } from '../ingest/record.ts'
@@ -30,7 +31,7 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'brain-home-'))
   dir = join(home, 'device')
   options = { home, dir }
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   printed = []
   vi.spyOn(console, 'log').mockImplementation((line) => void printed.push(String(line)))
 })

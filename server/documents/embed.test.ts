@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { createEmbedder } from './client.ts'
 import { embedConfig } from './config.ts'
 import { countDocuments, embedDocuments } from './embed.ts'
@@ -22,7 +23,7 @@ const vectorOf = (text: string) => (/fund|money|invest/i.test(text) ? [3, 0.1 * 
 const reply = (input: string[]) => Response.json({ data: input.map((t, index) => ({ index, embedding: vectorOf(t) })), usage: { total_tokens: input.length, cost: 0.001 } })
 
 beforeEach(() => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   requests = []
   answer = reply
   vi.stubGlobal('fetch', async (url: string, init: any) => {
@@ -155,7 +156,7 @@ test('a document removed while it was on its way does not come back', async () =
 test('the copy in memory follows changes by another connection', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brain-'))
   try {
-    const [here, there] = [openDb(join(dir, 'b.db')), openDb(join(dir, 'b.db'))]
+    const [here, there] = [switchOn(openDb(join(dir, 'b.db'))), switchOn(openDb(join(dir, 'b.db')))]
     const id = add('money', { db: here })
     await embedDocuments(here, embedder())
     const find = () => nearest(here, embedder(), Float32Array.from([1, 0, 0]), 5)
@@ -242,7 +243,7 @@ test('pnpm embed: a dry run sends nothing, then it embeds and can be continued',
       child.on('exit', (code) => resolve({ code, output }))
     })
   try {
-    const file = openDb(join(dir, 'brain.db'))
+    const file = switchOn(openDb(join(dir, 'brain.db')))
     file.exec(`INSERT INTO people (id, name, source, role) VALUES (1, 'Ada', 't', 'Founder'), (2, 'Ben', 't', 'Designer');
       INSERT INTO messages (person_id, channel, body, sent_at) VALUES (1, 't', '<p>We are raising money for a lab</p>', '2026-01-01')`)
     expect(await run('--dry-run')).toMatchObject({ code: 0, output: expect.stringContaining('Would send 3 documents') })

@@ -2,6 +2,7 @@
 import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { setProps } from '../props.ts'
 import { buildSchema } from '../schema.ts'
 import { buildDocuments } from './build.ts'
@@ -10,7 +11,7 @@ import { estimateTokens, hideContacts, pieces } from './text.ts'
 
 let db: Db
 beforeEach(() => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   db.exec(`INSERT INTO people (id, name, source, external_id, role, company, email) VALUES
     (1, 'Me', 'manual', 'me', NULL, NULL, NULL), (2, 'Ada Example', 'telegram', 'a', 'Founder', 'Orbit', 'ada@secret.example'), (3, 'Ben', 'telegram', 'b', NULL, NULL, NULL)`)
 })

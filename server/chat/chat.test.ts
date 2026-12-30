@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createModel } from '../agents/model.ts'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { buildDocuments } from '../documents/build.ts'
 import { llmConfig } from '../llm-config.ts'
 import { isCrossSite } from '../origin.ts'
@@ -43,7 +44,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'brain-chat-'))
   // A real file, because the SQL tool opens it a second time.
-  db = openDb(join(dir, 'brain.db'))
+  db = switchOn(openDb(join(dir, 'brain.db')))
   db.exec(`
     INSERT INTO people (id, name, source, external_id, role) VALUES (1, 'Me', 'manual', 'me', NULL), (2, 'Ada Berg', 'telegram', 'a', 'Angel investor'),
       (3, 'Ben Okoye', 'telegram', 'b', NULL), (4, 'Petra', 'linkedin', 'c', 'Designer'), (5, 'Ivan Petrov', 'linkedin', 'd', NULL);

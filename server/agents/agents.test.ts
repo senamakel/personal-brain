@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openDb, transaction, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { buildDocuments } from '../documents/build.ts'
 import type { Embedder } from '../documents/client.ts'
 import { embedDocuments } from '../documents/embed.ts'
@@ -44,7 +45,7 @@ function fill(db: Db) {
 }
 
 let db: Db
-beforeEach(() => void (db = fill(openDb(':memory:'))))
+beforeEach(() => void (db = fill(switchOn(openDb(':memory:')))))
 const insights = (of = db) =>
   of.prepare(`SELECT title, score, created_by AS agent,
     (SELECT group_concat(person_id) FROM insight_people WHERE insight_id = id) AS people,
@@ -429,7 +430,7 @@ function startWorker(args: string[], env: object = {}) {
   return { child, exited }
 }
 const seedFile = () => {
-  const file = fill(openDb(join(dir, 'brain.db')))
+  const file = fill(switchOn(openDb(join(dir, 'brain.db'))))
   enqueueFor(file, ADA, 'need')
   return file
 }

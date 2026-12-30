@@ -2,6 +2,7 @@
 import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from './db.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { SOURCES } from './ingest/catalog.ts'
 import { deviceSources } from './device/sources/index.ts'
 import { sources } from './ingest/sources/index.ts'
@@ -9,7 +10,7 @@ import { pipelines } from './pipelines.ts'
 import { buildSchema } from './schema.ts'
 
 let db: Db
-beforeEach(() => void (db = openDb(':memory:')))
+beforeEach(() => void (db = switchOn(openDb(':memory:'))))
 const order = () => pipelines(db).map((p) => [p.source, p.status])
 
 test('without data, sources with a reader are ready and the others planned', () => {

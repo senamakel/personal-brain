@@ -3,6 +3,7 @@ import { createYoga } from 'graphql-yoga'
 import { createRequire } from 'node:module'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { openDb, type Db } from './db.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { buildSchema } from './schema.ts'
 
 // Vitest loads a second copy of graphql for our own files, and Yoga hides errors that aren't from its copy.
@@ -12,7 +13,7 @@ let db: Db
 let gql: (query: string, variables?: object) => Promise<any>
 
 beforeEach(async () => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   const yoga = createYoga({ schema: buildSchema(db), logging: false })
   gql = async (query, variables) => {
     const res = await yoga.fetch('http://test/graphql', {
@@ -88,7 +89,7 @@ test('jobs are counted by status', async () => {
 })
 
 test('isMe only marks the node the importer creates for you', async () => {
-  const db = openDb(':memory:')
+  const db = switchOn(openDb(':memory:'))
   db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me'), ('Me', 'telegram', 'me')")
   const yoga = createYoga({ schema: buildSchema(db), logging: false })
   const res = await yoga.fetch('http://test/graphql?query={people{isMe}}')
@@ -213,7 +214,7 @@ test('bad notes are refused with a reason, and nothing is stored', async () => {
 })
 
 test('insights with the same score start with the one about the newest messages', async () => {
-  const db = openDb(':memory:')
+  const db = switchOn(openDb(':memory:'))
   db.exec(`INSERT INTO people (id, name) VALUES (1, 'Ada');
     INSERT INTO messages (id, person_id, channel, from_me, body, sent_at) VALUES (1, 1, 't', 0, 'new', '2026-12-01T10:00:00Z'), (2, 1, 't', 0, 'old', '2026-01-01T10:00:00Z');
     INSERT INTO insights (id, title, body, score) VALUES (1, 'new', '', 0.7), (2, 'old', '', 0.7), (3, 'none', '', 0.7), (4, 'best', '', 0.9);
