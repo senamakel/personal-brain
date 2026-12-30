@@ -57,6 +57,8 @@ export function mergePeople(db: Db, from: number, into: number) {
   db.prepare('DELETE FROM connections WHERE (source_id = ?1 AND target_id = ?2) OR (source_id = ?2 AND target_id = ?1)').run(from, into)
   db.prepare(`UPDATE connections AS c SET strength = max(strength, coalesce((SELECT max(strength) FROM connections o WHERE o.kind = c.kind
     AND ((o.source_id = ?1 AND o.target_id = c.target_id) OR (o.target_id = ?1 AND o.source_id = c.source_id))), 0)) WHERE ?2 IN (source_id, target_id)`).run(from, into)
+  // If both were at a meeting, it was contact if it was for either of them.
+  db.prepare('UPDATE event_people AS e SET counts = 1 WHERE person_id = ?2 AND EXISTS (SELECT 1 FROM event_people o WHERE o.event_id = e.event_id AND o.person_id = ?1 AND o.counts)').run(from, into)
   // A job that still waits, or that is running with half of the messages, has to run for both.
   const waiting = db.prepare("SELECT kind FROM jobs WHERE person_id = ? AND status IN ('queued', 'running')").all(from) as { kind: string }[]
   // These are made again from the messages.

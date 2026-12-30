@@ -76,6 +76,22 @@ export function readContacts(options: ReadOptions) {
   return { contacts, skipped }
 }
 
+/** Your own email addresses, from the card marked as yours. */
+export function readMyEmails(options: ReadOptions) {
+  const found = new Set<string>()
+  for (const file of files(options.home)) {
+    const { db, close } = openCopy(file, options)
+    try {
+      requireColumns(db, 'Contacts', TABLES)
+      const rows = db.prepare('SELECT e.ZADDRESS AS email FROM ZABCDEMAILADDRESS e JOIN ZABCDRECORD r ON r.Z_PK = e.ZOWNER WHERE r.ZCONTAINERWHERECONTACTISME IS NOT NULL').all() as { email: string | null }[]
+      for (const { email } of rows) if (toEmail(email ?? '')) found.add(toEmail(email!)!)
+    } finally {
+      close()
+    }
+  }
+  return found
+}
+
 export const contacts: DeviceSource = {
   name: 'contacts',
   label: 'Contacts',

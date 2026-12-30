@@ -7,7 +7,8 @@ import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
 import type { ChatLine, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
 import { isSensitive } from './sensitive.ts'
-import { importNotes } from './notes.ts'
+import { importEvents } from './events.ts'
+import { finishTasks, importNotes } from './notes.ts'
 import { peopleWriter } from './people.ts'
 import type { Batch } from './sources/types.ts'
 
@@ -27,9 +28,9 @@ export function importBatch(db: Db, batch: Batch) {
     const newPeople = () => number('SELECT count(*) AS n FROM people WHERE id > ?', lastPerson)
     const messagesBefore = number('SELECT count(*) AS n FROM messages')
     const bySource = () => {
-      const rows = db.prepare(`SELECT source, sum(kind = 'p' AND id > ${lastPerson}) AS people, sum(kind = 'm') AS messages, sum(kind = 'n') AS notes FROM
-        (SELECT source, 'p' AS kind, id FROM people UNION ALL SELECT channel, 'm', id FROM messages UNION ALL SELECT scope, 'n', id FROM notes) GROUP BY 1`).all()
-      return new Map((rows as { source: string; people: number; messages: number; notes: number }[]).map((r) => [r.source, r]))
+      const rows = db.prepare(`SELECT source, sum(kind = 'p' AND id > ${lastPerson}) AS people, sum(kind = 'm') AS messages, sum(kind = 'n') AS notes, sum(kind = 'e') AS events FROM
+        (SELECT source, 'p' AS kind, id FROM people UNION ALL SELECT channel, 'm', id FROM messages UNION ALL SELECT scope, 'n', id FROM notes UNION ALL SELECT source, 'e', id FROM events) GROUP BY 1`).all()
+      return new Map((rows as { source: string; people: number; messages: number; notes: number; events: number }[]).map((r) => [r.source, r]))
     }
     const old = bySource()
     const { last } = db.prepare('SELECT coalesce(max(id), 0) AS last FROM people').get() as { last: number }
@@ -83,19 +84,22 @@ export function importBatch(db: Db, batch: Batch) {
     }
     inheritPrivate(db, last)
     const notes = importNotes(db, batch.notes ?? [])
+    finishTasks(db, batch.finished ?? [])
+    const { touched: met, ...events } = importEvents(db, batch)
+    for (const id of met) touched.add(id)
 
-    // Link everyone to me; more messages make a stronger tie (1 to about 5).
+    // Link everyone to me; more messages, meetings and calls make a stronger tie (1 to about 5).
     const connect = db.prepare(`
       INSERT INTO connections (source_id, target_id, strength)
-      SELECT ?1, ?2, 1 + log10(1 + count(*)) FROM direct_messages WHERE person_id = ?2
+      SELECT ?1, ?2, 1 + log10(1 + (SELECT count(*) FROM direct_messages WHERE person_id = ?2) + (SELECT count(*) FROM contacts WHERE person_id = ?2)) WHERE true
       ON CONFLICT (source_id, target_id, kind) DO UPDATE SET strength = excluded.strength`)
     for (const id of touched) if (id !== me) connect.run(me, id)
 
     const added = [...bySource()].map(([source, now]) => {
-      const { people, messages, notes } = old.get(source) ?? { people: 0, messages: 0, notes: 0 }
-      return [source, { people: now.people - people, messages: now.messages - messages, notes: now.notes - notes }] as const
+      const { people, messages, notes, events } = old.get(source) ?? { people: 0, messages: 0, notes: 0, events: 0 }
+      return [source, { people: now.people - people, messages: now.messages - messages, notes: now.notes - notes, events: now.events - events }] as const
     })
-    return { people: newPeople(), messages: number('SELECT count(*) AS n FROM messages') - messagesBefore, notes, bySource: new Map(added) }
+    return { people: newPeople(), messages: number('SELECT count(*) AS n FROM messages') - messagesBefore, notes, ...events, bySource: new Map(added) }
   })
 }
 

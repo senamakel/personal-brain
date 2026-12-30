@@ -40,6 +40,9 @@ mutation { addNote(input: { kind: "goal", title: "Raise a seed round", body: "Be
 mutation { updateNote(id: 3, input: { done: true }) { id } }
 ```
 
+`importedNotes`, `note` and the titles in `events` are for the dashboard: they return private texts from other apps, so don't ask for them.
+For when somebody was last met or called, use `lastContactAt`, `meetingCount` and `callCount` of a person.
+
 Only change them when asked. Notes tagged `private` must never reach a model. The built-in agents never see them, but
 plain `notes` returns them, so always pass `private: false`. To make a note private from the start, tag it as you add it:
 

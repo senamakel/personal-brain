@@ -1,4 +1,5 @@
 import { deep, withheld } from '../ai/access.ts'
+import { contactWith } from '../events.ts'
 import type { Db } from '../db.ts'
 import { hideContacts } from '../documents/text.ts'
 import { SOURCES } from '../ingest/catalog.ts'
@@ -39,6 +40,7 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
   // What you wrote about them yourself. The tag is meant for notes, but anyone who writes it here means it too.
   const notes = p.notes && !isPrivate({ title: '', body: p.notes, props: {} }) ? cut(p.notes, 1_000) : undefined
   const { facts, total: factTotal } = findFacts(db, today, { person_id: id }, 40)
+  const met = contactWith(db, id, today)
   return {
     person_id: p.id, name: p.name, role: p.role, company: p.company, source: p.source, tags: tagsOf(parseProps(p.props)),
     topic: topics(db).find((t) => t.people.includes(String(id)))?.name ?? null,
@@ -48,6 +50,7 @@ export function readPerson(db: Db, today: Date, id: number, options: { messages?
     facts: facts.map(({ kind, value, message_id, date, said_in_a_group }) => ({ kind, value, message_id, date, ...(said_in_a_group && { said_in_a_group }) })),
     insights: findInsights(db, today, { person_id: id, status: 'any' }, 10).insights,
     knows: { total: known[0]?.total ?? 0, closest: known.map(({ person_id, name }) => ({ person_id, name })) },
+    ...(met && { meetings_and_calls: { ...met, note: 'Only dates and counts. last_contact is about messages.' } }),
     messages_in_total: totals.total, written_by_the_user: totals.sent, first_contact: day(totals.first), last_contact: day(totals.last),
     messages_shown: messages.length,
     // Oldest first.

@@ -31,6 +31,8 @@ type BrainState = Network & {
   addNote: (kind: string, title: string, tags: string[]) => Promise<boolean>
   updateNote: (id: string, input: Partial<Pick<Note, 'title' | 'body' | 'done'>>, addTags?: string[]) => Promise<boolean>
   deleteNote: (id: string) => Promise<boolean>
+  /** Copies a note from another app to My world. Unless `shared`, the copy is private too. */
+  copyNote: (id: string, shared: boolean) => Promise<boolean>
   /** The name stays through every later import. */
   renamePerson: (id: string, name: string) => Promise<boolean>
   /** `change` gets the current properties and returns the keys to set, null to remove one. */
@@ -119,7 +121,7 @@ export const useBrain = create<BrainState>()(
           if (get().graphLoaded) return
           try {
             const { graph } = await gql<{ graph: { people: (GraphPerson & { tags: string[] })[]; connections: Connection[]; topics: Topic[] } }>(
-              `{ graph { people { id name: displayName company role source isMe tags messageCount lastMessageAt talkedTo } connections { id source target strength } ${TOPICS} } }`,
+              `{ graph { people { id name: displayName company role source isMe tags messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt } connections { id source target strength } ${TOPICS} } }`,
             )
             set({
               people: graph.people.map(({ tags: _, ...p }) => p),
@@ -168,6 +170,12 @@ export const useBrain = create<BrainState>()(
           write(async () => {
             await gql('mutation ($id: ID!) { deleteNote(id: $id) }', { id })
             set((s) => ({ notes: s.notes.filter((n) => n.id !== id) }))
+          }),
+
+        copyNote: (id, shared) =>
+          write(async () => {
+            const { copyNote } = await gql<{ copyNote: Note }>(`mutation ($id: ID!, $shared: Boolean) { copyNote(id: $id, shared: $shared) { ${NOTE} } }`, { id, shared })
+            set((s) => ({ notes: [...s.notes, copyNote] }))
           }),
 
         renamePerson: (id, name) =>

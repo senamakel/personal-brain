@@ -11,7 +11,7 @@ import { hrefTo } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type Import = { id: string; source: string | null; file: string; startedAt: string; endedAt: string | null; people: number; messages: number; notes: number; error: string | null }
+type Import = { id: string; source: string | null; file: string; startedAt: string; endedAt: string | null; people: number; messages: number; notes: number; events: number; error: string | null }
 type Unrecorded = { people: number; firstAt: string; lastAt: string }
 type Source = {
   source: string
@@ -22,6 +22,9 @@ type Source = {
   received: number
   sent: number
   notes: number
+  events: number
+  firstEventAt: string | null
+  lastEventAt: string | null
   facts: number
   signals: number
   insights: number
@@ -35,10 +38,10 @@ type Source = {
 }
 type Data = { sources: Source[]; strayImports: Import[]; scopes: { name: string; people: number; messages: number }[]; aiSources: AiSource[]; aiDestinations: Destination[] }
 
-const IMPORT = 'id source file startedAt endedAt people messages notes error'
+const IMPORT = 'id source file startedAt endedAt people messages notes events error'
 const QUERY = `{
   sources {
-    source label status command people received sent notes facts signals insights openInsights firstMessageAt lastMessageAt read lastImportAt
+    source label status command people received sent notes events firstEventAt lastEventAt facts signals insights openInsights firstMessageAt lastMessageAt read lastImportAt
     imports { ${IMPORT} } unrecorded { people firstAt lastAt }
   }
   strayImports { ${IMPORT} }
@@ -134,7 +137,17 @@ function SourceCard({ source: s, inScope, ai, destinations }: { source: Source; 
         <Figure name="Messages" value={messages ? <ScopeLink {...link} to="people" params={{ sort: 'MESSAGES' }} label={`${plural(messages, 'message')} from ${s.label}, by person`}>{full(messages)}</ScopeLink> : '0'}>
           {messages > 0 && `${full(s.received)} received, ${full(s.sent)} sent`}
         </Figure>
-        {s.notes > 0 && <Figure name="Notes" value={full(s.notes)} />}
+        {s.notes > 0 && (
+          <Figure name={s.source === 'reminders' ? 'Reminders' : 'Notes'} value={<a href={hrefTo('notes', { source: s.source })} aria-label={`${plural(s.notes, 'note')} from ${s.label}`} className={cn(LINK, 'underline decoration-white/25 hover:decoration-current')}>{full(s.notes)}</a>}>
+            Private, no model reads them
+          </Figure>
+        )}
+        {s.events > 0 && <Figure name={s.source === 'calls' ? 'Calls' : 'Meetings'} value={full(s.events)}>{s.source === 'calls' ? 'With people you know' : 'A repeating one counts once'}</Figure>}
+        {s.events > 0 && !messages && s.firstEventAt && s.lastEventAt && (
+          <Figure name="Period" value={<span className="text-sm">{span(s.firstEventAt, s.lastEventAt, month)}</span>}>
+            Latest {ago(s.lastEventAt)}
+          </Figure>
+        )}
         {s.firstMessageAt && s.lastMessageAt && (
           <Figure name="Period" value={<span className="text-sm">{span(s.firstMessageAt, s.lastMessageAt, month)}</span>}>
             Latest message {ago(s.lastMessageAt)}
@@ -227,6 +240,7 @@ function History({ imports, named }: { imports: Import[]; named?: boolean }) {
                     i.people && plural(i.people, 'new person', 'new people'),
                     i.messages && plural(i.messages, 'new message'),
                     i.notes && plural(i.notes, 'new note'),
+                    i.events && plural(i.events, 'new meeting or call', 'new meetings and calls'),
                   ].filter(Boolean).join(', ') || 'Nothing new'}
           </span>
         </li>

@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { contactWith } from '../events.ts'
 import { freshnessSql } from '../fresh.ts'
 import type { Embedder } from '../documents/client.ts'
 import { hideNames } from '../ai/access.ts'
@@ -140,9 +141,12 @@ export function readPerson(db: Db, today: Date, id: number, { maxMessages = PROF
     if (size > PROFILE_CHARS) break
     messages.unshift(message)
   }
+  const met = contactWith(db, id, today)
   return {
     ...person,
     facts: facts.filter(trusted).map((f) => showFact(f, today)).map(({ person_id: _, name: __, ...f }) => f),
+    // Only for those it is true of, so that everyone else reads as before.
+    ...(met && { meetings_and_calls: { meetings: met.meetings, calls: met.calls, ...(met.last && { last_date: met.last, days_ago: daysAgo(met.last, today) }), ...(met.next && { next_meeting: met.next }) } }),
     messages_in_total: total.n,
     latest_messages: messages,
   }

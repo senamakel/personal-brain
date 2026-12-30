@@ -18,7 +18,7 @@ type Data = { peoplePage: { total: number; people: Row[] }; kept: { total: numbe
 const QUERY = `query ($search: String, $tag: String, $scope: String, $talkedTo: Boolean, $aiPrivate: Boolean, $sort: PeopleSort, $offset: Int, $limit: Int) {
   peoplePage(search: $search, tag: $tag, scope: $scope, talkedTo: $talkedTo, aiPrivate: $aiPrivate, sort: $sort, offset: $offset, limit: $limit) {
     total
-    people { id name: displayName company role source isMe tags messageCount lastMessageAt talkedTo aiPrivate aiReads }
+    people { id name: displayName company role source isMe tags messageCount talkedTo meetingCount callCount lastContactAt aiPrivate aiReads }
   }
   kept: peoplePage(scope: $scope, aiPrivate: true, limit: 1) { total }
   tags(scope: $scope) { name count }
@@ -174,12 +174,12 @@ export function People() {
                         </td>
                         <td className={cn('px-2 text-right tabular-nums', !p.messageCount && 'text-muted-foreground')}>{p.messageCount.toLocaleString('en')}</td>
                         <td className="pr-4 pl-2 md:pl-6">
-                          {p.lastMessageAt && (
-                            <time dateTime={p.lastMessageAt} title={toDate(p.lastMessageAt).toLocaleString('en')} className="block">
-                              {ago(p.lastMessageAt)}
+                          {p.lastContactAt && (
+                            <time dateTime={p.lastContactAt} title={toDate(p.lastContactAt).toLocaleString('en')} className="block">
+                              {ago(p.lastContactAt)}
                             </time>
                           )}
-                          {!p.talkedTo && <span className="block text-xs text-muted-foreground">{p.messageCount ? 'You never replied' : 'No messages'}</span>}
+                          {!p.talkedTo && <span className="block text-xs text-muted-foreground">{p.meetingCount ? plural(p.meetingCount, 'meeting') : p.callCount ? plural(p.callCount, 'call') : p.messageCount ? 'You never replied' : 'No messages'}</span>}
                         </td>
                         <td className="hidden truncate px-2 text-muted-foreground md:table-cell"><SourceLabel source={p.source} /></td>
                       </tr>

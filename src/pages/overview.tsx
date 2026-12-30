@@ -2,11 +2,12 @@ import { Component, lazy, Suspense, useEffect, useMemo, type ReactNode } from 'r
 import { ActivityChart, KindBars } from '@/components/charts'
 import { People, Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
+import { EVENT, EventList } from '@/components/events'
 import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { SourceLabel } from '@/components/source-icon'
 import { When } from '@/components/when'
-import { FACT, INSIGHT, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
+import { FACT, INSIGHT, type BrainEvent, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
 import { plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo, useRoute } from '@/lib/router'
@@ -16,12 +17,13 @@ import { useBrain } from '@/store'
 
 const Galaxy = lazy(() => import('@/components/galaxy'))
 
-type Data = { stats: Stats; insights: Insight[]; leads: FactWithPerson[]; matches: Pick<Insight, 'people'>[] }
+type Data = { stats: Stats; insights: Insight[]; leads: FactWithPerson[]; matches: Pick<Insight, 'people'>[]; events: BrainEvent[] }
 const QUERY = `query ($scope: String) {
   stats(scope: $scope) { people talkedTo messages facts insights activity { month sent received } factKinds { name count } }
   insights(scope: $scope, status: "open", limit: 5) { ${INSIGHT} }
   leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { ${FACT} }
   matches: insights(scope: $scope, status: "open", limit: 500) { people { id name: displayName } }
+  events(scope: $scope, upcoming: true, limit: 5) { ${EVENT} }
 }`
 
 /** Keeps the rest of the page usable if the 3D view can't start (no WebGL). */
@@ -160,7 +162,14 @@ export function Overview() {
             )}
           </Answer>
         </Panel>
-        <WorldPanel />
+        {data?.events.length ? (
+          <div className="flex flex-col gap-2">
+            <Panel title="Coming up"><EventList events={data.events} people /></Panel>
+            <WorldPanel />
+          </div>
+        ) : (
+          <WorldPanel />
+        )}
       </div>
     </>
   )

@@ -46,6 +46,9 @@ Ask which of these they want. Docker only sees files in `data/`, so exports go t
 | WhatsApp on this Mac | device export: `whatsapp` | `data/device/whatsapp.jsonl` |
 | Messages on this Mac | device export: `imessage` | `data/device/imessage.jsonl` |
 | Apple Notes on this Mac | device export: `apple-notes` (stays private, no model sees it) | `data/device/apple-notes.jsonl` |
+| Calendar on this Mac | device export: `calendar`. Who they met and when. Import it after the people above, because it is matched with them | `data/device/calendar.jsonl` |
+| Reminders on this Mac | device export: `reminders` (stays private, no model sees it) | `data/device/reminders.jsonl` |
+| Calls on this Mac | device export: `calls`. Only calls with people who are already imported, so do it last | `data/device/calls.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | `data/<name>.jsonl` |
 
 **Device export:** the user runs `pnpm ingest:device` themselves, on the Mac, not in Docker. In Claude Code they can type `!` before a command.

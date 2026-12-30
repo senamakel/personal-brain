@@ -1,0 +1,79 @@
+import { GraphQLError } from 'graphql'
+import { transaction, type Db } from './db.ts'
+import { rebuild } from './documents/build.ts'
+import { isPrivate, parseProps } from './props.ts'
+
+// Notes and reminders from other apps. They stay in their own scope, which no model reads. The one way out is copyNote.
+
+export const noteTypes = /* GraphQL */ `
+  extend type Note {
+    "Whether it is kept from models: tagged private, or in a scope they never read"
+    private: Boolean!
+    "The copy of it in My world, if there is one"
+    copyId: ID
+  }
+  type NotesPage {
+    "On all pages together"
+    total: Int!
+    "How many each app has, whatever the search"
+    sources: [NameCount!]!
+    notes: [Note!]!
+  }
+  extend type Query {
+    "Notes and reminders from other apps, for the dashboard. They are private: never give them to a model. Open ones first, then the newest."
+    importedNotes(search: String, scope: String, offset: Int = 0, limit: Int = 50): NotesPage!
+    note(id: ID!): Note
+  }
+  extend type Mutation {
+    "Copies a note from another app to My world, where it stays private unless shared is true: then the agents read it."
+    copyNote(id: ID!, shared: Boolean = false): Note!
+  }
+`
+
+type Row = Record<string, any>
+const NOTES = 'SELECT id, scope, kind, title, body, done, created_at AS createdAt, props FROM notes'
+/** Written here, not imported. */
+const OWN = "scope NOT IN ('world', 'manual')"
+
+export function noteResolvers(db: Db) {
+  const byId = (id: unknown) => db.prepare(`${NOTES} WHERE id = ?`).get(id as string) as Row | undefined
+  return {
+    Query: {
+      importedNotes: (_: unknown, { search, scope, offset, limit }: Row) => {
+        // In JavaScript, because SQLite only knows the lower case of A to Z.
+        const words = (search ?? '').toLowerCase().split(/\s+/).filter(Boolean) as string[]
+        const rows = db.prepare(`${NOTES} WHERE ${OWN} AND (?1 IS NULL OR scope = ?1) ORDER BY done, created_at DESC, id DESC`).all(scope ?? null) as Row[]
+        const found = words.length ? rows.filter((n) => { const text = `${n.title}\n${n.body}`.toLowerCase(); return words.every((w) => text.includes(w)) }) : rows
+        const from = Math.max(offset ?? 0, 0)
+        return {
+          total: found.length,
+          sources: db.prepare(`SELECT scope AS name, count(*) AS count FROM notes WHERE ${OWN} GROUP BY 1 ORDER BY 2 DESC, 1`).all(),
+          notes: found.slice(from, from + Math.min(Math.max(limit ?? 50, 0), 200)),
+        }
+      },
+      note: (_: unknown, { id }: Row) => byId(id),
+    },
+    Note: {
+      private: (n: Row) => n.scope !== 'world' || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }),
+      copyId: (n: Row) => {
+        const { copy_id: id } = parseProps(n.props)
+        return typeof id === 'number' && byId(id)?.scope === 'world' ? id : null
+      },
+    },
+    Mutation: {
+      copyNote: (_: unknown, { id, shared }: Row) =>
+        transaction(db, () => {
+          const note = byId(id)
+          if (!note) throw new GraphQLError(`No note with id ${id}`)
+          if (note.scope === 'world') throw new GraphQLError('This note is already in My world')
+          const { due } = parseProps(note.props)
+          // The tag goes in with the text, so there is no moment without it.
+          const props = { ...(shared !== true && { tags: ['private'] }), ...(typeof due === 'string' && { due }) }
+          const { lastInsertRowid: copy } = db.prepare("INSERT INTO notes (scope, kind, title, body, props) VALUES ('world', ?, ?, ?, ?)").run(note.kind, note.title, note.body, JSON.stringify(props))
+          db.prepare("UPDATE notes SET props = json_set(props, '$.copy_id', ?) WHERE id = ?").run(copy, id)
+          rebuild(db, 'NOTE', copy)
+          return byId(copy)
+        }),
+    },
+  }
+}

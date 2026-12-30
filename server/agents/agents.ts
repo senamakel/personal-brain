@@ -54,6 +54,9 @@ If you give a score, 0.9 also fits an insight that clearly helps with something 
 /** Only added when it can, for the same reason. */
 const MEANING_RULE = `search_by_meaning finds parts of chats that say the same thing in other words or another language. Use it when the other searches find nothing that fits. Close is not the same as fitting: read what it finds.`
 
+/** Only added when it applies, for the same reason. */
+const MET_RULE = `"meetings_and_calls" is contact outside the chat: only dates and counts, not what was said. Somebody the user met or called lately, or will meet soon, has not gone quiet. It is not evidence of anything else.`
+
 const MATCHMAKER = `You find introductions worth making between people the user knows.
 
 You get one person. For each thing they need, look for someone who offers exactly that. For each thing they offer, look for someone who needs exactly that.
@@ -249,7 +252,7 @@ async function run(ctx: Context, name: AgentName | 'critic', systemPrompt: strin
   const agent = createAgent({
     model: ctx.model,
     tools,
-    systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), ...(tools.some((t) => t.name === 'search_by_meaning') ? [MEANING_RULE] : []), dateLine(today(ctx))].join('\n'),
+    systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), ...(tools.some((t) => t.name === 'search_by_meaning') ? [MEANING_RULE] : []), ...(JSON.stringify(input).includes('"meetings_and_calls":') ? [MET_RULE] : []), dateLine(today(ctx))].join('\n'),
     middleware: [modelCallLimitMiddleware({ runLimit: maxCalls }), meter(ctx, trace)],
   })
   // JSON, so that a message can't pretend to be something other than a message.
