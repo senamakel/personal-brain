@@ -106,7 +106,11 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
       label: (a) =>
         `Searched people: ${says(quoted(a.about), a.name && `named ${a.name}`, a.role && `role ${a.role}`, a.company && `at ${a.company}`, a.topic, a.tag && `#${a.tag.replace(/^#/, '')}`, a.has_fact && `with a ${a.has_fact}`, from(a.source),
           a.talked_to === true && 'you wrote to', a.talked_to === false && 'you never wrote to', a.last_contact_before && `last contact before ${a.last_contact_before}`, a.last_contact_after && `last contact since ${a.last_contact_after}`) || 'everyone'}`,
-      run: ({ limit, ...filter }) => findPeople(db, today, filter, limit),
+      run: ({ limit, ...filter }) => {
+        const found = findPeople(db, today, filter, limit)
+        const narrow = filter.topic || filter.tag || filter.role || filter.company
+        return { ...found, ...(!found.total && narrow && { hint: `Nobody fits all of this. Before you say so, try about: ${JSON.stringify(narrow)}, which also looks in topics, tags, jobs and facts.` }) }
+      },
       found: (r) => `${r.total.toLocaleString('en')} found`,
     }),
     define({
@@ -123,6 +127,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
         'Find and count messages. It matches words, not meaning, so give several phrasings in any_of. Each one is a few words that all have to be in the message, or an exact phrase in double quotes. Leave any_of out to list messages by date. "next_message" shows how the chat went on.',
       shape: {
         any_of: z.array(z.string()).max(12).optional().describe('Like ["hospital pilot", "\\"will send\\""]'),
+        promises: z.boolean().optional().describe('true instead of any_of: messages in which the user seems to promise something, in English'),
         person_id: id.optional(),
         source,
         from_user: z.boolean().optional().describe('true: written by the user. false: by the other person.'),
@@ -132,7 +137,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
         limit: limit(40),
       },
       label: (a) =>
-        `Searched messages: ${says(a.any_of?.map((q) => q.replaceAll('"', '')).join(' / '), a.person_id !== undefined && 'one chat', a.from_user === true && 'written by you', a.from_user === false && 'written by them', from(a.source), a.after && `since ${a.after}`, a.before && `before ${a.before}`) || 'the latest'}`,
+        `Searched messages: ${says(a.promises && 'your promises', a.any_of?.map((q) => q.replaceAll('"', '')).join(' / '), a.person_id !== undefined && 'one chat', a.from_user === true && 'written by you', a.from_user === false && 'written by them', from(a.source), a.after && `since ${a.after}`, a.before && `before ${a.before}`) || 'the latest'}`,
       run: ({ limit, ...filter }) => findMessages(db, today, filter, limit),
       found: (r) => `${r.total.toLocaleString('en')} found`,
     }),

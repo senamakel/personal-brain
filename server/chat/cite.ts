@@ -20,6 +20,8 @@ export function remember(seen: Seen, value: unknown): void {
 const LINK = /(!?)\[([^[\]]*)\]\(\s*([^()\s]*)[^()]*\)/g
 /** Small models often write [person:12] instead, some with these brackets. */
 const BARE = /[[【](person|message):(\d+)[\]】](?!\()/g
+/** The same for things that can't be opened, such as [insight:4]. */
+const NO_LINK = /\s?[[【][a-z_]{2,20}:\d+[\]】](?!\()/g
 const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
 /**
@@ -41,6 +43,7 @@ export function checkCitations(db: Db, seen: Seen, text: string) {
   }
   return text
     .replace(BARE, (_, kind, id) => cite(kind, Number(id), ''))
+    .replace(NO_LINK, (all) => (/(person|message):/.test(all) ? all : ''))
     .replace(LINK, (all, image, label, target) => {
       if (image) return label
       const [, kind, id] = target.match(/^(person|message):(\d+)(?:-\d+)?$/) ?? []

@@ -103,7 +103,23 @@ export function findPeople(db: Db, today: Date, filter: PeopleFilter, limit = 15
   return { total: found.length, of_these_the_user_wrote_to: talkedTo, never_wrote_to: found.length - talkedTo, shown: people.length, cut_off: found.length > people.length, people }
 }
 
-export type MessageFilter = { any_of?: string[]; person_id?: number; source?: string; from_user?: boolean; after?: string; before?: string; sort?: 'best' | 'newest' | 'oldest' }
+export type MessageFilter = {
+  any_of?: string[]
+  /** Messages in which the user seems to promise something, instead of any_of */
+  promises?: boolean
+  person_id?: number
+  source?: string
+  from_user?: boolean
+  after?: string
+  before?: string
+  sort?: 'best' | 'newest' | 'oldest'
+}
+
+/** How a promise usually starts. The model reads what comes back and decides, so this may find too much. */
+const PROMISES = [
+  ...['send', 'share', 'introduce', 'connect', 'forward', 'check', 'ask', 'look into', 'get back', 'let you know', 'write', 'call', 'follow up', 'pass', 'put you in touch', 'have a look', 'take a look', 'review', 'bring', 'try'].flatMap((verb) => [`"i'll ${verb}"`, `"i will ${verb}"`, `"will ${verb}"`]),
+  '"let me check"', '"let me ask"', '"let me find"', '"get back to you"', '"i promise"', '"i can send"', '"i can introduce"', '"i owe you"',
+]
 
 /** '"will send"' is a phrase, 'hospital pilot' needs both words. The start of a word is enough. */
 function toFts(query: string) {
@@ -119,7 +135,8 @@ type MessageRow = { id: number; personId: number; name: string; source: string; 
  * Word search over messages. When the combined search of server/documents arrives, use it here to find the
  * ids for sort "best"; the filters, the total and the shape stay as they are.
  */
-export function findMessages(db: Db, today: Date, filter: MessageFilter, limit = 15) {
+export function findMessages(db: Db, today: Date, { promises, ...filter }: MessageFilter, limit = 15) {
+  if (promises) filter = { ...filter, any_of: PROMISES, from_user: true }
   const words = (filter.any_of ?? []).map(toFts).filter(Boolean).join(' OR ')
   if (filter.any_of?.length && !words) throw new Error('Search for words, not only punctuation')
   const from = `FROM messages m JOIN people p ON p.id = m.person_id ${words ? 'JOIN messages_fts ON messages_fts.rowid = m.id' : ''}
@@ -131,12 +148,18 @@ export function findMessages(db: Db, today: Date, filter: MessageFilter, limit =
   const rows = db
     .prepare(
       `SELECT m.id, m.person_id AS personId, p.name, m.channel AS source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text,
-         (SELECT (CASE from_me WHEN 1 THEN 'the user: ' ELSE 'they: ' END) || clean_body FROM messages n
+         (SELECT json_object('id', n.id, 'fromMe', n.from_me, 'text', coalesce(n.clean_body, '')) FROM messages n
           WHERE n.person_id = m.person_id AND (n.sent_at, n.id) > (m.sent_at, m.id) ORDER BY n.sent_at, n.id LIMIT 1) AS next
        ${from} ORDER BY ${order}, m.id LIMIT ?7`,
     )
     .all(...args, limit) as MessageRow[]
-  const messages = rows.map((m) => ({ ...showMessage(m, today, 400), chat_with: { person_id: m.personId, name: m.name }, source: m.source, next_message: m.next && !isPlanted(m.next) ? cut(m.next, 160) : m.next && HIDDEN }))
+  const messages = rows.map((m) => {
+    const next = m.next && (JSON.parse(m.next) as { id: number; fromMe: number; text: string })
+    return {
+      ...showMessage(m, today, 400), chat_with: { person_id: m.personId, name: m.name }, source: m.source,
+      next_message: next && { message_id: next.id, written_by: next.fromMe ? 'the user' : m.name, text: isPlanted(next.text) ? HIDDEN : cut(next.text, 160) },
+    }
+  })
   return { total: count.total, in_chats_with: count.people, shown: rows.length, cut_off: count.total > rows.length, messages }
 }
 
