@@ -68,7 +68,13 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
       <AlertDialog.Root open={asking} onOpenChange={setAsking}>
         <AlertDialog.Portal>
           <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
-          <AlertDialog.Content className="fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto border border-white/15 bg-popover p-5 text-sm outline-none">
+          <AlertDialog.Content
+            onCloseAutoFocus={(e) => {
+              e.preventDefault()
+              document.getElementById(id)?.focus({ preventScroll: true })
+            }}
+            className="fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto border border-white/15 bg-popover p-5 text-sm outline-none"
+          >
             <AlertDialog.Title className="text-base font-semibold">Let AI read {name}?</AlertDialog.Title>
             {estimate && (
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 tabular-nums sm:grid-cols-4">
@@ -89,7 +95,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
               <div className="flex flex-col gap-2 text-muted-foreground">
                 <p>
                   This sends nothing by itself. It is read the next time you run <code className="text-foreground">pnpm ingest</code>, <code className="text-foreground">pnpm embed</code> or{' '}
-                  <code className="text-foreground">pnpm worker</code>, and the chat may look things up in it from now on. The numbers are estimates, counted on this computer.
+                  <code className="text-foreground">pnpm worker</code>, and the chat may look things up in it from now on. The numbers are estimates, counted on this computer.{estimate && estimate.jobs > 0 && ` The cost, but not the tokens, includes agents looking at ${plural(estimate.jobs, 'person', 'people')}.`}
                 </p>
                 <Where destinations={destinations} />
                 <p className="text-foreground">What has been sent can’t be called back. You can turn this off again, but only for what comes after.</p>

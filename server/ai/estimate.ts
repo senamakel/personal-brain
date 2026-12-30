@@ -27,7 +27,8 @@ export function estimateSource(db: Db, source: string, env = process.env) {
   // Making the real documents takes several seconds for a big source, so this adds up their parts: the texts, and a name and date for each message.
   const written = db
     .prepare(
-      `SELECT count(*) AS messages, count(DISTINCT person_id) AS people, coalesce(sum(length(clean_body)), 0) AS chars, count(DISTINCT CASE from_me WHEN 0 THEN person_id END) AS wrote
+      `SELECT count(*) AS messages, count(DISTINCT person_id) AS people, coalesce(sum(length(clean_body)), 0) AS chars,
+         count(DISTINCT CASE WHEN from_me = 0 AND person_id NOT IN (SELECT person_id FROM jobs WHERE status = 'done') THEN person_id END) AS wrote
        FROM ${AS_IF_ON} WHERE channel = ? AND clean_body <> ''`,
     )
     .get(source) as { messages: number; people: number; chars: number; wrote: number }

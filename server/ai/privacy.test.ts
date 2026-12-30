@@ -464,6 +464,8 @@ test('a new source is off until it is switched on, and a run says why it sends n
   const cost = estimateSource(db, 'signal', ENV as never)
   expect(cost).toMatchObject({ people: 1, messages: 1, unread: 1, jobs: 1 })
   expect(cost.cost).toBeGreaterThan(0)
+  db.exec("INSERT INTO jobs (kind, person_id, run_at, status, tokens) SELECT 'follow-up', id, 0, 'done', 5 FROM people WHERE source = 'signal'")
+  expect(estimateSource(db, 'signal', ENV as never).jobs).toBe(0)
   expect(estimateSource(db, 'signal', { ...ENV, LLM_MODEL: 'other/model' } as never).cost).toBeNull()
   setSource(db, 'signal', true)
   await runLlm(db, createExtractor(ENV)!, { source: 'signal' })

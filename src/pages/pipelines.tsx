@@ -178,7 +178,7 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
       </span>
       <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground md:flex-col">
         {all === 0 ? (
-          <span>{stage.key === 'import' ? 'Waiting for an export' : 'Nothing to do yet'}</span>
+          <span>{stage.key === 'import' ? 'Waiting for an export' : stage.skipped > 0 ? `${count(stage.skipped, 'message')} kept from AI` : 'Nothing to do yet'}</span>
         ) : stage.key === 'import' ? (
           <>
             <span>{count(pipeline.messages, 'message')}</span>
