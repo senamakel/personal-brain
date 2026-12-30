@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { skip } from '../../ingest/sources/types.ts'
-import { nameFrom, toEmail, toPhone } from '../people.ts'
+import { cleanName, toEmail, toPhone } from '../people.ts'
 import { openCopy, requireColumns } from '../snapshot.ts'
 import { emptyDeviceBatch, type Contact, type DeviceSource, type ReadOptions } from '../types.ts'
 
@@ -60,7 +60,7 @@ export function readContacts(options: ReadOptions) {
           count('contact without a name')
           continue
         }
-        const name = nameFrom(row.id, full, row.nickname, row.company)
+        const name = cleanName(full) ?? cleanName(row.nickname) ?? cleanName(row.company)
         // The same card in two accounts: same name and a phone number or email in common.
         const twin = [...own.phones, ...own.emails].map((h) => seen.get(`${name}\n${h}`)).find(Boolean)
         const contact = twin ?? { id: row.id.replace(/:ABPerson$/, ''), name, company: row.company ?? undefined, role: row.role ?? undefined, phones: [], emails: [] }

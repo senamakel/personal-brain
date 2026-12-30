@@ -12,7 +12,7 @@ import { detectSource } from '../ingest/sources/index.ts'
 import { setProps } from '../props.ts'
 import { chatList, leftOut, main, permissionHelp, rehearse } from './cli.ts'
 import * as fixture from './fixtures.ts'
-import { addressBook, nameFrom, toPhone } from './people.ts'
+import { addressBook, cleanName, nameFrom, toPhone } from './people.ts'
 import { NoAccess, openCopy } from './snapshot.ts'
 import { contacts, readContacts } from './sources/contacts.ts'
 import { imessage, textOf } from './sources/messages.ts'
@@ -132,8 +132,8 @@ test('phone numbers only count with their country code', () => {
 })
 
 test('a name never carries a number or an address', () => {
-  expect(nameFrom('x', '+1 415 555 0100', 'Ada (+1 415-555-0100)')).toBe('Ada ()')
-  expect(nameFrom('+14155550100', '+1 415 555 0100', 'ada@home.example')).toMatch(/^Unknown [0-9a-f]{6}$/)
+  expect(madeUp('x', '+1 415 555 0100', 'Ada (+1 415-555-0100)')).toBe('Ada ()')
+  expect(madeUp('+14155550100', '+1 415 555 0100', 'ada@home.example')).toMatch(/^Unknown [0-9a-f]{6}$/)
 })
 
 test('contacts: one person per card, and only what is useful', () => {
@@ -155,7 +155,7 @@ test('people are matched by exact phone number, and by name only suggested', () 
   const batch = whatsapp.read(withBook())
   expect(batch.people.map((p) => [p.id, p.name, p.email])).toEqual([
     ['+14155550100', 'Ada Example', 'ada@home.example'],
-    ['+14155550101', nameFrom('+14155550101'), undefined],
+    ['+14155550101', madeUp('+14155550101'), undefined],
     ['lid:9009', 'Bo Sample', undefined],
   ])
   expect(batch.maybeSame).toEqual([{ id: 'lid:9009', contact: 'CARD-3', name: 'Bo Sample' }])
@@ -210,7 +210,7 @@ test('messages: text in either column, one person over iMessage and SMS, no comp
     ['G8', '+14155550155', false, 'Is this the plumber?'], ['G9', '+14155550155', true, 'Yes'],
   ])
   expect(batch.messages[1].body).toHaveLength(308)
-  expect(batch.people.map((p) => p.name)).toEqual(['Ada Example', 'Cy Demo', nameFrom('+14155550155')])
+  expect(batch.people.map((p) => p.name)).toEqual(['Ada Example', 'Cy Demo', madeUp('+14155550155')])
   expect(batch.skipped).toEqual({ 'no text (reactions, calls, changes to a group)': 1, 'from a company or short number': 2, 'from an unknown number you never answered': 1, 'no text (media, calls)': 1 })
   expect(textOf(fixture.typedstream('x'.repeat(200)).subarray(0, 100))).toBeUndefined()
 })
