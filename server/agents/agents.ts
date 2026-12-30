@@ -270,11 +270,16 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
       'Say what you found. Call this exactly once.',
       {
         reason: z.string().max(400),
+        must_find_someone_first: z
+          .boolean()
+          .describe('Follow-ups only: true if the user would first have to find a person, company, place or lead'),
         finding: z.enum([...good, ...Object.keys(FINDINGS[agent].bad), ...Object.keys(ALWAYS_BAD)]),
         score: z.number().min(0).max(1),
       },
-      ({ reason, finding, score }) => {
-        verdict ??= { approve: good.includes(finding), reason: `${finding}: ${reason}`, score }
+      ({ reason, must_find_someone_first, finding, score }) => {
+        // "I'll tell you if I hear of someone" is not a loose end, though small models insist it is.
+        const waiting = agent === 'follow-up' && must_find_someone_first
+        verdict ??= { approve: good.includes(finding) && !waiting, reason: `${waiting ? 'must_find_someone_first' : finding}: ${reason}`, score }
         return 'Done.'
       },
       true,
