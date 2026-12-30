@@ -78,7 +78,7 @@ export function unchanged(db: Db) {
 /** Shown instead of a name. The chat is told what it means. */
 export const PRIVATE_NAME = '[private]'
 const cache = new WeakMap<Db, { key: string; hide: (text: string) => string }>()
-const escape = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
+const escape = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
 
 /**
  * Hides the names of private people in what others wrote, in your notes and in your questions. Full names in any

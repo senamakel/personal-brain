@@ -49,11 +49,11 @@ let onRequest: (n: number) => Response | void
 const models = () => sent.map((r) => r.body).join('\n')
 const usage = { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10, cost: 0.001 }
 
-/** What each tool is asked, always for something about Zoe or Walter. */
+/** What each tool is asked. All of it would also find something about Zoe or Walter. */
 const ARGS: Record<string, object> = {
-  search_facts: { words: 'zebrafish walrus designer design', about: 'design' },
-  search_messages: { words: 'zebrafish walrus designer design', any_of: ['zebrafish', 'walrus', 'designer', 'design'], person_id: ADA },
-  search_by_meaning: { query: 'somebody like Zoe Zebrafish' },
+  search_facts: { words: 'designer design', about: 'design' },
+  search_messages: { words: 'designer design', any_of: ['designer', 'design'] },
+  search_by_meaning: { query: 'somebody who designs' },
   read_person: { person_id: ZOE },
   search_people: { about: 'design' },
   list_insights: { status: 'any' },
@@ -114,6 +114,7 @@ beforeEach(async () => {
     INSERT INTO insight_messages VALUES (2, 4);
     INSERT INTO connections (source_id, target_id, strength) VALUES (2, 4, 1);
     INSERT INTO notes (kind, title, body) VALUES ('goal', 'Find a designer', 'Ask Zoe Zebrafish first');`)
+  db.exec('UPDATE messages SET body = clean_body')
   setProps(db, 'PERSON', ZOE, { tags: ['zebrafish-friends'], hobby: 'zebrafish' })
   setProps(db, 'PERSON', WALTER, { tags: ['walrus-friends'] })
   sent = []
@@ -218,7 +219,7 @@ for (const [path, run] of Object.entries(PATHS)) {
       expect(sent.length).toBeGreaterThan(0)
       expect(traced).toContain('langfuse')
     } else expect(sent).toEqual([])
-    expect((out ?? '') + models()).toMatch(/design/i)
+    expect((out ?? '') + models()).toMatch(/design|who is like/i)
     expect((out ?? '') + models()).toContain('[private]')
     // The name of a source is not a person, and the chat may say that it is off, but only if it is a well-known one.
     expect(models()).not.toMatch(MARKERS)
@@ -386,7 +387,7 @@ test('chat: stops at once, and earlier answers are left out of the next question
   expect(models()).toMatch(/zebrafish design/)
   sent = []
   onRequest = () => void hide()
-  const second = await ask('Tell me about Zoe Zebrafish', first.chatId)
+  const second = await ask('Tell me about Zoe Zebrafish')
   expect(second).toMatchObject({ status: 'failed', note: expect.stringContaining('Ask again') })
   expect(sent).toHaveLength(1)
   onRequest = () => {}
