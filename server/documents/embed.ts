@@ -1,5 +1,5 @@
 import { transaction, type Db } from '../db.ts'
-import { hideNames } from '../ai/access.ts'
+import { hideNames, unchanged } from '../ai/access.ts'
 import { checkedBy, KeptPrivate } from '../ai/model-fetch.ts'
 import { startTrace } from '../tracing.ts'
 import { Fatal, type Embedder } from './client.ts'
@@ -78,8 +78,9 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
   const worker = async () => {
     while (!stop && next < todo.length) {
       const batch = todo[next++]
+      // Read just before sending, for the same reason. The check is made again before a retry, which can be a minute later.
+      const check = unchanged(db)
       const hide = hideNames(db)
-      // Read just before sending, for the same reason.
       const texts = batch.flatMap((d) => {
         const row = read.get(d.id, d.hash) as { body: string } | undefined
         return row ? [{ ...d, body: hide(row.body) }] : []
@@ -90,10 +91,6 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
       // The ids are enough: the texts are in this database, and a copy in every trace would be a lot.
       const call = trace.call({ model, input: { documents: texts.map((t) => t.id) } })
       try {
-        // Also before a retry, which can be a minute later.
-        const check = () => {
-          if (texts.some((t) => !read.get(t.id, t.hash))) throw new KeptPrivate()
-        }
         const { vectors, tokens, cost } = await checkedBy(check, () => embedder.embed(texts.map((t) => t.body)))
         call.done({ inputTokens: tokens, cost })
         result.tokens += tokens
@@ -116,7 +113,7 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
       } catch (err) {
         call.fail(err)
         if (err instanceof KeptPrivate) {
-          // The others in this batch still want their vector.
+          // Read again, without what is gone. The others still want their vector.
           todo.push(texts)
           continue
         }

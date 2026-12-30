@@ -97,9 +97,9 @@ export function searchDocuments(db: Db, options: SearchOptions, embedder?: Pick<
        (SELECT json_group_array(message_id) FROM document_messages WHERE document_id = d.id) AS messageIds FROM ai_documents d WHERE id = ?`,
   )
   const [inWords, inMeaning] = [new Set(byWords), new Set(byMeaning)]
-  return best.map(([id, score]) => {
-    const row = read.get(id) as unknown as Omit<Hit, 'messageIds'> & { messageIds: string }
-    return { ...row, messageIds: JSON.parse(row.messageIds), snippet: snippetOf(row.body, words), score, byWords: inWords.has(id), byMeaning: inMeaning.has(id) }
+  return best.flatMap(([id, score]) => {
+    const row = read.get(id) as unknown as (Omit<Hit, 'messageIds'> & { messageIds: string }) | undefined
+    return !row ? [] : { ...row, messageIds: JSON.parse(row.messageIds), snippet: snippetOf(row.body, words), score, byWords: inWords.has(id), byMeaning: inMeaning.has(id) }
   })
 }
 

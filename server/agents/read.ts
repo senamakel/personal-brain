@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts'
 import type { Embedder } from '../documents/client.ts'
+import { hideNames } from '../ai/access.ts'
 import { embedQuery, searchDocuments } from '../documents/search.ts'
 import { NO_TRACE, type Trace } from '../tracing.ts'
 import { isPrivate, parseProps } from '../props.ts'
@@ -89,7 +90,7 @@ export async function searchByMeaning(
   db: Db, today: Date, embedder: Embedder, options: { query: string; scope: string; person?: number; not?: number; signal?: AbortSignal; trace?: Trace; usage?: Usage },
 ) {
   const { query, scope, person, not, signal, usage, trace = NO_TRACE } = options
-  const vector = await embedQuery(embedder, query, trace, { signal, usage })
+  const vector = await embedQuery(embedder, hideNames(db)(query), trace, { signal, usage })
   const where = person === undefined ? `${worthMatching('d.person_id')} AND d.person_id IS NOT ${not ?? 'NULL'}` : 'true'
   const chunks = searchDocuments(db, { query, scope, person, kinds: ['conversation'], limit: 6, where }, embedder, vector)
   const shown = new Set<number>()

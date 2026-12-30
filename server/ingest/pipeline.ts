@@ -1,4 +1,6 @@
 import { enqueueFor } from '../agents/queue.ts'
+import { AS_IF_ON, hideNames, inheritPrivate, unchanged } from '../ai/access.ts'
+import { checkedBy, KeptPrivate } from '../ai/model-fetch.ts'
 import { transaction, type Db } from '../db.ts'
 import { startTrace } from '../tracing.ts'
 import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
@@ -27,6 +29,7 @@ export function importBatch(db: Db, batch: Batch) {
       return new Map((rows as { source: string; people: number; messages: number; notes: number }[]).map((r) => [r.source, r]))
     }
     const old = bySource()
+    const { last } = db.prepare('SELECT coalesce(max(id), 0) AS last FROM people').get() as { last: number }
 
     const upsertPerson = db.prepare(`
       INSERT INTO people (source, external_id, name, company, role, email) VALUES (?, ?, ?, ?, ?, ?)
@@ -68,6 +71,7 @@ export function importBatch(db: Db, batch: Batch) {
       const edited = edit.get(m.body, m.source, m.id) as { id: number } | undefined
       if (edited) forget.run(edited.id)
     }
+    inheritPrivate(db, last)
     const notes = importNotes(db, batch.notes ?? [])
 
     // Link everyone to me; more messages make a stronger tie (1 to about 5).
@@ -122,14 +126,14 @@ export function runRules(db: Db) {
 type Pending = { id: number; personId: number; source: string; fromMe: number; sentAt: string; text: string }
 
 /** Groups unprocessed messages into per-person chunks small enough for one request, latest conversations first. */
-function pendingChunks(db: Db): Pending[][] {
+function pendingChunks(db: Db, source: string | null = null, asIfOn = false): Pending[][] {
   const rows = db
     .prepare(
       `SELECT id, person_id AS personId, channel AS source, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
-       FROM messages WHERE extracted_at IS NULL AND clean_body IS NOT NULL
+       FROM ${asIfOn ? AS_IF_ON : 'ai_messages'} WHERE extracted_at IS NULL AND clean_body IS NOT NULL AND (?1 IS NULL OR channel = ?1)
        ORDER BY max(sent_at) OVER (PARTITION BY person_id) DESC, person_id, sent_at, id`,
     )
-    .iterate() as Iterable<Pending>
+    .iterate(source) as Iterable<Pending>
   const chunks: Pending[][] = []
   let size = 0
   for (const row of rows) {
@@ -149,9 +153,9 @@ function pendingChunks(db: Db): Pending[][] {
 const worthReading = (chunk: Pending[]) =>
   chunk.filter((m) => !m.fromMe).map((m) => m.text.replace(/\[(?:code|blob|secret)\]|https?:\/\/\S+|[^\p{L}]/gu, '')).join('').length >= 15
 
-/** What stage 3 would send if it ran now. A token is about four characters. */
-export function estimateLlm(db: Db) {
-  const chunks = pendingChunks(db).filter(worthReading)
+/** What stage 3 would send if it ran now, or if this source were switched on. A token is about four characters. */
+export function estimateLlm(db: Db, source: string | null = null, asIfOn = false) {
+  const chunks = pendingChunks(db, source, asIfOn).filter(worthReading)
   const messages = chunks.flat()
   const PROMPT_CHARS = 2_000
   const LINE_CHARS = 25 // number, date and sender
@@ -160,6 +164,8 @@ export function estimateLlm(db: Db) {
 }
 
 export type ExtractOptions = {
+  /** Only messages from this one */
+  source?: string
   /** Most LLM requests to make. */
   limit?: number
   concurrency?: number
@@ -168,31 +174,45 @@ export type ExtractOptions = {
 
 /** Stage 3: asks the LLM for facts. Failed chunks stay pending, so running again resumes. */
 export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptions = {}) {
-  const { limit = Infinity, concurrency = 6, onProgress } = options
+  const { source = null, limit = Infinity, concurrency = 6, onProgress } = options
   const insertFact = addFact(db)
   const markDone = db.prepare('UPDATE messages SET extracted_at = CURRENT_TIMESTAMP WHERE id = ?')
 
-  const all = pendingChunks(db)
+  const all = pendingChunks(db, source)
   const useful = all.filter(worthReading)
   transaction(db, () => {
     for (const chunk of all) if (!worthReading(chunk)) for (const m of chunk) markDone.run(m.id)
   })
 
   const queue = useful.slice(0, limit)
-  const result = { requests: queue.length, facts: 0, failed: 0, remaining: 0, tokens: 0, cost: 0, error: '' }
+  /** The queue was read when the run started, and a big one takes hours. */
+  const readable = db.prepare('SELECT count(*) AS n FROM ai_messages WHERE id IN (SELECT value FROM json_each(?))')
+  const mayRead = (chunk: Pending[]) => (readable.get(JSON.stringify(chunk.map((m) => m.id))) as { n: number }).n === chunk.length
+  const result = { requests: queue.length, facts: 0, failed: 0, /** Kept away from AI while this ran */ dropped: 0, remaining: 0, tokens: 0, cost: 0, error: '' }
   let next = 0
   let done = 0
   let stop = false
   const worker = async () => {
     while (!stop && next < queue.length) {
       const chunk = queue[next++]
-      const lines: ChatLine[] = chunk.map((m) => ({ fromMe: Boolean(m.fromMe), sentAt: m.sentAt, text: m.text }))
+      const check = unchanged(db)
+      if (!mayRead(chunk)) {
+        result.dropped++
+        onProgress?.(++done, queue.length)
+        continue
+      }
+      const hide = hideNames(db)
+      const lines: ChatLine[] = chunk.map((m) => ({ fromMe: Boolean(m.fromMe), sentAt: m.sentAt, text: hide(m.text) }))
       const { source, personId } = chunk[0]
       const trace = startTrace('fact-extractor', { stage: 'extract', source, personId })
       try {
-        const { facts, tokens, cost } = await extractor.extract(lines, trace)
+        const { facts, tokens, cost } = await checkedBy(check, () => extractor.extract(lines, trace))
         trace.end()
+        result.tokens += tokens
+        result.cost += cost
         transaction(db, () => {
+          // It was on its way when you kept this person private. Nothing of it is stored.
+          if (!mayRead(chunk)) return void result.dropped++
           for (const f of facts) {
             const { personId, id } = chunk[f.line]
             const { changes } = insertFact.run(personId, id, f.kind, f.value, extractor.model)
@@ -201,10 +221,13 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
           }
           for (const m of chunk) markDone.run(m.id)
         })
-        result.tokens += tokens
-        result.cost += cost
       } catch (err) {
         trace.end(err)
+        if (err instanceof KeptPrivate) {
+          // Stopped before a retry. Looks again whether it was about this chat.
+          queue.push(chunk)
+          continue
+        }
         result.failed++
         result.error ||= err instanceof Error ? err.message : String(err)
         // A bad key or model name will fail every time, so don't work through the queue.
@@ -214,6 +237,6 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker))
-  result.remaining = pendingChunks(db).length
+  result.remaining = pendingChunks(db, source).length
   return result
 }

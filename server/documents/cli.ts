@@ -1,4 +1,6 @@
 import { parseArgs } from 'node:util'
+import { checkSource, skippedLines } from '../ai/access.ts'
+import { warningAbout } from '../ai/model-fetch.ts'
 import { openDb } from '../db.ts'
 import { runRules } from '../ingest/pipeline.ts'
 import { flushOnSignal, flushTraces, startTracing, tracingProblem } from '../tracing.ts'
@@ -13,8 +15,11 @@ Makes your messages, people, insights and open notes searchable by meaning. Firs
 Markdown documents on this computer, then sends the new and changed ones to an embedding model.
 
   --dry-run          Show how much there is to do and what it would cost. Sends nothing.
+  --source <name>    Only documents from this source, or "world" for your notes
   --limit <n>        Embed at most n documents
-  --concurrency <n>  Requests to make at the same time (default 4)`
+  --concurrency <n>  Requests to make at the same time (default 4)
+
+Sources you switched off in the dashboard and people you keep private are never sent.`
 
 /** Dollars per token, from OpenRouter's public price list. Asking for it says nothing about you. */
 async function priceOf({ model, baseUrl, isOpenRouter }: EmbedConfig) {
@@ -34,6 +39,7 @@ async function main() {
     options: {
       'dry-run': { type: 'boolean' },
       limit: { type: 'string' },
+      source: { type: 'string' },
       concurrency: { type: 'string', default: '4' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -48,16 +54,20 @@ async function main() {
   const concurrency = positive('concurrency')
 
   const db = openDb()
+  const source = values.source === 'world' ? values.source : checkSource(db, values.source)
   const config = embedConfig()
+  const warning = config && warningAbout(config.baseUrl)
+  if (warning) console.warn(warning)
   const cleaned = runRules(db)
   if (cleaned.messages) console.log(`Rules: ${cleaned.messages} messages cleaned`)
   const built = buildDocuments(db)
   console.log(`Documents: ${built.total}, of which ${built.changed} new or changed. ${built.removed} removed.`)
 
-  const counts = countDocuments(db, config)
+  const counts = countDocuments(db, config).filter((c) => !source || c.scope === source)
   const sum = (key: 'documents' | 'vectors' | 'waitingTokens') => counts.reduce((n, c) => n + c[key], 0)
   const waiting = sum('documents') - sum('vectors')
   for (const c of counts) console.log(`  ${c.scope ? sourceLabel(c.scope) : 'About nobody'}: ${c.documents} documents, ${c.documents - c.vectors} waiting`)
+  for (const line of skippedLines(db, source)) console.log(line)
   if (values['dry-run']) {
     const tokens = sum('waitingTokens')
     const price = config && (await priceOf(config))
@@ -73,6 +83,7 @@ async function main() {
   startTracing({ quiet: true })
   flushOnSignal()
   const run = await embedDocuments(db, createEmbedder(config), {
+    source,
     limit,
     concurrency,
     onProgress: (done, total) => {

@@ -121,6 +121,8 @@ export function rehearse(batch: DeviceBatch) {
   const db = openDb(':memory:')
   try {
     const added = importBatch(db, batch)
+    // As if you had switched them on, to say what a model would get then.
+    db.exec('INSERT OR REPLACE INTO ai_sources SELECT DISTINCT source, 1 FROM people')
     runRules(db)
     buildDocuments(db)
     const documents = db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
@@ -143,10 +145,10 @@ function report(source: DeviceSource, batch: DeviceBatch) {
   if (batch.maybeSame.length) console.log(`  ${n(batch.maybeSame.length)} may be one of your contacts: same full name, but no phone number or email in common. Not linked`)
   console.log(
     llm.requests
-      ? `  Later, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
-      : '  Later, "pnpm ingest" would send nothing of this to a model',
+      ? `  Once you let AI read it, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
+      : '  Even if you let AI read it, "pnpm ingest" would send nothing of this to a model',
   )
-  console.log(`  Later, "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
+  console.log(`  And "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
 }
 
 function clean(dir: string) {
