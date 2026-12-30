@@ -3,6 +3,8 @@ import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, PanelLeftClose,
 import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
+import { StarOnGitHub } from '@/components/star-on-github'
+import { Brand } from '@/components/brand'
 import { GlobalSearch } from '@/components/global-search'
 import { ScopeSwitcher } from '@/components/scope-switcher'
 import { Button } from '@/components/ui/button'
@@ -45,13 +47,6 @@ function Nav({ current, compact }: { current: string; compact?: boolean }) {
   )
 }
 
-const Brand = () => (
-  <span className="flex items-center gap-2.5 text-sm font-semibold whitespace-nowrap">
-    <span aria-hidden className="size-2 bg-foreground" />
-    Personal Brain
-  </span>
-)
-
 function PhoneMenu({ current }: { current: string }) {
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [current])
@@ -83,6 +78,7 @@ function PhoneMenu({ current }: { current: string }) {
             </Dialog.Close>
           </div>
           <Nav current={current} />
+          <StarOnGitHub />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -98,14 +94,15 @@ export function Shell({ current, children }: { current: string; children: ReactN
   return (
     <div className="flex h-dvh">
       <aside className={cn('hidden shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 transition-[width] md:flex', wide ? 'w-52' : 'w-[59px]')}>
-        <div className="flex h-10 items-center overflow-hidden pl-3.5">
-          {wide ? <Brand /> : <span aria-hidden className="size-2 bg-foreground" />}
+        <div className="flex h-10 items-center overflow-hidden pl-1">
+          <Brand compact={!wide} />
         </div>
         <Nav current={current} compact={!wide} />
+        <StarOnGitHub compact={!wide} />
         <Button
           variant="ghost"
           size="icon-lg"
-          className="mt-auto text-muted-foreground"
+          className="text-muted-foreground"
           aria-label={wide ? 'Collapse sidebar' : 'Expand sidebar'}
           onClick={() => useBrain.setState({ sidebarOpen: !wide })}
         >

@@ -1,3 +1,4 @@
+import { isStale } from '../fresh.ts'
 import type { Db } from '../db.ts'
 import { isPlanted } from '../agents/planted.ts'
 import { search as searchDocuments, type SearchOptions } from '../documents/search.ts'
@@ -204,7 +205,9 @@ export function findFacts(db: Db, today: Date, filter: FactFilter, limit = 20) {
   const byKind: Record<string, number> = {}
   for (const f of found) byKind[f.kind] = (byKind[f.kind] ?? 0) + 1
   const facts = found.slice(0, limit).map((f) => ({
-    person_id: f.personId, name: f.name, source: f.source, kind: f.kind, value: f.value, message_id: f.messageId, date: day(f.sentAt), ...(f.groupName !== null && { said_in_a_group: f.groupName }),
+    person_id: f.personId, name: f.name, source: f.source, kind: f.kind, value: f.value, message_id: f.messageId, date: day(f.sentAt),
+    ...(isStale(f.kind, f.sentAt, today) && { probably_out_of_date: true }),
+      ...(f.groupName !== null && { said_in_a_group: f.groupName }),
     ...(f.text && { message: cut(f.text, 200) }),
   }))
   return { total: found.length, about_people: new Set(found.map((f) => f.personId)).size, by_kind: byKind, shown: facts.length, cut_off: found.length > facts.length, facts }

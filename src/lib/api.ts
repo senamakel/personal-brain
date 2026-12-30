@@ -40,13 +40,15 @@ export type Insight = {
   score: number
   createdBy: string
   createdAt: string
+  /** When the newest message it is based on was sent */
+  evidenceAt: string | null
   messageIds: string[]
   props: Props
   /** Everyone involved, the main person first */
   people: (PersonRef & Pick<Person, 'source'>)[]
 }
-export type Fact = { id: string; kind: string; value: string }
-export type FactWithPerson = Fact & { origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> }
+export type Fact = { id: string; kind: string; value: string; /** When it was said */ saidAt: string | null; /** Too old to still be likely */ stale: boolean }
+export type FactWithPerson = Fact & { /** 0 to 1 */ weight: number; origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> }
 export type Contact = { messageCount: number; lastMessageAt: string | null; talkedTo: boolean }
 export type GraphPerson = Person & Contact
 /** People with something in common */
@@ -62,8 +64,8 @@ export type Stats = {
   factKinds: NameCount[]
 }
 
-export const INSIGHT = 'id title body score createdBy createdAt messageIds props people { id name: displayName source }'
-export const FACT = 'id kind value origin person { id name: displayName company role source }'
+export const INSIGHT = 'id title body score createdBy createdAt evidenceAt messageIds props people { id name: displayName source }'
+export const FACT = 'id kind value origin saidAt stale weight person { id name: displayName company role source }'
 
 export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
   const res = await fetch('/graphql', {

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Pencil } from 'lucide-react'
+import { When } from '@/components/when'
 import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
 import { Drawer, DrawerHeader, Title } from '@/components/drawer'
@@ -24,7 +25,7 @@ type Detail = Person & Contact & { email: string | null; notes: string | null; p
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
     id name: displayName nameSource company role email source isMe notes props messageCount lastMessageAt talkedTo
-    facts { id kind value }
+    facts { id kind value saidAt stale }
     insights { ${INSIGHT} }
     messages(limit: $limit) { id channel fromMe body sentAt }
     groups { id name source memberCount }
@@ -128,6 +129,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
                 <span className="min-w-0 break-words">
                   <span className="text-muted-foreground capitalize">{f.kind}: </span>
                   <LinkedText>{f.value}</LinkedText>
+                  <span className="block text-xs text-muted-foreground"><When at={f.saidAt} stale={f.stale} /></span>
                 </span>
               </li>
             ))}
