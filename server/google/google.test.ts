@@ -269,7 +269,7 @@ test('a group address is nobody, and what people you know write to it comes only
   expect(batchOf(mails, { groups: true }).messages.map((m) => m.body)).toContainEqual(expect.stringContaining('From Ada to the crew'))
   expect(batchOf(mails, { groups: true }).skipped).toMatchObject({ 'from a mailing list or group address (see --groups)': 1 })
   // Unless the group is one of your own addresses.
-  const mine = [...mails, sent({ From: 'crew@company.example', Subject: 'As the crew' })]
+  const mine = [...mails, sent({ From: 'crew@company.example', Subject: 'As the crew', 'Delivered-To': 'crew@company.example' })]
   expect(batchOf(mine).messages.map((m) => m.body)).toContainEqual(expect.stringContaining('From a stranger'))
 })
 test('cuts what somebody ends most mails with, but not what they say', () => {

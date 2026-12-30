@@ -13,7 +13,7 @@ import { canonical } from '../mail/mailbox.ts'
 import { openTakeout } from './takeout.ts'
 
 const LABELS: Record<string, string> = { gmail: 'Gmail', 'google-contacts': 'Google Contacts', 'google-chat': 'Google Chat' }
-const NAMES = Object.keys(LABELS)
+export const NAMES = Object.keys(LABELS)
 
 const USAGE = `Usage: pnpm ingest:google <folder> [source...] [options]
 

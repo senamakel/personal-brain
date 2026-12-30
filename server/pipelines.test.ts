@@ -3,6 +3,7 @@ import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from './db.ts'
 import { SOURCES } from './ingest/catalog.ts'
+import { NAMES as googleSources } from './google/cli.ts'
 import { deviceSources } from './device/sources/index.ts'
 import { sources } from './ingest/sources/index.ts'
 import { pipelines } from './pipelines.ts'
@@ -16,17 +17,17 @@ test('without data, sources with a reader are ready and the others planned', () 
   db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me')")
   expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-mail', 'ready'], ['apple-notes', 'ready'], ['gmail', 'ready'], ['google-contacts', 'ready'], ['google-chat', 'ready'], ['twitter', 'planned']])
   const [linkedin, , whatsapp] = pipelines(db)
-  const google = pipelines(db).find((p) => p.source === 'google')
+  const twitter = pipelines(db).find((p) => p.source === 'twitter')
   expect(linkedin).toMatchObject({ label: 'LinkedIn', command: 'pnpm ingest path/to/linkedin-export', people: 0, lastImportAt: null })
   expect(linkedin.stages.map((s) => s.key)).toEqual(['import', 'clean', 'extract', 'embed', 'agents'])
   expect(linkedin.stages[2].tools).toMatchObject([{ name: 'Fact extractor', output: 0 }])
   expect(whatsapp).toMatchObject({ command: 'pnpm ingest:device whatsapp', stages: [{ tools: [{ name: 'WhatsApp reader' }] }, {}, {}, {}, {}] })
-  expect(google).toMatchObject({ command: null, stages: [{ tools: [] }, {}, {}, {}, {}] })
+  expect(twitter).toMatchObject({ command: null, stages: [{ tools: [] }, {}, {}, {}, {}] })
 })
 
 test('every reader is in the catalog', () => {
   const own = Object.keys(SOURCES).filter((s) => SOURCES[s].reader)
-  expect(own.sort()).toEqual([...new Set([...sources, ...deviceSources].map((s) => s.name))].filter((s) => s !== 'jsonl').sort())
+  expect(own.sort()).toEqual([...new Set([...[...sources, ...deviceSources].map((s) => s.name), ...googleSources])].filter((s) => s !== 'jsonl').sort())
 })
 
 test('counts come from the data of that source only', async () => {
