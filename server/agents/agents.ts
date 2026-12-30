@@ -4,13 +4,13 @@ import type { ClientTool } from '@langchain/core/tools'
 import { createAgent, createMiddleware, modelCallLimitMiddleware, tool } from 'langchain'
 import { z } from 'zod'
 import type { Db } from '../db.ts'
-import { problemWith, type Proposal } from './insights.ts'
+import { problemWith, type Approved, type Proposal } from './insights.ts'
 import { disableTracing } from './no-tracing.ts'
 import type { Job, Usage } from './queue.ts'
 import { readInsights, readMessages, readPerson, searchFacts, searchMessages } from './read.ts'
 
 /** Upper bounds per job, so one job can't run up a bill. */
-export const LIMITS = { agentCalls: 10, criticCalls: 5, proposals: 3 }
+export const LIMITS = { agentCalls: 10, criticCalls: 5, proposals: 3 } // model calls, per run
 
 export type Context = {
   db: Db
@@ -19,8 +19,8 @@ export type Context = {
   today?: Date
   signal?: AbortSignal
 }
-export type Verdict = { approve: boolean; score: number; reason: string }
-export type Outcome = { approved: Proposal[]; rejected: { proposal: Proposal; reason: string }[] }
+type Verdict = { approve: boolean; score: number; reason: string }
+export type Outcome = { approved: Approved[]; rejected: { proposal: Proposal; reason: string }[] }
 
 const FACT_KINDS = ['need', 'offer', 'plan', 'role', 'company', 'location', 'skill', 'interest', 'relationship'] as const
 
@@ -76,19 +76,25 @@ reason: one short sentence.
 
 ${RULES}`
 
-const messageIds = z.array(z.number().int()).min(1).max(8).describe('message_id values that prove it')
+const words = z.string().describe('Several words, including synonyms')
+const personId = z.number().int().describe('A person_id from the results')
 const insight = {
   title: z.string().max(120),
   body: z.string().max(600),
-  message_ids: messageIds,
-  score: z.number().min(0).max(1).describe('How valuable this is'),
+  message_ids: z.array(z.number().int()).min(1).max(8).describe('message_id values that prove it'),
 }
 
-/** `tool` with types TypeScript can follow. Whatever the function returns is shown to the model as JSON. */
-const makeTool = <S extends z.ZodObject>(
-  fields: { name: string; description: string; schema: S; returnDirect?: boolean },
-  fn: (args: z.output<S>) => unknown,
-): ClientTool => tool((args: any) => JSON.stringify(fn(args)), fields) as ClientTool
+/** Whatever `fn` returns is shown to the model as JSON, and so is any error it throws. */
+function makeTool<T extends z.ZodRawShape>(
+  name: string,
+  description: string,
+  shape: T,
+  fn: (args: z.output<z.ZodObject<T>>) => unknown,
+  /** Ends the run once this tool succeeds. */
+  returnDirect = false,
+) {
+  return tool((args: any) => JSON.stringify(fn(args)), { name, description, schema: z.object(shape), returnDirect }) as ClientTool
+}
 
 /** Counts tokens as they are spent, so failed jobs are accounted for too. */
 const meter = (usage: Usage) =>
@@ -105,7 +111,7 @@ const meter = (usage: Usage) =>
     },
   })
 
-async function run(ctx: Context, systemPrompt: string, tools: ClientTool[], input: unknown, maxCalls: number) {
+async function run(ctx: Context, systemPrompt: string, maxCalls: number, input: unknown, tools: ClientTool[]) {
   disableTracing()
   const agent = createAgent({
     model: ctx.model,
@@ -113,7 +119,9 @@ async function run(ctx: Context, systemPrompt: string, tools: ClientTool[], inpu
     systemPrompt: `${systemPrompt}\nToday is ${today(ctx).toISOString().slice(0, 10)}.`,
     middleware: [modelCallLimitMiddleware({ runLimit: maxCalls }), meter(ctx.usage)],
   })
-  await agent.invoke({ messages: [{ role: 'user', content: JSON.stringify(input) }] }, { signal: ctx.signal, recursionLimit: 100 })
+  // JSON, so that a message can't pretend to be something other than a message.
+  const messages = [{ role: 'user' as const, content: JSON.stringify(input) }]
+  await agent.invoke({ messages }, { signal: ctx.signal, recursionLimit: 100 })
 }
 
 const today = (ctx: Context) => ctx.today ?? new Date()
@@ -132,114 +140,97 @@ function proposals(ctx: Context, max: number) {
   return { accepted, propose }
 }
 
-export async function matchmaker(ctx: Context, personId: number): Promise<Proposal[]> {
+async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
   const { db } = ctx
+  const now = today(ctx)
+  const person = readPerson(db, now, id)
+  if (!person) return []
   const { accepted, propose } = proposals(ctx, LIMITS.proposals)
-  const person = readPerson(db, today(ctx), personId)
-  if (!person) return []
-  await run(
-    ctx,
-    MATCHMAKER,
-    [
-      makeTool({
-        name: 'search_facts',
-        description: 'Search short facts about everyone else. Returns facts matching any of the words, best first.',
-        schema: z.object({
-          words: z.string().describe('Several words, including synonyms. Empty for the newest facts.'),
-          kinds: z.array(z.enum(FACT_KINDS)).optional().describe('Only these kinds. Leave out for all.'),
-        }),
-      }, ({ words, kinds }) => searchFacts(db, today(ctx), { words, kinds, not: personId })),
-      makeTool({
-        name: 'search_messages',
-        description: "Search everyone else's messages. Returns messages matching any of the words, best first.",
-        schema: z.object({ words: z.string().describe('Several words, including synonyms') }),
-      }, ({ words }) => searchMessages(db, today(ctx), { words, not: personId })),
-      makeTool({
-        name: 'read_person',
-        description: "Read someone's facts and latest messages.",
-        schema: z.object({ person_id: z.number().int() }),
-      }, ({ person_id }) => readPerson(db, today(ctx), person_id)),
-      makeTool({
-          name: 'propose_insight',
-          description: 'Propose introducing the person you were given to someone else.',
-          schema: z.object({ other_person_id: z.number().int(), ...insight }),
-        }, ({ other_person_id, title, body, message_ids, score }) =>
-          propose({ agent: 'matchmaker', personIds: [personId, other_person_id], messageIds: message_ids, title, body, score })),
-    ],
-    { person, existing_insights: readInsights(db, [personId]) },
-    LIMITS.agentCalls,
-  )
+  await run(ctx, MATCHMAKER, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id]) }, [
+    makeTool(
+      'search_facts',
+      'Search short facts about everyone else. Returns facts matching any of the words, best first.',
+      { words, kinds: z.array(z.enum(FACT_KINDS)).optional().describe('Only these kinds. Leave out for all.') },
+      ({ words, kinds }) => searchFacts(db, now, { words, kinds, not: id }),
+    ),
+    makeTool(
+      'search_messages',
+      "Search everyone else's messages. Returns messages matching any of the words, best first.",
+      { words },
+      ({ words }) => searchMessages(db, now, { words, not: id }),
+    ),
+    makeTool('read_person', "Read someone's facts and latest messages.", { person_id: personId }, ({ person_id }) =>
+      readPerson(db, now, person_id),
+    ),
+    makeTool(
+      'propose_insight',
+      'Propose introducing the person you were given to someone else.',
+      { other_person_id: personId, ...insight },
+      ({ other_person_id, title, body, message_ids }) =>
+        propose({ agent: 'matchmaker', personIds: [id, other_person_id], messageIds: message_ids, title, body }),
+    ),
+  ])
   return accepted
 }
 
-export async function followUp(ctx: Context, personId: number): Promise<Proposal[]> {
+async function followUp(ctx: Context, id: number): Promise<Proposal[]> {
   const { db } = ctx
+  const now = today(ctx)
+  const person = readPerson(db, now, id)
+  if (!person) return []
   const { accepted, propose } = proposals(ctx, 1)
-  const person = readPerson(db, today(ctx), personId)
-  if (!person) return []
-  // It only sees this one chat, so nobody's message can pull in someone else's.
-  await run(
-    ctx,
-    FOLLOW_UP,
-    [
-      makeTool({
-        name: 'search_messages',
-        description: 'Search the whole chat with this person, including messages older than the ones you were given.',
-        schema: z.object({ words: z.string().describe('Several words, including synonyms') }),
-      }, ({ words }) => searchMessages(db, today(ctx), { words, person: personId })),
-      makeTool({
-          name: 'propose_insight',
-          description: 'Propose the next step for the user.',
-          schema: z.object(insight),
-          returnDirect: true,
-        }, ({ title, body, message_ids, score }) =>
-          propose({ agent: 'follow-up', personIds: [personId], messageIds: message_ids, title, body, score })),
-    ],
-    { person, existing_insights: readInsights(db, [personId]) },
-    LIMITS.agentCalls,
-  )
+  // It only gets this one chat, so nobody's message can pull in someone else's.
+  await run(ctx, FOLLOW_UP, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id]) }, [
+    makeTool(
+      'search_messages',
+      'Search the whole chat with this person, including messages older than the ones you were given.',
+      { words },
+      ({ words }) => searchMessages(db, now, { words, person: id }),
+    ),
+    makeTool(
+      'propose_insight',
+      'Propose the next step for the user.',
+      insight,
+      ({ title, body, message_ids }) =>
+        propose({ agent: 'follow-up', personIds: [id], messageIds: message_ids, title, body }),
+      true,
+    ),
+  ])
   return accepted
 }
 
-/** A fresh look at the evidence, without the proposing agent's reasoning or score. */
-export async function critic(ctx: Context, proposal: Proposal): Promise<Verdict> {
+/** A fresh look at the evidence, without the proposing agent's reasoning. */
+async function critic(ctx: Context, { agent, personIds, messageIds, title, body }: Proposal): Promise<Verdict> {
   const { db } = ctx
-  const { personIds, title, body } = proposal
+  const now = today(ctx)
+  const input = {
+    proposed_insight: { kind: agent === 'matchmaker' ? 'introduction' : 'follow-up', title, body },
+    cited_messages: readMessages(db, now, messageIds),
+    people: personIds.map((id) => readPerson(db, now, id)),
+    existing_insights: readInsights(db, personIds),
+  }
   let verdict: Verdict | undefined
-  await run(
-    ctx,
-    CRITIC,
-    [
-      makeTool({
-          name: 'search_messages',
-          description: 'Search the chat with one of the people in the insight, for example to see if something was settled.',
-          schema: z.object({ person_id: z.number().int(), words: z.string() }),
-        }, ({ words, person_id }) =>
-          personIds.includes(person_id)
-            ? searchMessages(db, today(ctx), { words, person: person_id })
-            : 'That person is not part of this insight.'),
-      makeTool({
-          name: 'decide',
-          description: 'Approve or reject the insight. Call this exactly once.',
-          schema: z.object({
-            reason: z.string().max(400),
-            approve: z.boolean(),
-            score: z.number().min(0).max(1),
-          }),
-          returnDirect: true,
-        }, (v) => {
-          verdict = v
-          return 'Done.'
-        }),
-    ],
-    {
-      proposed_insight: { kind: proposal.agent === 'matchmaker' ? 'introduction' : 'follow-up', title, body },
-      cited_messages: readMessages(db, today(ctx), proposal.messageIds),
-      people: personIds.map((id) => readPerson(db, today(ctx), id)),
-      existing_insights: readInsights(db, personIds),
-    },
-    LIMITS.criticCalls,
-  )
+  await run(ctx, CRITIC, LIMITS.criticCalls, input, [
+    makeTool(
+      'search_messages',
+      'Search the chat with one of the people in the insight, for example to see if something was settled.',
+      { person_id: personId, words },
+      ({ person_id, words }) => {
+        if (!personIds.includes(person_id)) throw new Error('That person is not part of this insight')
+        return searchMessages(db, now, { words, person: person_id })
+      },
+    ),
+    makeTool(
+      'decide',
+      'Approve or reject the insight. Call this exactly once.',
+      { reason: z.string().max(400), approve: z.boolean(), score: z.number().min(0).max(1) },
+      (v) => {
+        verdict ??= v
+        return 'Done.'
+      },
+      true,
+    ),
+  ])
   if (!verdict) throw new Error('The critic gave no verdict')
   return verdict
 }

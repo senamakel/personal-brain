@@ -7,8 +7,9 @@ export type Proposal = {
   messageIds: number[]
   title: string
   body: string
-  score: number
 }
+/** With the critic's score. */
+export type Approved = Proposal & { score: number }
 
 const LINK = /https?:|www\.|\S@\S+\.\w/i
 
@@ -52,7 +53,7 @@ export function problemWith(db: Db, p: Proposal): string | null {
 }
 
 /** Stores an approved proposal, unless another worker stored the same thing first. Call it in a transaction. */
-export function saveInsight(db: Db, p: Proposal) {
+export function saveInsight(db: Db, p: Approved) {
   if (problemWith(db, p)) return false
   const { lastInsertRowid: id } = db
     .prepare('INSERT INTO insights (person_id, message_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?, ?)')
