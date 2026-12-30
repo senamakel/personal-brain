@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { transaction, type Db } from '../db.ts'
 
 export type JobKind = 'matchmaker' | 'follow-up'
+/** A follow-up on someone I never answered is a second look: was that a pitch, or somebody interesting? */
+export type AgentName = JobKind | 'second-look'
 export type Job = { id: number; kind: JobKind; personId: number; attempts: number; lease: string }
 export type Usage = { tokens: number; cost: number }
 
@@ -15,17 +17,19 @@ const TRIGGERS: Record<string, JobKind[]> = {
   offer: ['matchmaker', 'follow-up'],
   plan: ['follow-up'],
 }
-/**
- * The agents only work on people you have written to. Nearly everyone else is a cold pitch, which
- * looks just like an offer worth passing on or a question you forgot to answer.
- */
 export const iWroteTo = (person: string) => `EXISTS (SELECT 1 FROM messages WHERE person_id = ${person} AND from_me = 1)`
+/**
+ * Introductions are for people you have written to, plus those the second look found interesting.
+ * Nearly everyone else is a cold pitch, which looks just like an offer worth passing on.
+ */
+export const worthMatching = (person: string) => `(${iWroteTo(person)} OR EXISTS (
+  SELECT 1 FROM insight_people JOIN insights i ON i.id = insight_id WHERE insight_people.person_id = ${person} AND i.created_by = 'second-look'))`
 const kindsFor = (job: JobKind) => Object.keys(TRIGGERS).filter((k) => TRIGGERS[k].includes(job))
 
 /** Queues the agents interested in a new fact. A job that is already waiting covers it. */
 export function enqueueFor(db: Db, personId: number, factKind: string, now = Date.now()) {
   const upsert = db.prepare(`
-    INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE ${iWroteTo('?2')}
+    INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE ?1 <> 'matchmaker' OR ${worthMatching('?2')}
     ON CONFLICT (kind, person_id) DO UPDATE SET
       rerun = (status = 'running'),
       -- A running job keeps its lease; finishing it puts it back in the queue.
@@ -59,11 +63,11 @@ export function enqueueExisting(db: Db, now = Date.now()) {
     )
   const hasFact = (job: JobKind) =>
     `EXISTS (SELECT 1 FROM facts WHERE person_id = p.id AND kind IN (${kindsFor(job).map((k) => `'${k}'`).join(', ')}))`
-  // Loose ends don't always leave a fact behind, so any two-way conversation counts.
-  const talked = '(SELECT count(DISTINCT from_me) FROM messages WHERE person_id = p.id) = 2'
+  // Loose ends don't always leave a fact behind, so anyone who ever wrote to me counts.
+  const wroteToMe = 'EXISTS (SELECT 1 FROM messages WHERE person_id = p.id AND from_me = 0)'
   return transaction(
     db,
-    () => upsert('matchmaker', `${hasFact('matchmaker')} AND ${iWroteTo('p.id')}`) + upsert('follow-up', talked),
+    () => upsert('matchmaker', `${hasFact('matchmaker')} AND ${worthMatching('p.id')}`) + upsert('follow-up', wroteToMe),
   )
 }
 

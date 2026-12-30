@@ -56,6 +56,9 @@ through them:
 - The **matchmaker** looks for someone who offers what they need, or needs what they offer.
 - The **follow-up** agent looks for a promise you haven't kept, a question you never answered,
   or a plan with a date coming up.
+- For people you never answered, the follow-up agent takes a **second look** instead: it skips the sales
+  pitches and points out anyone worth a reply. Only people you have written to, or who passed the
+  second look, are matched with others.
 - The **critic** rereads the cited messages and rejects whatever they don't support. Only what
   it approves shows up under Insights.
 

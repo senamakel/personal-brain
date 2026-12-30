@@ -35,13 +35,13 @@ test('a new need or offer queues both agents, a plan only the follow-up, once ea
   ])
 })
 
-test('someone I never wrote to gets no follow-up, but can still be matched', async () => {
+test('someone I never wrote to gets a second look, but no match yet', async () => {
   db = openDb(':memory:')
   importBatch(db, batch('pitch', [[false, 'we need partners, can I get 15 minutes of your time?']]))
   runRules(db)
   await runLlm(db, extractor)
   enqueueExisting(db)
-  expect(db.prepare('SELECT kind FROM jobs').all()).toEqual([{ kind: 'matchmaker' }])
+  expect(db.prepare('SELECT kind FROM jobs').all()).toEqual([{ kind: 'follow-up' }])
 })
 
 test('worker threads never claim the same job', async () => {

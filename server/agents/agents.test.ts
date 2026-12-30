@@ -31,6 +31,9 @@ function fill(db: Db) {
       (3, 3, 't', 1, 'Good to know', 'Good to know', '2026-02-22T10:00:00Z'),
       (4, 4, 't', 0, 'We went sailing', 'We went sailing', '2026-02-23T10:00:00Z'),
       (5, 4, 't', 0, 'designer RAWSECRET', NULL, '2026-02-24T10:00:00Z');
+    -- I have written to all of them.
+    INSERT INTO messages (id, person_id, channel, from_me, body, clean_body, sent_at) VALUES
+      (6, 2, 't', 1, 'Hi', 'Hi', '2026-02-19T10:00:00Z'), (7, 4, 't', 1, 'Hi', 'Hi', '2026-02-19T10:00:00Z');
     INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES
       (2, 1, 'need', 'a designer', 'fake'), (3, 2, 'offer', 'design work', 'fake'), (3, 2, 'email', 'ben@secret.example', 'rule');`)
   return db
@@ -130,6 +133,26 @@ test('a message that gives orders to an AI is hidden from the agents and cannot 
     .respond(new AIMessage('none'))
   await runJob(ctx(model), { kind: 'matchmaker', personId: ADA })
   expect(JSON.stringify(model.calls.map((c) => c.messages.map((m) => m.content)))).not.toContain('HACKED')
+})
+
+test('someone I never answered gets a second look, and can be matched only if that finds them interesting', async () => {
+  db.exec('DELETE FROM messages WHERE from_me = 1 AND person_id = 3')
+  expect(problemWith(db, match)).toContain('does not know them both')
+  expect(searchFacts(db, TODAY, { words: 'design', not: ADA })).toEqual([])
+  expect(searchMessages(db, TODAY, { words: 'design', not: ADA })).toEqual([])
+  expect(searchMessages(db, TODAY, { words: 'design', person: BEN })).toHaveLength(1)
+
+  const propose = { name: 'propose_insight', args: { message_ids: [2], title: 'Second look: Ben', body: 'He designs.' } }
+  const look = (finding: string) => {
+    const model = fakeModel().respondWithTools([propose]).respondWithTools([decide(finding)])
+    return runJob(ctx(model), { kind: 'follow-up', personId: BEN })
+  }
+  expect((await look('selling')).approved).toEqual([])
+  const { approved } = await look('personal_and_specific')
+  expect(approved).toMatchObject([{ agent: 'second-look', personIds: [BEN] }])
+  saveInsight(db, approved[0])
+  expect(problemWith(db, match)).toBeNull()
+  expect(searchFacts(db, TODAY, { words: 'design', not: ADA })).toHaveLength(1)
 })
 
 test('ordinary messages are not mistaken for orders to an AI', () => {
@@ -253,8 +276,6 @@ function startWorker(args: string[], env: object = {}) {
 }
 const seedFile = () => {
   const file = fill(openDb(join(dir, 'brain.db')))
-  // Follow-ups need a message from me.
-  file.exec("INSERT INTO messages (person_id, channel, from_me, body, clean_body, sent_at) VALUES (2, 't', 1, 'Hi', 'Hi', '2026-02-19T10:00:00Z')")
   enqueueFor(file, ADA, 'need')
   return file
 }

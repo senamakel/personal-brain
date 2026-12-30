@@ -1,9 +1,9 @@
 import type { Db } from '../db.ts'
 import { isPlanted } from './planted.ts'
-import { iWroteTo, type JobKind } from './queue.ts'
+import { worthMatching, type AgentName } from './queue.ts'
 
 export type Proposal = {
-  agent: JobKind
+  agent: AgentName
   personIds: number[]
   messageIds: number[]
   title: string
@@ -29,8 +29,10 @@ export function problemWith(db: Db, p: Proposal): string | null {
     .get(people) as { n: number }
   if (found.n !== new Set(p.personIds).size) return 'no such person'
 
-  const known = db.prepare(`SELECT count(*) AS n FROM people p WHERE id IN (SELECT value FROM json_each(?)) AND ${iWroteTo('p.id')}`).get(people) as { n: number }
-  if (known.n !== found.n) return 'the user has never written to them'
+  if (p.agent === 'matchmaker') {
+    const known = db.prepare(`SELECT count(*) AS n FROM people p WHERE id IN (SELECT value FROM json_each(?)) AND ${worthMatching('p.id')}`)
+    if ((known.get(people) as { n: number }).n !== found.n) return 'the user does not know them both'
+  }
 
   if (p.messageIds.length === 0) return 'cite the message ids that prove it'
   const cite = db.prepare('SELECT person_id AS personId, from_me AS fromMe, clean_body AS text FROM messages WHERE id = ? AND clean_body IS NOT NULL')
@@ -52,8 +54,8 @@ export function problemWith(db: Db, p: Proposal): string | null {
         ).get(people)
       : db.prepare(
           `SELECT 1 FROM insights i JOIN insight_messages c ON c.insight_id = i.id
-           WHERE created_by = 'follow-up' AND c.message_id IN (SELECT value FROM json_each(?))`,
-        ).get(JSON.stringify(p.messageIds))
+           WHERE created_by = ? AND c.message_id IN (SELECT value FROM json_each(?))`,
+        ).get(p.agent, JSON.stringify(p.messageIds))
   return duplicate ? 'this is already recorded, look for something else' : null
 }
 
