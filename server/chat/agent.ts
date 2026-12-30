@@ -111,6 +111,11 @@ export function toMessages(db: Db, history: ChatMessage[], seen: Seen): BaseMess
 class Tokens extends BaseCallbackHandler {
   name = 'Tokens'
   awaitHandlers = true
+  /**
+   * Makes the model stream. Its own `streaming` option would do so too, but then LangChain downloads a tokenizer
+   * from another website after every answer, to estimate the tokens that the provider has already counted.
+   */
+  lc_prefer_streaming = true
   onToken: (text: string) => void
   constructor(onToken: (text: string) => void) {
     super()

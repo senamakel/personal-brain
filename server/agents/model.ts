@@ -15,7 +15,6 @@ export function createModel(env = process.env, use: 'AGENT' | 'CHAT' = 'AGENT') 
     maxTokens: MAX_OUTPUT_TOKENS,
     maxRetries: 2,
     timeout: 90_000,
-    streaming: use === 'CHAT',
     useResponsesApi: false,
     modelKwargs: extraBody,
     apiKey: 'unused', // or it would pick up OPENAI_API_KEY and send that
