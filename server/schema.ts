@@ -185,7 +185,7 @@ export function buildSchema(db: Db) {
         isMe: (p: Row) => p.source === 'manual' && p.external_id === 'me',
         messages: (p: Row, { limit }: Row) =>
           all(`${MESSAGES} WHERE m.person_id = ? ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
-        insights: (p: Row) => 
+        insights: (p: Row) =>
           all(`${INSIGHTS} WHERE id IN (SELECT insight_id FROM insight_people WHERE person_id = ?) ORDER BY score DESC`, p.id),
         facts: (p: Row) => all(`${FACTS} WHERE f.person_id = ? ORDER BY f.kind, m.sent_at DESC`, p.id),
       },
