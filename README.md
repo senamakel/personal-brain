@@ -22,6 +22,18 @@ and sends small AI agents to find the intros, promises and people worth your tim
 
 </div>
 
+## Let Claude set it up
+
+Open [Claude Code](https://claude.com/claude-code), or another coding agent, and paste this:
+
+```text
+Read https://raw.githubusercontent.com/senamakel/personal-brain/main/llms.txt and set up Personal Brain with me.
+```
+
+It goes with you from an empty folder to a dashboard with your own chats in it, and asks before anything costs money.
+This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/senamakel/personal-brain/main/llms.txt)
+it gets, or do it [by hand](#try-it-in-a-minute).
+
 ## What it finds
 
 You have talked to thousands of people. Somewhere in there:
