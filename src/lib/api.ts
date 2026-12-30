@@ -1,9 +1,12 @@
+import type { SignalKind } from '@/lib/signals'
+
 export type Person = {
   id: string
   name: string
   company: string | null
   role: string | null
   source: string
+  isMe: boolean
 }
 export type Connection = { id: string; source: string; target: string; strength: number }
 export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string }
@@ -16,7 +19,7 @@ export type Insight = {
   person: { id: string; name: string } | null
 }
 export type Fact = { id: string; kind: string; value: string }
-export type FactWithPerson = Fact & { person: { id: string; name: string } }
+export type FactWithPerson = Omit<Fact, 'kind'> & { kind: SignalKind } & { person: { id: string; name: string } }
 export type PersonDetail = Person & {
   email: string | null
   notes: string | null

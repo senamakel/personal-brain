@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { create } from 'zustand'
 import {
   gql,
@@ -8,12 +9,16 @@ import {
   type Person,
   type PersonDetail,
 } from '@/lib/api'
+import type { SignalKind } from '@/lib/signals'
 
 type BrainState = {
   people: Person[]
   connections: Connection[]
   insights: Insight[]
   leads: FactWithPerson[]
+  /** Show only this kind of lead */
+  signal: SignalKind | null
+  loaded: boolean
   selectedId: string | null
   selected: PersonDetail | null
   search: string
@@ -22,6 +27,7 @@ type BrainState = {
   load: () => Promise<void>
   select: (id: string | null) => Promise<void>
   setSearch: (search: string) => Promise<void>
+  setSignal: (signal: SignalKind | null) => void
 }
 
 export const useBrain = create<BrainState>((set, get) => {
@@ -32,6 +38,8 @@ export const useBrain = create<BrainState>((set, get) => {
     connections: [],
     insights: [],
     leads: [],
+    signal: null,
+    loaded: false,
     selectedId: null,
     selected: null,
     search: '',
@@ -46,13 +54,13 @@ export const useBrain = create<BrainState>((set, get) => {
           facts: FactWithPerson[]
         }>(`{
           graph {
-            people { id name company role source }
+            people { id name company role source isMe }
             connections { id source target strength }
           }
           insights { id title body score person { id name } }
-          facts(kinds: ["need", "offer", "plan"], limit: 30) { id kind value person { id name } }
+          facts(kinds: ["need", "offer", "plan"], limit: 500) { id kind value person { id name } }
         }`)
-        set({ ...data.graph, insights: data.insights, leads: data.facts, error: null })
+        set({ ...data.graph, insights: data.insights, leads: data.facts, loaded: true, error: null })
       } catch (err) {
         fail(err)
       }
@@ -65,7 +73,7 @@ export const useBrain = create<BrainState>((set, get) => {
         const { person } = await gql<{ person: PersonDetail | null }>(
           `query ($id: ID!) {
             person(id: $id) {
-              id name company role email source notes
+              id name company role email source isMe notes
               facts { id kind value }
               messages { id channel fromMe body sentAt }
             }
@@ -78,6 +86,8 @@ export const useBrain = create<BrainState>((set, get) => {
         fail(err)
       }
     },
+
+    setSignal: (signal) => set({ signal }),
 
     setSearch: async (search) => {
       set({ search })
@@ -96,3 +106,30 @@ export const useBrain = create<BrainState>((set, get) => {
     },
   }
 })
+
+export function matchPeople(people: Person[], search: string) {
+  const term = search.trim().toLowerCase()
+  return people.filter((p) => [p.name, p.company, p.role].some((field) => field?.toLowerCase().includes(term)))
+}
+
+/** The people to light up in the 3D view, or null for everyone. */
+export function useFocus(): Set<string> | null {
+  const { people, connections, leads, hits, search, signal, selectedId } = useBrain()
+  return useMemo(() => {
+    if (search.trim()) return new Set([...matchPeople(people, search).map((p) => p.id), ...hits.map((m) => m.person.id)])
+    if (selectedId) {
+      const ids = new Set([selectedId])
+      for (const c of connections) {
+        if (c.source === selectedId) ids.add(c.target)
+        if (c.target === selectedId) ids.add(c.source)
+      }
+      return ids
+    }
+    if (signal) {
+      const ids = new Set(leads.filter((l) => l.kind === signal).map((l) => l.person.id))
+      for (const p of people) if (p.isMe) ids.add(p.id)
+      return ids
+    }
+    return null
+  }, [people, connections, leads, hits, search, signal, selectedId])
+}

@@ -68,3 +68,11 @@ test('insights are ranked by score', async () => {
     { title: 'low', person: null },
   ])
 })
+
+test('isMe only marks the node the importer creates for you', async () => {
+  const db = openDb(':memory:')
+  db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me'), ('Me', 'telegram', 'me')")
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
+  const res = await yoga.fetch('http://test/graphql?query={people{isMe}}')
+  expect((await res.json()).data.people.map((p: { isMe: boolean }) => p.isMe).sort()).toEqual([false, true])
+})

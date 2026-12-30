@@ -11,9 +11,12 @@ Needs Node 24+ and pnpm.
 
 ```sh
 pnpm install
-pnpm seed   # optional: fictional demo data, only fills an empty database
 pnpm dev    # UI on http://localhost:5173, GraphQL on http://localhost:4000/graphql
+pnpm demo   # the same with a made-up network, on http://localhost:5174 (separate database)
 ```
+
+In the 3D view, amber people need something, green ones offer something and red ones have plans.
+Stronger connections tend to sit closer to you. Click someone to fly to them.
 
 `pnpm test` runs the API tests, `pnpm build` type-checks and bundles the UI.
 

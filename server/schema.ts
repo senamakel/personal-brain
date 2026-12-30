@@ -9,6 +9,8 @@ const typeDefs = /* GraphQL */ `
     role: String
     email: String
     source: String!
+    "The node that stands for you"
+    isMe: Boolean!
     notes: String
     messages(limit: Int = 50): [Message!]!
     insights: [Insight!]!
@@ -164,6 +166,7 @@ export function buildSchema(db: Db) {
           ),
       },
       Person: {
+        isMe: (p: Row) => p.source === 'manual' && p.external_id === 'me',
         messages: (p: Row, { limit }: Row) =>
           all(`${MESSAGES} WHERE m.person_id = ? ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
         insights: (p: Row) => all(`${INSIGHTS} WHERE person_id = ? ORDER BY score DESC`, p.id),

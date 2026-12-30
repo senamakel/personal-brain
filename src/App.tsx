@@ -1,122 +1,199 @@
-import { Fragment, lazy, Suspense, useEffect } from 'react'
-import { X } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
+import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import type { Message } from '@/lib/api'
-import { useBrain } from '@/store'
+import type { FactWithPerson, Message, Person } from '@/lib/api'
+import { isSignal, SIGNAL_KINDS, SIGNALS } from '@/lib/signals'
+import { cn } from '@/lib/utils'
+import { matchPeople, useBrain } from '@/store'
 
 const NetworkGraph = lazy(() => import('@/components/network-graph'))
 
+/** Keeps the rest of the app usable if the 3D view can't start (no WebGL). */
+class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <p className="absolute right-6 bottom-6 text-sm text-muted-foreground">
+        The 3D view needs WebGL, which this browser has turned off.
+      </p>
+    )
+  }
+}
+
+const PANEL = 'rounded-2xl border border-white/10 bg-[#0a121b]/75 shadow-2xl shadow-black/50 backdrop-blur-xl'
+
 export default function App() {
-  const { people, error, load, search, setSearch, selectedId } = useBrain()
+  const { people, loaded, error, load, search, setSearch, selectedId } = useBrain()
 
   useEffect(() => void load(), [load])
 
+  const empty = loaded && people.length === 0
   return (
-    <div className="flex h-screen">
-      <aside className="flex w-96 shrink-0 flex-col gap-4 border-r p-4">
-        <h1 className="text-lg font-semibold">Personal Brain</h1>
-        <Input
-          type="search"
-          aria-label="Search people and messages"
-          placeholder="Search people and messages"
-          value={search}
-          onChange={(e) => void setSearch(e.target.value)}
-        />
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="flex flex-col gap-3 p-px">
-            {search.trim() ? <SearchResults /> : selectedId ? <PersonPanel /> : <Insights />}
-          </div>
-        </ScrollArea>
-      </aside>
-      <main className="relative min-w-0 flex-1">
+    <div className="relative h-dvh overflow-hidden bg-[#05080d]">
+      <SceneBoundary>
         <Suspense>
           <NetworkGraph />
         </Suspense>
-        {people.length === 0 && !error && (
-          <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">
-            No people yet. Run "pnpm ingest" on an export, or "pnpm seed" for demo data.
-          </p>
+      </SceneBoundary>
+
+      <aside
+        className={cn(
+          PANEL,
+          'absolute inset-x-3 bottom-3 flex h-[44dvh] flex-col gap-4 p-4 md:inset-x-auto md:top-5 md:bottom-5 md:left-5 md:h-auto md:w-[340px] md:p-5',
         )}
-      </main>
+      >
+        <header className="flex items-baseline justify-between gap-3">
+          <h1 className="text-xl font-semibold tracking-tight">Personal Brain</h1>
+          {!empty && loaded && (
+            <p className="text-sm text-muted-foreground tabular-nums">{(people.length - 1).toLocaleString()} people</p>
+          )}
+        </header>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {empty ? (
+          <EmptyState />
+        ) : (
+          <>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                aria-label="Search people and messages"
+                placeholder="Search people and messages"
+                className="h-10 rounded-xl pl-9"
+                value={search}
+                onChange={(e) => void setSearch(e.target.value)}
+              />
+            </div>
+            <div className="-mx-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 [scrollbar-width:thin]">
+              {search.trim() ? <SearchResults /> : selectedId ? <PersonPanel /> : <Discoveries />}
+            </div>
+          </>
+        )}
+      </aside>
     </div>
   )
 }
 
-function Insights() {
-  const insights = useBrain((s) => s.insights)
-  const leads = useBrain((s) => s.leads)
-  const select = useBrain((s) => s.select)
+function EmptyState() {
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <p className="text-base">Nothing in here yet.</p>
+      <p className="text-muted-foreground">Import a LinkedIn or Telegram export and the people in it appear inside the brain.</p>
+      <code className="rounded-lg bg-white/5 px-3 py-2 font-mono text-xs">pnpm ingest path/to/export</code>
+      <p className="text-muted-foreground">Or look around a made-up network first.</p>
+      <code className="rounded-lg bg-white/5 px-3 py-2 font-mono text-xs">pnpm demo</code>
+    </div>
+  )
+}
+
+function Dot({ kind }: { kind: string }) {
+  const color = isSignal(kind) ? SIGNALS[kind].color : '#8fb8d8'
+  return (
+    <span
+      aria-hidden
+      className="inline-block size-2 shrink-0 rounded-full"
+      style={{ background: color, boxShadow: `0 0 10px 1px ${color}` }}
+    />
+  )
+}
+
+const SectionTitle = ({ children }: { children: ReactNode }) => (
+  <h2 className="mt-3 mb-1 text-sm font-medium text-muted-foreground first:mt-0">{children}</h2>
+)
+
+const ROW =
+  'rounded-xl p-3 text-left text-sm transition-colors hover:bg-white/5 focus-visible:bg-white/5 focus-visible:outline-2 focus-visible:outline-ring'
+
+function Discoveries() {
+  const { insights, leads, signal, setSignal, select } = useBrain()
+  const shown = leads.filter((l) => !signal || l.kind === signal)
   return (
     <>
-      <h2 className="text-sm text-muted-foreground">Insights</h2>
-      {insights.length === 0 && <p className="text-sm">Nothing found yet.</p>}
-      {insights.map(({ id, title, body, score, person }) => (
-        <Card key={id} size="sm">
-          <CardHeader>
-            <CardTitle>{title}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col items-start gap-2 text-sm">
-            <p>{body}</p>
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary">{Math.round(score * 100)}%</Badge>
-              {person && (
-                <Button variant="link" size="sm" onClick={() => void select(person.id)}>
-                  {person.name}
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-      {leads.length > 0 && <h2 className="text-sm text-muted-foreground">Needs, offers and plans</h2>}
-      {leads.map(({ id, kind, value, person }) => (
-        <button
-          key={id}
-          type="button"
-          className="flex flex-col items-start gap-1 rounded-md p-2 text-left text-sm hover:bg-accent"
-          onClick={() => void select(person.id)}
-        >
-          <span className="flex items-center gap-2 text-muted-foreground">
-            <Badge variant="outline">{kind}</Badge>
-            {person.name}
-          </span>
-          {value}
-        </button>
+      <div className="mb-2 grid grid-cols-3 gap-2">
+        {SIGNAL_KINDS.map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            aria-pressed={signal === kind}
+            onClick={() => setSignal(signal === kind ? null : kind)}
+            className={cn(
+              'flex flex-col gap-1 rounded-xl border border-white/10 p-3 text-left transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-ring',
+              signal === kind && 'border-white/40 bg-white/10',
+            )}
+          >
+            <span className="text-2xl leading-none font-semibold tabular-nums" style={{ color: SIGNALS[kind].color }}>
+              {leads.filter((l) => l.kind === kind).length}
+            </span>
+            <span className="text-xs text-muted-foreground">{SIGNALS[kind].label}</span>
+          </button>
+        ))}
+      </div>
+
+      {!signal && insights.length > 0 && <SectionTitle>Insights</SectionTitle>}
+      {!signal &&
+        insights.map(({ id, title, body, person }) => (
+          <button
+            key={id}
+            type="button"
+            disabled={!person}
+            className={cn(ROW, 'mb-1 bg-white/5 enabled:hover:bg-white/10')}
+            onClick={() => person && void select(person.id)}
+          >
+            <span className="block font-medium">{title}</span>
+            <span className="text-muted-foreground">{body}</span>
+          </button>
+        ))}
+
+      <SectionTitle>{signal ? SIGNALS[signal].label : 'Latest from your network'}</SectionTitle>
+      {shown.length === 0 && <p className="px-3 text-sm text-muted-foreground">Nothing found yet.</p>}
+      {shown.slice(0, 50).map((lead) => (
+        <LeadRow key={lead.id} lead={lead} onClick={() => void select(lead.person.id)} />
       ))}
     </>
   )
 }
 
+function LeadRow({ lead, onClick }: { lead: FactWithPerson; onClick: () => void }) {
+  return (
+    <button type="button" className={ROW} onClick={onClick}>
+      <span className="flex items-center gap-2 font-medium">
+        <Dot kind={lead.kind} />
+        {lead.person.name}
+        <span className="sr-only">{lead.kind}</span>
+      </span>
+      <span className="mt-0.5 block pl-4 text-muted-foreground">{lead.value}</span>
+    </button>
+  )
+}
+
+const jobOf = (p: Pick<Person, 'role' | 'company'>) => [p.role, p.company].filter(Boolean).join(', ')
+
 function SearchResults() {
   const { people, hits, search, select, setSearch } = useBrain()
-  const term = search.trim().toLowerCase()
-  const matches = people.filter((p) =>
-    [p.name, p.company, p.role].some((field) => field?.toLowerCase().includes(term)),
-  )
+  const matches = matchPeople(people, search)
   const open = (id: string) => {
     void setSearch('')
     void select(id)
   }
   return (
     <>
-      <h2 className="text-sm text-muted-foreground">People</h2>
-      {matches.length === 0 && <p className="text-sm">No matching people.</p>}
+      <SectionTitle>People</SectionTitle>
+      {matches.length === 0 && <p className="px-3 text-sm text-muted-foreground">No matching people.</p>}
       {matches.slice(0, 20).map((p) => (
-        <Button key={p.id} variant="ghost" className="justify-start" onClick={() => open(p.id)}>
-          {p.name}
-          <span className="text-muted-foreground">{p.company}</span>
-        </Button>
+        <button key={p.id} type="button" className={ROW} onClick={() => open(p.id)}>
+          <span className="block font-medium">{p.name}</span>
+          <span className="text-muted-foreground">{jobOf(p)}</span>
+        </button>
       ))}
-      <h2 className="text-sm text-muted-foreground">Messages</h2>
-      {hits.length === 0 && <p className="text-sm">No matching messages.</p>}
+      <SectionTitle>Messages</SectionTitle>
+      {hits.length === 0 && <p className="px-3 text-sm text-muted-foreground">No matching messages.</p>}
       {hits.map((m) => (
-        <button key={m.id} type="button" className="text-left" onClick={() => open(m.person.id)}>
-          <MessageCard message={m} from={m.person.name} />
+        <button key={m.id} type="button" className={ROW} onClick={() => open(m.person.id)}>
+          <span className="block font-medium">{m.person.name}</span>
+          <span className="line-clamp-3 text-muted-foreground">{m.body}</span>
         </button>
       ))}
     </>
@@ -126,47 +203,66 @@ function SearchResults() {
 function PersonPanel() {
   const person = useBrain((s) => s.selected)
   const select = useBrain((s) => s.select)
+  const signals = person?.facts.filter((f) => isSignal(f.kind)) ?? []
+  const details = person?.facts.filter((f) => !isSignal(f.kind)) ?? []
   return (
     <>
-      <div className="flex items-start justify-between">
+      <div className="mb-2 flex items-start justify-between gap-2">
         <div>
-          <h2 className="font-medium">{person?.name ?? 'Loading'}</h2>
-          <p className="text-sm text-muted-foreground">
-            {[person?.role, person?.company].filter(Boolean).join(', ')}
-          </p>
+          <h2 className="text-2xl leading-tight font-semibold tracking-tight">{person?.name ?? 'Loading'}</h2>
+          {person && <p className="text-sm text-muted-foreground">{jobOf(person)}</p>}
         </div>
-        <Button variant="ghost" size="icon" aria-label="Close" onClick={() => void select(null)}>
+        <Button variant="ghost" size="icon" aria-label="Back to the whole network" onClick={() => void select(null)}>
           <X />
         </Button>
       </div>
       {person?.email && <p className="text-sm">{person.email}</p>}
       {person?.notes && <p className="text-sm">{person.notes}</p>}
-      {person && person.facts.length > 0 && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-          {person.facts.map((f) => (
-            <Fragment key={f.id}>
-              <dt className="text-muted-foreground">{f.kind}</dt>
+
+      {signals.map((f) => (
+        <p key={f.id} className="flex items-baseline gap-2 rounded-xl bg-white/5 p-3 text-sm">
+          <Dot kind={f.kind} />
+          <span className="min-w-0 break-words">
+            <span className="sr-only">{f.kind}: </span>
+            {f.value}
+          </span>
+        </p>
+      ))}
+      {details.length > 0 && (
+        <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          {details.map((f) => (
+            <div key={f.id} className="contents">
+              <dt className="text-muted-foreground capitalize">{f.kind}</dt>
               <dd className="min-w-0 break-words">{f.value}</dd>
-            </Fragment>
+            </div>
           ))}
         </dl>
       )}
-      {person?.messages.length === 0 && <p className="text-sm">No messages.</p>}
-      {person?.messages.map((m) => <MessageCard key={m.id} message={m} from={person.name} />)}
+
+      {person && !person.isMe && <SectionTitle>Messages</SectionTitle>}
+      {person && !person.isMe && person.messages.length === 0 && (
+        <p className="text-sm text-muted-foreground">No messages.</p>
+      )}
+      {person?.messages.map((m) => <Bubble key={m.id} message={m} />)}
     </>
   )
 }
 
-function MessageCard({ message, from }: { message: Message; from: string }) {
+function Bubble({ message }: { message: Message }) {
   return (
-    <Card size="sm">
-      <CardContent className="flex flex-col gap-1 text-sm">
-        <p className="text-xs text-muted-foreground">
-          {message.fromMe ? `Me to ${from}` : from} · {message.channel} ·{' '}
-          {new Date(message.sentAt).toLocaleDateString()}
-        </p>
-        <p>{message.body}</p>
-      </CardContent>
-    </Card>
+    <div className={cn('mb-1 flex max-w-[88%] flex-col gap-1', message.fromMe && 'items-end self-end')}>
+      <p
+        className={cn(
+          'rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap',
+          message.fromMe ? 'rounded-br-sm bg-[#1d4a73]' : 'rounded-bl-sm bg-white/10',
+        )}
+      >
+        <span className="sr-only">{message.fromMe ? 'Me: ' : 'Them: '}</span>
+        {message.body}
+      </p>
+      <p className="px-1 text-xs text-muted-foreground">
+        {new Date(message.sentAt).toLocaleDateString()} on {message.channel}
+      </p>
+    </div>
   )
 }

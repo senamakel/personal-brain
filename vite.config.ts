@@ -6,6 +6,8 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  // Its own cache per API port, so `pnpm demo` can run next to `pnpm dev`.
+  cacheDir: `node_modules/.vite-${process.env.PORT ?? 4000}`,
   // Explicit so tests in worktrees/ copies aren't picked up too.
   test: { include: ['{server,src}/**/*.test.{ts,tsx}'] },
   server: {

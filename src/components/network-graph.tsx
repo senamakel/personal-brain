@@ -1,59 +1,107 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import ForceGraph3D from 'react-force-graph-3d'
-import { CanvasTexture, Group, Mesh, MeshLambertMaterial, SphereGeometry, Sprite, SpriteMaterial } from 'three'
-import type { Person } from '@/lib/api'
-import { useBrain } from '@/store'
+import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d'
+import {
+  AdditiveBlending,
+  CanvasTexture,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  SphereGeometry,
+  Sprite,
+  SpriteMaterial,
+  SRGBColorSpace,
+  Vector3,
+} from 'three'
+import { createBrainShell } from '@/components/brain-shell'
+import type { Connection, Person } from '@/lib/api'
+import { SIGNALS, type SignalKind } from '@/lib/signals'
+import { useBrain, useFocus } from '@/store'
 
-const COLORS = ['#7dd3fc', '#c4b5fd', '#6ee7b7', '#fcd34d', '#fda4af', '#fdba74']
+type Node = Person & { x?: number; y?: number; z?: number; vx?: number; vy?: number; vz?: number; fx?: number; fy?: number; fz?: number }
+type Link = Connection
 
-function colorFor(key: string) {
-  let hash = 0
-  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  return COLORS[hash % COLORS.length]
-}
+const NEUTRAL = '#8fb8d8'
+const ME = '#ffffff'
+const ORIGIN = { x: 0, y: 0, z: 0 }
+/** Above this many people, plain links are only drawn for the selected person. */
+const MAX_LINKS_FOR = 400
+const MAX_LABELS = 60
+const sphere = new SphereGeometry(1, 20, 14)
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
-function label(text: string) {
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+/** Links hold ids at first; the simulation swaps them for node objects. */
+const idOf = (end: unknown) => (typeof end === 'object' && end ? (end as Node).id : String(end))
+
+const glowTexture = (() => {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')!
+  const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+  gradient.addColorStop(0, 'rgba(255,255,255,0.9)')
+  gradient.addColorStop(0.25, 'rgba(255,255,255,0.35)')
+  gradient.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 128, 128)
+  return new CanvasTexture(canvas)
+})()
+
+function label(text: string, height: number) {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')!
-  const font = '500 40px sans-serif'
+  const font = '500 44px "Geist Variable", sans-serif'
   ctx.font = font
-  canvas.width = Math.ceil(ctx.measureText(text).width) + 16
-  canvas.height = 56
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 24
+  canvas.height = 64
   ctx.font = font // resizing the canvas resets its state
-  ctx.fillStyle = '#e5e5e5'
   ctx.textBaseline = 'middle'
-  ctx.fillText(text, 8, 28)
-  const sprite = new Sprite(new SpriteMaterial({ map: new CanvasTexture(canvas), depthWrite: false }))
-  sprite.scale.set(canvas.width / 10, canvas.height / 10, 1)
-  sprite.position.y = 9
+  ctx.shadowColor = '#05080d'
+  ctx.shadowBlur = 10
+  ctx.fillStyle = '#eef6fb'
+  ctx.fillText(text, 12, 32)
+  const map = new CanvasTexture(canvas)
+  map.colorSpace = SRGBColorSpace
+  const sprite = new Sprite(new SpriteMaterial({ map, depthTest: false, depthWrite: false }))
+  sprite.scale.set((height * canvas.width) / canvas.height, height, 1)
+  sprite.renderOrder = 2
+  sprite.raycast = () => {}
   return sprite
 }
 
-// Drawing a text label per person gets slow in large networks; those show names on hover.
-const MAX_LABELS = 300
-const sphere = new SphereGeometry(4, 16, 12)
-
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-
-function personObject(person: Person, withLabel: boolean) {
-  const group = new Group()
-  group.add(
-    new Mesh(
-      sphere,
-      new MeshLambertMaterial({ color: colorFor(person.company ?? person.source) }),
-    ),
-  )
-  if (withLabel) group.add(label(person.name))
-  return group
+/** Pulls people back inside the brain when the layout pushes them out of it. */
+function insideBrain(radius: number) {
+  const [rx, ry, rz] = [radius * 0.55, radius * 0.45, radius * 0.78]
+  const centerY = radius * 0.08
+  let nodes: Node[] = []
+  const force = () => {
+    for (const n of nodes) {
+      const y = n.y! - centerY
+      const d = Math.hypot(n.x! / rx, y / ry, n.z! / rz)
+      if (d <= 1) continue
+      const pull = (1 / d - 1) * 0.35
+      n.vx! += n.x! * pull
+      n.vy! += y * pull
+      n.vz! += n.z! * pull
+    }
+  }
+  force.initialize = (next: Node[]) => void (nodes = next)
+  return force
 }
 
 export default function NetworkGraph() {
   const people = useBrain((s) => s.people)
   const connections = useBrain((s) => s.connections)
+  const leads = useBrain((s) => s.leads)
+  const selectedId = useBrain((s) => s.selectedId)
   const select = useBrain((s) => s.select)
-  const showLabels = people.length <= MAX_LABELS
+  const focus = useFocus()
   const container = useRef<HTMLDivElement>(null)
+  const graph = useRef<ForceGraphMethods<Node, Link> | undefined>(undefined)
   const [size, setSize] = useState({ width: 0, height: 0 })
+  const ready = size.width > 0
+  const large = people.length > MAX_LINKS_FOR
+  const radius = 70 + 34 * Math.cbrt(people.length)
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -64,26 +112,178 @@ export default function NetworkGraph() {
     return () => observer.disconnect()
   }, [])
 
+  // Where the camera rests. Narrow screens need to stand further back to fit the brain.
+  const distance = radius * Math.max(1, 1.1 / (size.width / size.height || 1))
+  const homeRef = useRef(ORIGIN)
+  homeRef.current = { x: distance * 2.1, y: distance * 0.55, z: distance * 1.1 }
+
   // The simulation mutates its input, so hand it copies rather than store objects.
   const graphData = useMemo(
-    () => ({ nodes: people.map((p) => ({ ...p })), links: connections.map((c) => ({ ...c })) }),
-    [people, connections],
+    () => ({
+      nodes: people.map((p): Node => (p.isMe ? { ...p, fx: 0, fy: radius * 0.08, fz: 0 } : { ...p })),
+      links: connections.map((c): Link => ({ ...c })),
+    }),
+    [people, connections, radius],
   )
 
+  // Keep people and names readable as the brain grows and the camera moves back.
+  const scale = Math.max(1, radius / 195)
+
+  const strength = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const c of connections)
+      for (const id of [c.source, c.target]) map.set(id, Math.max(map.get(id) ?? 0, c.strength))
+    return map
+  }, [connections])
+
+  // Newest lead first, so each person takes the colour of their latest one.
+  const signalOf = useMemo(() => {
+    const map = new Map<string, SignalKind>()
+    for (const lead of leads) if (!map.has(lead.person.id)) map.set(lead.person.id, lead.kind)
+    return map
+  }, [leads])
+
+  const labelled = useMemo(() => {
+    if (focus) return new Set([...focus].slice(0, MAX_LABELS))
+    const ids = people.length <= MAX_LABELS / 2 ? people.map((p) => p.id) : [...signalOf.keys()]
+    return new Set(ids.slice(0, MAX_LABELS / 2))
+  }, [focus, people, signalOf])
+
+  const colorOf = (node: Person) => {
+    if (node.isMe) return ME
+    const signal = signalOf.get(node.id)
+    return signal ? SIGNALS[signal].color : NEUTRAL
+  }
+
+  const nodeObject = useMemo(
+    () => (node: Node) => {
+      const lit = !focus || focus.has(node.id)
+      const active = node.id === selectedId
+      const color = colorOf(node)
+      const bright = node.isMe || signalOf.has(node.id)
+      const r = (node.isMe ? 5 : 1.6 + 0.5 * Math.min(strength.get(node.id) ?? 1, 5)) * (active ? 1.5 : 1) * (large && !bright && !active ? 0.6 : Math.sqrt(scale))
+
+      const group = new Group()
+      const core = new Mesh(sphere, new MeshBasicMaterial({ color, transparent: !lit, opacity: lit ? 1 : 0.15 }))
+      core.scale.setScalar(r)
+      group.add(core)
+      if (lit) {
+        const glow = new Sprite(
+          new SpriteMaterial({
+            map: glowTexture,
+            color,
+            blending: AdditiveBlending,
+            transparent: true,
+            depthWrite: false,
+            opacity: active ? 1 : bright ? 0.75 : 0.3,
+          }),
+        )
+        glow.scale.setScalar(r * (active ? 7 : bright ? 9 : 6))
+        glow.raycast = () => {}
+        group.add(glow)
+      }
+      if (labelled.has(node.id) || active || node.isMe) {
+        const text = label(node.name, (active ? 9 : 6.5) * scale)
+        text.position.y = r + 6 * scale
+        group.add(text)
+      }
+      return group
+    },
+    [focus, selectedId, signalOf, strength, labelled, scale, large],
+  )
+
+  const touches = (link: Link, id: string | null) => id !== null && (idOf(link.source) === id || idOf(link.target) === id)
+  const signalEnd = (link: Link) => signalOf.get(idOf(link.target)) ?? signalOf.get(idOf(link.source))
+
+  // Scenery, forces and the opening shot.
+  useEffect(() => {
+    const fg = graph.current
+    if (!ready || !fg) return
+    const shell = createBrainShell(radius, !reducedMotion)
+    fg.scene().add(shell)
+    fg.d3Force('brain', insideBrain(radius) as never)
+    fg.d3Force('charge')?.strength(-radius * 0.45 * Math.min(1, 50 / people.length))
+    // Closer friends sit closer to you. The spread per person fills the brain instead of
+    // leaving everyone with the same strength on one shell.
+    fg.d3Force('link')?.distance((l: Link) => {
+      const spread = (Number(idOf(l.target)) * 0.618034) % 1
+      return radius * Math.max(0.2, (0.88 - 0.12 * l.strength) * (0.5 + 0.5 * Math.cbrt(spread)))
+    })
+
+    const camera = fg.camera() as PerspectiveCamera
+    camera.far = radius * 40
+    camera.updateProjectionMatrix()
+    fg.cameraPosition(homeRef.current, ORIGIN)
+    return () => {
+      fg.scene().remove(shell)
+      shell.geometry.dispose()
+      shell.material.dispose()
+    }
+  }, [ready, radius, people.length])
+
+  // Drift around slowly until someone is selected, then fly to them.
+  useEffect(() => {
+    const fg = graph.current
+    if (!ready || !fg) return
+    const controls = fg.controls() as { autoRotate: boolean; autoRotateSpeed: number }
+    controls.autoRotate = !selectedId && !reducedMotion
+    controls.autoRotateSpeed = 0.5
+    const node = graphData.nodes.find((n) => n.id === selectedId)
+    const ms = reducedMotion ? 0 : 1400
+    if (node?.x !== undefined) {
+      const target = { x: node.x, y: node.y!, z: node.z! }
+      // Look from outside and a little to the side, so I'm not hidden right behind them.
+      const direction = new Vector3(target.x, target.y, target.z)
+      if (direction.length() < 1) direction.set(1, 0.2, 0.6)
+      direction.normalize()
+      const side = new Vector3(0, 1, 0).cross(direction).normalize()
+      const position = direction.addScaledVector(side, 0.9).setY(direction.y + 0.25).setLength(radius * 0.95)
+      position.add(target as Vector3)
+      fg.cameraPosition(position, target, ms)
+      return () => {
+        fg.cameraPosition(homeRef.current, ORIGIN, ms)
+      }
+    }
+  }, [ready, selectedId, graphData, radius])
+
   return (
-    <div ref={container} className="absolute inset-0 overflow-hidden">
-      {size.width > 0 && (
-        <ForceGraph3D
+    // Runs past the right edge so its centre sits in the space beside the side panel.
+    <div ref={container} className="absolute inset-x-0 top-0 bottom-[42dvh] md:-right-[360px] md:bottom-0">
+      {ready && (
+        <ForceGraph3D<Node, Link>
+          ref={graph}
           {...size}
           graphData={graphData}
-          backgroundColor="#0a0a0a"
+          controlType="orbit"
+          backgroundColor="#05080d"
           showNavInfo={false}
+          enableNodeDrag={false}
+          warmupTicks={60}
+          cooldownTime={6000}
           // The tooltip renders HTML, and imported names aren't trusted.
-          nodeLabel={(person) => (showLabels ? '' : escapeHtml(person.name))}
-          nodeThreeObject={(person: Person) => personObject(person, showLabels)}
-          linkColor={() => '#a3a3a3'}
-          linkOpacity={0.5}
-          linkWidth={(link) => link.strength / 2}
+          nodeLabel={(node) => (labelled.has(node.id) ? '' : escapeHtml(node.name))}
+          nodeThreeObject={nodeObject}
+          linkColor={(l) => {
+            const kind = signalEnd(l)
+            const lit = !focus || (focus.has(idOf(l.source)) && focus.has(idOf(l.target)))
+            if (!lit) return '#0d1822'
+            return touches(l, selectedId) ? '#d7f1ff' : kind ? SIGNALS[kind].color : '#3d6484'
+          }}
+          linkVisibility={(l) => !large || touches(l, selectedId) || (!selectedId && signalEnd(l) !== undefined)}
+          linkOpacity={0.35}
+          // Sparks run along the links that lead somewhere.
+          linkDirectionalParticles={(l) => {
+            if (reducedMotion) return 0
+            if (selectedId) return touches(l, selectedId) ? 3 : 0
+            return signalEnd(l) && (!focus || focus.has(idOf(l.target))) ? 1 : 0
+          }}
+          linkDirectionalParticleWidth={1.2 * Math.sqrt(scale)}
+          linkDirectionalParticleResolution={10}
+          linkDirectionalParticleSpeed={0.006}
+          linkDirectionalParticleColor={(l) => {
+            const kind = signalEnd(l)
+            return kind ? SIGNALS[kind].color : '#d7f1ff'
+          }}
           onNodeClick={(node) => void select(node.id)}
           onBackgroundClick={() => void select(null)}
         />
