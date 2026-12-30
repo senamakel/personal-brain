@@ -222,3 +222,22 @@ test('insights with the same score start with the one about the newest messages'
   const res = await yoga.fetch(`http://test/graphql?query=${encodeURIComponent('{ insights { title } }')}`)
   expect(((await res.json()) as any).data.insights.map((i: any) => i.title)).toEqual(['best', 'new', 'old', 'none'])
 })
+
+test('old needs and plans count for less than newer ones, and offers last longer', async () => {
+  const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+  const say = (id: number, kind: string, days: number) => {
+    db.prepare("INSERT INTO messages (id, person_id, channel, body, sent_at) VALUES (?, 1, 'x', 'hi', ?)").run(id, at(days))
+    db.prepare("INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (1, ?, ?, ?, 'rule')").run(id, kind, `${kind} ${days}`)
+  }
+  say(1, 'need', 400)
+  say(2, 'need', 60)
+  say(3, 'offer', 100)
+  say(4, 'plan', 5)
+  say(5, 'skill', 4000)
+  const { data } = await gql(`{ all: facts(kinds: ["need", "offer", "plan"]) { value stale saidAt } fresh: facts(fresh: true) { value } n: factCount(fresh: true) old: factCount(fresh: false) }`)
+  expect(data.all.map((f: any) => f.value)).toEqual(['plan 5', 'offer 100', 'need 60', 'need 400'])
+  expect(data.all.map((f: any) => f.stale)).toEqual([false, false, false, true])
+  expect(data.all[0].saidAt).toMatch(/^\d{4}-/)
+  expect(data.fresh.map((f: any) => f.value)).toEqual(['skill 4000', 'plan 5', 'offer 100', 'need 60'])
+  expect([data.n, data.old]).toEqual([4, 1])
+})

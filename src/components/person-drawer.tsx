@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { useChatPanel } from '@/chat/state'
+import { When } from '@/components/when'
 import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
 import { Score } from '@/components/insight'
@@ -23,7 +24,7 @@ type Detail = Person & Contact & { email: string | null; notes: string | null; p
 const QUERY = `query ($id: ID!, $limit: Int) {
   person(id: $id) {
     id name company role email source isMe notes props messageCount lastMessageAt talkedTo
-    facts { id kind value }
+    facts { id kind value saidAt stale }
     insights { ${INSIGHT} }
     messages(limit: $limit) { id channel fromMe body sentAt }
   }
@@ -118,6 +119,7 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
                 <span className="min-w-0 break-words">
                   <span className="text-muted-foreground capitalize">{f.kind}: </span>
                   <LinkedText>{f.value}</LinkedText>
+                  <span className="block text-xs text-muted-foreground"><When at={f.saidAt} stale={f.stale} /></span>
                 </span>
               </li>
             ))}

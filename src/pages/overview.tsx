@@ -5,6 +5,7 @@ import { KindIcon } from '@/components/kind-icon'
 import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { SourceLabel } from '@/components/source-icon'
+import { When } from '@/components/when'
 import { FACT, INSIGHT, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
 import { plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -19,7 +20,7 @@ type Data = { stats: Stats; insights: Insight[]; leads: FactWithPerson[]; matche
 const QUERY = `query ($scope: String) {
   stats(scope: $scope) { people talkedTo messages facts insights activity { month sent received } factKinds { name count } }
   insights(scope: $scope, status: "open", limit: 5) { ${INSIGHT} }
-  leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { ${FACT} }
+  leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, fresh: true, limit: 500) { ${FACT} }
   matches: insights(scope: $scope, status: "open", limit: 500) { people { id name } }
 }`
 
@@ -122,6 +123,7 @@ export function Overview() {
                         <p className="mt-0.5 line-clamp-2 text-pretty break-words text-muted-foreground">{i.body}</p>
                         <p className="mt-1 text-xs text-muted-foreground">
                           <People people={i.people} />
+                          {i.evidenceAt && <span className="block"><When at={i.evidenceAt} /></span>}
                         </p>
                       </div>
                     </li>
@@ -190,7 +192,7 @@ function Leads({ kind, leads }: { kind: (typeof SIGNAL_KINDS)[number]; leads: Fa
           <li key={l.id}>
             <PersonLink id={l.person.id} className={cn(ROW, 'block px-2 py-2 text-sm')}>
               <span className="line-clamp-2 break-words">{l.value}</span>
-              <span className="block truncate text-xs text-muted-foreground">{l.person.name}</span>
+              <span className="block text-xs text-muted-foreground">{l.person.name}, <When at={l.saidAt} /></span>
             </PersonLink>
           </li>
         ))}

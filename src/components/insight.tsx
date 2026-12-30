@@ -8,6 +8,7 @@ import { PersonLink } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceIcon } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
+import { When } from '@/components/when'
 import type { Insight, Message, PersonRef } from '@/lib/api'
 import { ago, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -49,7 +50,7 @@ export function Score({ value }: { value: number }) {
 export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (insight: Insight, status: string | null) => void }) {
   const editProps = useBrain((s) => s.editProps)
   const [open, setOpen] = useState(false)
-  const { id, title, body, score, createdBy, createdAt, messageIds, people, props } = insight
+  const { id, title, body, score, createdBy, createdAt, evidenceAt, messageIds, people, props } = insight
   const status = typeof props.status === 'string' ? props.status : null
   const move = async (to: string | null) => {
     if (await editProps('INSIGHT', id, () => ({ status: to }))) onMoved(insight, to)
@@ -69,7 +70,8 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
                 <People people={people} />
               </span>
             )}
-            <span>{ago(createdAt)}</span>
+            {evidenceAt && <span>Last message <When at={evidenceAt} /></span>}
+            <span>Found {ago(createdAt)}</span>
             {tagsOf(props).map((t) => (
               <span key={t}>#{t}</span>
             ))}
