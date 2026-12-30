@@ -22,3 +22,12 @@ const fade = (at: string, now: string, halfLife: string | number) => `pow(0.5, m
 export const freshnessSql = (kind: string, sentAt: string, now = "'now'") =>
   `coalesce(CASE ${kind} ${Object.entries(HALF_LIFE_DAYS).map(([k, days]) => `WHEN '${k}' THEN ${fade(sentAt, now, days)}`).join(' ')} END, 1)`
 export const insightWeightSql = (score: string, at: string) => `${score} * coalesce(${fade(at, "'now'", INSIGHT_HALF_LIFE_DAYS)}, 1)`
+
+/** This many messages from you to someone, or more, is as close as it gets. */
+const CLOSE_AT = 63
+/**
+ * How much a fact matters now, from 0 to 1: freshness × closeness. Closeness goes from 0.5 for someone you never
+ * wrote to, up to 1, and the first few messages count the most.
+ */
+export const weightSql = (freshness: string, myMessages: string) =>
+  `(${freshness} * (0.5 + 0.5 * min(1, ln(1 + ${myMessages}) / ln(1 + ${CLOSE_AT}))))`

@@ -1,4 +1,4 @@
-import { freshnessSql, insightWeightSql, STALE_BELOW } from './fresh.ts'
+import { freshnessSql, insightWeightSql, STALE_BELOW, weightSql } from './fresh.ts'
 import { GraphQLError, GraphQLScalarType } from 'graphql'
 import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
@@ -49,6 +49,8 @@ const typeDefs = /* GraphQL */ `
     saidAt: String
     "From 1 down to 0 as a need, offer or plan gets older. Always 1 for other kinds."
     freshness: Float!
+    "What they are ranked by, from 0 to 1: freshness, times how much you wrote to this person"
+    weight: Float!
     "It is so old that it has probably passed"
     stale: Boolean!
   }
@@ -140,10 +142,10 @@ const typeDefs = /* GraphQL */ `
     insights(scope: String, status: String, limit: Int = 50): [Insight!]!
     "With private: false, without those tagged private. Coding agents should always ask for that."
     notes(scope: String = "world", private: Boolean): [Note!]!
-    "Those that most likely still hold first, then the newest. With fresh: true, without the stale ones."
-    facts(kinds: [String!], search: String, scope: String, talkedTo: Boolean, fresh: Boolean, offset: Int = 0, limit: Int = 50): [Fact!]!
+    "Highest weight first, or newest first. With fresh: true, without the stale ones; with days, only what was said in that many last days."
+    facts(kinds: [String!], search: String, scope: String, talkedTo: Boolean, fresh: Boolean, days: Int, newestFirst: Boolean = false, offset: Int = 0, limit: Int = 50): [Fact!]!
     "How many facts there are with the same filters"
-    factCount(kinds: [String!], search: String, scope: String, talkedTo: Boolean, fresh: Boolean): Int!
+    factCount(kinds: [String!], search: String, scope: String, talkedTo: Boolean, fresh: Boolean, days: Int): Int!
     "The agents' queue, worked through by pnpm worker"
     jobs: [JobCount!]!
   }
@@ -214,17 +216,20 @@ const INSIGHTS = `SELECT id, person_id AS personId, message_id AS messageId, tit
   (SELECT max(m.sent_at) FROM insight_messages c JOIN messages m ON m.id = c.message_id WHERE c.insight_id = insights.id) AS evidenceAt FROM insights`
 const NOTES = 'SELECT id, scope, kind, title, body, done, created_at AS createdAt, props FROM notes'
 const FRESHNESS = freshnessSql('f.kind', 'm.sent_at')
-const FACTS = `SELECT f.id, f.person_id AS personId, f.message_id AS messageId, f.kind, f.value, f.origin, m.sent_at AS saidAt, ${FRESHNESS} AS freshness
-  FROM facts f LEFT JOIN messages m ON m.id = f.message_id`
+const FACTS = `SELECT f.id, f.person_id AS personId, f.message_id AS messageId, f.kind, f.value, f.origin, m.sent_at AS saidAt, ${FRESHNESS} AS freshness,
+  ${weightSql(FRESHNESS, 'coalesce(mine.n, 0)')} AS weight
+  FROM facts f LEFT JOIN messages m ON m.id = f.message_id
+  LEFT JOIN (SELECT person_id, count(*) AS n FROM messages WHERE from_me = 1 GROUP BY person_id) mine ON mine.person_id = f.person_id`
 
-/** Takes ?1 kinds, ?2 search, ?3 scope, ?4 talkedTo and ?5 fresh. */
+/** Takes ?1 kinds, ?2 search, ?3 scope, ?4 talkedTo, ?5 fresh and ?6 days. */
 const FACT_FILTER = `(?1 IS NULL OR f.kind IN (SELECT value FROM json_each(?1)))
   AND (?2 IS NULL OR instr(lower(f.value), lower(?2)) > 0)
   AND (?3 IS NULL OR f.person_id IN (SELECT id FROM people WHERE source = ?3))
   AND (?4 IS NULL OR (f.person_id IN (SELECT person_id FROM messages WHERE from_me = 1)) = ?4)
-  AND (?5 IS NULL OR (${FRESHNESS} >= ${STALE_BELOW}) = ?5)`
-const factArgs = ({ kinds, search, scope, talkedTo, fresh }: Row) => [
-  kinds ? JSON.stringify(kinds) : null, search || null, scope ?? null, toFlag(talkedTo), toFlag(fresh),
+  AND (?5 IS NULL OR (${FRESHNESS} >= ${STALE_BELOW}) = ?5)
+  AND (?6 IS NULL OR julianday(m.sent_at) >= julianday('now') - ?6)`
+const factArgs = ({ kinds, search, scope, talkedTo, fresh, days }: Row) => [
+  kinds ? JSON.stringify(kinds) : null, search || null, scope ?? null, toFlag(talkedTo), toFlag(fresh), days ?? null,
 ]
 
 const isProps = (value: unknown): value is Props => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -292,7 +297,7 @@ export function buildSchema(db: Db) {
           ),
         facts: (_: unknown, args: Row) =>
           all(
-            `${FACTS} WHERE ${FACT_FILTER} ORDER BY freshness DESC, m.sent_at DESC, f.id DESC LIMIT ?6 OFFSET ?7`,
+            `${FACTS} WHERE ${FACT_FILTER} ORDER BY ${args.newestFirst ? '' : 'weight DESC,'} m.sent_at DESC, f.id DESC LIMIT ?7 OFFSET ?8`,
             ...factArgs(args), clamp(args.limit), toOffset(args.offset),
           ),
         factCount: (_: unknown, args: Row) => get(`SELECT count(*) AS n FROM facts f LEFT JOIN messages m ON m.id = f.message_id WHERE ${FACT_FILTER}`, ...factArgs(args))!.n,

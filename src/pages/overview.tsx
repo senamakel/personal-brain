@@ -20,7 +20,7 @@ type Data = { stats: Stats; insights: Insight[]; leads: FactWithPerson[]; matche
 const QUERY = `query ($scope: String) {
   stats(scope: $scope) { people talkedTo messages facts insights activity { month sent received } factKinds { name count } }
   insights(scope: $scope, status: "open", limit: 5) { ${INSIGHT} }
-  leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, fresh: true, limit: 500) { ${FACT} }
+  leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { ${FACT} }
   matches: insights(scope: $scope, status: "open", limit: 500) { people { id name } }
 }`
 
@@ -149,7 +149,7 @@ export function Overview() {
       </div>
 
       <div className="grid gap-2 xl:grid-cols-3">
-        <Panel title="Latest from people you talk to" className="xl:col-span-2">
+        <Panel title="Top signals from people you talk to" className="xl:col-span-2">
           <Answer query={query}>
             {({ leads }) => (
               <div className="grid gap-5 md:grid-cols-3 md:gap-4">

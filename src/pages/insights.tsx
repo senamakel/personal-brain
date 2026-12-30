@@ -32,7 +32,7 @@ export function Insights() {
 
   return (
     <>
-      <PageHeader title="Insights">Matches between people, and chats worth picking up again, with the best first.</PageHeader>
+      <PageHeader title="Insights">Matches between people, and chats worth picking up again, with the best and most recent first.</PageHeader>
       <div role="group" aria-label="Status" className="flex gap-2">
         {Object.entries(STATUSES).map(([key, name]) => (
           <Chip key={key} on={status === key} onClick={() => setParams({ status: key === 'open' ? null : key })}>

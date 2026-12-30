@@ -1,5 +1,6 @@
 import { LinkedText } from '@/components/linked-text'
 import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
+import { Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
 import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
 import { PersonLink } from '@/components/person'
@@ -14,12 +15,13 @@ import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
 type Data = { facts: FactWithPerson[]; total: number } & Record<string, number>
-const FILTER = 'search: $search, scope: $scope, talkedTo: $talkedTo, fresh: $fresh'
-const QUERY = `query ($kinds: [String!], $search: String, $scope: String, $talkedTo: Boolean, $fresh: Boolean, $offset: Int, $limit: Int) {
-  facts(kinds: $kinds, ${FILTER}, offset: $offset, limit: $limit) { ${FACT} }
+const FILTER = 'search: $search, scope: $scope, talkedTo: $talkedTo, fresh: $fresh, days: $days'
+const QUERY = `query ($kinds: [String!], $search: String, $scope: String, $talkedTo: Boolean, $fresh: Boolean, $days: Int, $newest: Boolean, $offset: Int, $limit: Int) {
+  facts(kinds: $kinds, ${FILTER}, newestFirst: $newest, offset: $offset, limit: $limit) { ${FACT} }
   total: factCount(kinds: $kinds, ${FILTER})
   ${SIGNAL_KINDS.map((k) => `${k}: factCount(kinds: ["${k}"], ${FILTER})`).join('\n')}
 }`
+const AGES: Record<string, string> = { '': 'Any age', current: 'Probably still true', 30: 'Last 30 days', 90: 'Last 90 days', 365: 'Last year' }
 const KINDS = [...SIGNAL_KINDS, ...OTHER_KINDS]
 
 export function Signals() {
@@ -29,13 +31,17 @@ export function Signals() {
   const asked = params.get('kind') ?? ''
   const kind = KINDS.includes(asked) ? asked : null
   const everyone = params.has('all')
-  const old = params.has('old')
+  const askedAge = params.get('age') ?? ''
+  const age = Object.hasOwn(AGES, askedAge) ? askedAge : ''
+  const newest = params.get('sort') === 'newest'
   const query = useQuery<Data>(QUERY, {
     kinds: kind ? [kind] : SIGNAL_KINDS,
     search: params.get('q'),
     scope,
     talkedTo: everyone ? null : true,
-    fresh: old ? null : true,
+    fresh: age === 'current' ? true : null,
+    days: Number(age) || null,
+    newest,
     offset: (page - 1) * PAGE_SIZE,
     limit: PAGE_SIZE,
   })
@@ -66,10 +72,17 @@ export function Signals() {
           ))}
         </select>
         <FilterInput label="Search facts" />
-        <label className="flex h-8 items-center gap-2 text-sm text-muted-foreground lg:ml-auto">
-          <input type="checkbox" checked={old} onChange={() => setParams({ old: old ? null : 1, page: null })} className="size-4 accent-foreground" />
-          Include old ones
-        </label>
+        <select aria-label="Age" className={cn(SELECT, age && 'border-foreground/60', 'lg:ml-auto')} value={age} onChange={(e) => setParams({ age: e.target.value || null, page: null })}>
+          {Object.entries(AGES).map(([value, name]) => (
+            <option key={value} value={value}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Order" className={cn(SELECT, newest && 'border-foreground/60')} value={newest ? 'newest' : ''} onChange={(e) => setParams({ sort: e.target.value || null, page: null })}>
+          <option value="">Highest weight first</option>
+          <option value="newest">Newest first</option>
+        </select>
         <label className="flex h-8 items-center gap-2 text-sm text-muted-foreground">
           <input type="checkbox" checked={everyone} onChange={() => setParams({ all: everyone ? null : 1, page: null })} className="size-4 accent-foreground" />
           Include people I never wrote to
@@ -87,11 +100,12 @@ export function Signals() {
               ) : (
                 <table className="w-full table-fixed text-left text-sm">
                   <caption className="px-4 pt-3 text-left text-xs text-muted-foreground md:px-5">
-                    {plural(total, 'fact')}, most likely to still hold first. Needs and plans count as old after 6 months, offers after 2 years.
+                    {plural(total, 'fact')}, {newest ? 'newest first' : 'highest weight first'}. Weight is how recent it is, times how much you wrote to the person. Needs and plans halve every 3 months, offers every year.
                   </caption>
                   <thead className="border-b border-white/[0.07] text-xs text-muted-foreground">
                     <tr>
-                      <th scope="col" className="w-[5.5rem] py-2.5 pr-2 pl-4 font-medium md:w-36 md:pl-5">Kind</th>
+                      <th scope="col" className="w-16 py-2.5 pr-2 pl-4 font-medium md:w-20 md:pl-5">Weight</th>
+                      <th scope="col" className="w-[4.5rem] px-2 py-2.5 font-medium md:w-32">Kind</th>
                       <th scope="col" className="px-2 py-2.5 font-medium">What</th>
                       <th scope="col" className="w-28 px-2 py-2.5 font-medium max-md:pr-4 md:w-60">Who</th>
                       <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium md:table-cell">When</th>
@@ -102,7 +116,8 @@ export function Signals() {
                   <tbody>
                     {facts.map((f) => (
                       <tr key={f.id} className="relative border-t border-white/[0.05] align-top transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
-                        <td className="py-2.5 pr-2 pl-4 md:pl-5">
+                        <td className="py-2.5 pr-2 pl-4 md:pl-5"><Score value={f.weight} label="Weight" /></td>
+                        <td className="px-2 py-2.5">
                           <span className="flex items-center gap-2 text-muted-foreground capitalize">
                             <KindIcon kind={f.kind} />
                             <span className="truncate">{f.kind}</span>

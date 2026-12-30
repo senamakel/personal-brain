@@ -223,7 +223,7 @@ test('insights with the same score start with the one about the newest messages'
   expect(((await res.json()) as any).data.insights.map((i: any) => i.title)).toEqual(['best', 'new', 'old', 'none'])
 })
 
-test('old needs and plans count for less than newer ones, and offers last longer', async () => {
+test('facts are ranked by how recent they are and how much I wrote to the person', async () => {
   const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
   const say = (id: number, kind: string, days: number) => {
     db.prepare("INSERT INTO messages (id, person_id, channel, body, sent_at) VALUES (?, 1, 'x', 'hi', ?)").run(id, at(days))
@@ -234,10 +234,21 @@ test('old needs and plans count for less than newer ones, and offers last longer
   say(3, 'offer', 100)
   say(4, 'plan', 5)
   say(5, 'skill', 4000)
-  const { data } = await gql(`{ all: facts(kinds: ["need", "offer", "plan"]) { value stale saidAt } fresh: facts(fresh: true) { value } n: factCount(fresh: true) old: factCount(fresh: false) }`)
-  expect(data.all.map((f: any) => f.value)).toEqual(['plan 5', 'offer 100', 'need 60', 'need 400'])
-  expect(data.all.map((f: any) => f.stale)).toEqual([false, false, false, true])
-  expect(data.all[0].saidAt).toMatch(/^\d{4}-/)
-  expect(data.fresh.map((f: any) => f.value)).toEqual(['skill 4000', 'plan 5', 'offer 100', 'need 60'])
-  expect([data.n, data.old]).toEqual([4, 1])
+  // Ben offered the same as long ago, and I write to him.
+  db.prepare("INSERT INTO messages (id, person_id, channel, from_me, body, sent_at) VALUES (6, 2, 'x', 0, 'hi', ?), (7, 2, 'x', 1, 'hi', ?), (8, 2, 'x', 1, 'hi', ?)").run(at(100), at(99), at(98))
+  db.exec("INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 6, 'offer', 'from Ben', 'rule')")
+  const { data } = await gql(`{
+    all: facts(kinds: ["need", "offer", "plan"]) { value stale saidAt weight } newest: facts(newestFirst: true) { value }
+    fresh: facts(fresh: true) { value } n: factCount(fresh: true) old: factCount(fresh: false) month: facts(days: 30) { value } monthCount: factCount(days: 30)
+  }`)
+  const values = (facts: { value: string }[]) => facts.map((f) => f.value)
+  expect(values(data.all)).toEqual(['from Ben', 'plan 5', 'offer 100', 'need 60', 'need 400'])
+  expect(data.all.map((f: any) => f.stale)).toEqual([false, false, false, false, true])
+  expect(data.all[0].weight).toBeCloseTo(0.5 ** (100 / 365) * (0.5 + (0.5 * Math.log(3)) / Math.log(64)), 3)
+  expect(Date.parse(data.all[1].saidAt)).toBeCloseTo(Date.now() - 5 * 86_400_000, -5)
+  expect(values(data.newest)).toEqual(['plan 5', 'need 60', 'from Ben', 'offer 100', 'need 400', 'skill 4000'])
+  expect(values(data.fresh)).not.toContain('need 400')
+  expect(values(data.month)).toEqual(['plan 5'])
+  expect(data.monthCount).toBe(1)
+  expect([data.n, data.old]).toEqual([5, 1])
 })

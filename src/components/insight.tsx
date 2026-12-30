@@ -35,14 +35,14 @@ export const People = ({ people }: { people: Insight['people'] }) => (
 
 const typeName = (createdBy: string) => createdBy.charAt(0).toUpperCase() + createdBy.slice(1)
 
-export function Score({ value }: { value: number }) {
+export function Score({ value, label = 'Score' }: { value: number; label?: string }) {
   return (
     <span className="flex w-10 shrink-0 flex-col gap-1.5 pt-0.5">
       <span className="text-sm leading-none font-semibold tabular-nums">
-        <span className="sr-only">Score </span>
+        <span className="sr-only">{label} </span>
         {Math.round(value * 100)}
       </span>
-      <Meter value={value} label="Score" className="h-1" />
+      <Meter value={value} label={label} className="h-1" />
     </span>
   )
 }
