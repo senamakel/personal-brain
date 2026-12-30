@@ -80,7 +80,7 @@ export function Signals() {
           ))}
         </select>
         <select aria-label="Order" className={cn(SELECT, newest && 'border-foreground/60')} value={newest ? 'newest' : ''} onChange={(e) => setParams({ sort: e.target.value || null, page: null })}>
-          <option value="">Highest weight first</option>
+          <option value="">By weight</option>
           <option value="newest">Newest first</option>
         </select>
         <label className="flex h-8 items-center gap-2 text-sm text-muted-foreground">
@@ -133,7 +133,7 @@ export function Signals() {
                           </PersonLink>
                           <span className="block truncate text-xs text-muted-foreground"><SourceIcon source={f.person.source} alone className="mr-1.5 lg:hidden" />{jobOf(f.person)}</span>
                         </td>
-                        <td className="hidden px-2 py-2.5 text-xs text-muted-foreground md:table-cell"><When at={f.saidAt} stale={f.stale} /></td>
+                        <td className="hidden px-2 py-2.5 text-xs text-muted-foreground md:table-cell"><When at={f.saidAt} stale={f.stale} stacked /></td>
                         <td className="hidden truncate px-2 py-2.5 text-muted-foreground lg:table-cell"><SourceLabel source={f.person.source} /></td>
                         <td className="hidden truncate px-2 py-2.5 text-muted-foreground xl:table-cell">{f.origin === 'rule' ? 'A rule' : f.origin}</td>
                       </tr>

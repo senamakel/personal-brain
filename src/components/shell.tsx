@@ -3,6 +3,7 @@ import { Database, Gauge, Lightbulb, Menu, MessageCircle, Orbit, PanelLeftClose,
 import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
+import { StarOnGitHub } from '@/components/star-on-github'
 import { Brand } from '@/components/brand'
 import { GlobalSearch } from '@/components/global-search'
 import { ScopeSwitcher } from '@/components/scope-switcher'
@@ -95,10 +96,11 @@ export function Shell({ current, children }: { current: string; children: ReactN
           <Brand compact={!wide} />
         </div>
         <Nav current={current} compact={!wide} />
+        <StarOnGitHub compact={!wide} />
         <Button
           variant="ghost"
           size="icon-lg"
-          className="mt-auto text-muted-foreground"
+          className="text-muted-foreground"
           aria-label={wide ? 'Collapse sidebar' : 'Expand sidebar'}
           onClick={() => useBrain.setState({ sidebarOpen: !wide })}
         >

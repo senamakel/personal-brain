@@ -1,12 +1,14 @@
+import { cn } from '@/lib/utils'
 import { dateOf, daysAgo, toDate } from '@/lib/format'
 
 /** The date something was said and how long ago that is. Hovering shows the time. */
-export function When({ at, stale }: { at: string | null; stale?: boolean }) {
+export function When({ at, stale, stacked }: { at: string | null; stale?: boolean; /** On two lines, for a narrow column */ stacked?: boolean }) {
   if (!at) return <span>No date</span>
   return (
     <time dateTime={toDate(at).toISOString()} title={toDate(at).toLocaleString('en', { dateStyle: 'full', timeStyle: 'short' })}>
-      {dateOf(at)}, {daysAgo(at)}
-      {stale && <span className="text-again"> (may have passed)</span>}
+      {stacked ? <span className="block text-foreground">{daysAgo(at)}</span> : `${daysAgo(at)}, `}
+      {dateOf(at)}
+      {stale && <span className={cn('text-again', stacked && 'block')}> May have passed</span>}
     </time>
   )
 }
