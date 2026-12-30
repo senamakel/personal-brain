@@ -118,7 +118,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
           </div>
         </div>
         {/* A page starts at its top, so each gets its own scroll container. */}
-        <main key={current} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+        <main key={current} className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
           {fullPage ? children : <div className="mx-auto flex max-w-[1500px] flex-col gap-2 p-2 pb-10 md:p-3">{children}</div>}
         </main>
       </div>

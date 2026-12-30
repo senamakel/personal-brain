@@ -1,10 +1,10 @@
 <div align="center">
 
-# Personal Brain
+# Superbrain
 
 **Your network is a galaxy. There is gold hidden in it.**
 
-Personal Brain reads the messages you forgot about, maps everyone you know,<br />
+Superbrain reads the messages you forgot about, maps everyone you know,<br />
 and sends small AI agents to find the intros, promises and people worth your time.
 
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-ffffff?style=flat-square&labelColor=000000)](LICENSE)
@@ -30,7 +30,7 @@ You have talked to thousands of people. Somewhere in there:
 - you **promised** something in June and never sent it
 - a message you took for a sales pitch came from a person you **would have loved to meet**
 
-Personal Brain goes through all of it, and brings back a short list. Each find is scored and comes with the
+Superbrain goes through all of it, and brings back a short list. Each find is scored and comes with the
 messages behind it, so you can check it before you act on it.
 
 > **90 · Introduce Ada to Bruno**<br />
@@ -70,8 +70,8 @@ You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This sta
 people. No account, no API key, nothing sent anywhere.
 
 ```sh
-git clone https://github.com/senamakel/personal-brain.git
-cd personal-brain
+git clone https://github.com/senamakel/superbrain.git
+cd superbrain
 pnpm install
 pnpm demo      # http://localhost:5174
 ```

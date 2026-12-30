@@ -39,6 +39,6 @@ const MiniGalaxy = ({ className }: { className: string }) => (
 export const Brand = ({ compact }: { compact?: boolean }) => (
   <span className={cn('flex flex-col items-center font-semibold whitespace-nowrap', compact ? 'py-2' : 'gap-2 pt-3 pb-1 text-base')}>
     <MiniGalaxy className={compact ? 'w-8' : 'w-36'} />
-    <span className={compact ? 'sr-only' : 'brand-name'}>Personal Brain</span>
+    <span className={compact ? 'sr-only' : 'brand-name'}>Superbrain</span>
   </span>
 )
