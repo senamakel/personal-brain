@@ -7,15 +7,14 @@ import { openDb } from '../db.ts'
 import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
 import { addressBook, type AddressBook } from './people.ts'
 import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
-import { contacts, readContacts } from './sources/contacts.ts'
+import { readContacts } from './sources/contacts.ts'
+import { deviceSources as SOURCES } from './sources/index.ts'
 import { imessage } from './sources/messages.ts'
-import { notes } from './sources/notes.ts'
 import { telegram } from './sources/telegram.ts'
 import { whatsapp } from './sources/whatsapp.ts'
 import { NOT_IMPORTED, sizeOf } from './survey.ts'
 import type { Chat, DeviceBatch, DeviceSource, ReadOptions, Survey } from './types.ts'
 
-const SOURCES: DeviceSource[] = [contacts, whatsapp, telegram, notes, imessage]
 const NAMES = SOURCES.filter((s) => s !== telegram).map((s) => s.name)
 
 const USAGE = `Usage: pnpm ingest:device --list
