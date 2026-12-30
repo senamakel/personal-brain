@@ -4,7 +4,7 @@ Everything the [README](../README.md) leaves out: setup, importing, the agents, 
 
 ## Run it
 
-Needs Node 24+ and pnpm.
+Needs Node 26 and pnpm.
 
 ```sh
 pnpm install

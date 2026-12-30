@@ -4,7 +4,7 @@ The easy way is to let a coding agent do this with you: open [Claude Code](https
 
 ## The demo
 
-You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This starts a made-up network of 1,850
+You need [Node.js](https://nodejs.org) 26 and [pnpm](https://pnpm.io). This starts a made-up network of 1,850
 people. No account, no API key, nothing sent anywhere.
 
 ```sh

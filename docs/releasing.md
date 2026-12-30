@@ -15,7 +15,7 @@ A version such as `0.2.0-beta.1` is marked as a pre-release.
 
 They run on every push to `main` and every pull request:
 
-- types, build and all tests, on Linux with Node 24 and 26 and on macOS
+- types, build and all tests, on Linux and macOS with Node 26
 - the demo starts and answers
 - the Docker image builds, the API and the MCP server start in it, and the MCP server is off
 - no export, database or key is in the repository, and no link in the documentation is broken: `node scripts/check-repo.ts`

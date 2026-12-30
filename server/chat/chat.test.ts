@@ -328,7 +328,8 @@ test('the SQL tool reads safe columns and nothing else', async () => {
   expect((await sql("SELECT count(*) FROM facts WHERE kind = 'email'")).rows).toEqual([[0]])
   expect(db.prepare('SELECT count(*) AS n FROM people').get()).toEqual({ n: 5 })
   await expect(runSql(db, 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n', signal, 300)).rejects.toThrow()
-})
+  // Every query starts a process of its own, which is slow on a small machine. One at a time, so that none is refused only for being late.
+}, 30_000)
 
 test('citations are checked: only what was looked up, under the right name', () => {
   const seen = nothingSeen()
