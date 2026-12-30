@@ -16,7 +16,7 @@ and sends small AI agents to find the intros, promises and people worth your tim
 
 <br />
 
-<img src="docs/assets/galaxy.webp" alt="A turning spiral galaxy where every star is a person. Named constellations such as Investors and AI light up one after the other." width="940" />
+<img src="docs/assets/galaxy.webp" alt="A turning spiral galaxy where every star is a person. The logos of LinkedIn, WhatsApp, Gmail, Slack, Telegram, Notion and more go around the middle. Named constellations such as Investors and AI light up one after the other." width="940" />
 
 <sub>Every star is someone you know, and you are the one in the middle. Everybody in these pictures is made up.</sub>
 

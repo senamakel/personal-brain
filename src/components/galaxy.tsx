@@ -13,7 +13,9 @@ import { useBrain, useFocus, useNetwork } from '@/store'
 
 const CALM_LABELS = 14
 const MAX_LABELS = 40
-const LOGO = 'pointer-events-auto flex size-7 cursor-pointer items-center justify-center border border-white/15 bg-[#060606]/85 transition hover:border-white/60 hover:bg-[#1c1c1c] focus-visible:outline-2 focus-visible:outline-ring'
+const LOGO = 'pointer-events-auto flex cursor-pointer items-center justify-center border border-white/30 bg-[#0c0c0c] shadow-[0_0_18px_rgb(255_255_255/0.22)] transition hover:border-white hover:shadow-[0_0_26px_rgb(255_255_255/0.45)] focus-visible:outline-2 focus-visible:outline-ring'
+/** A phone has less room for the logos. */
+const wide = matchMedia('(min-width: 768px)').matches
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type Spot = { x: number; y: number; z: number }
@@ -99,6 +101,8 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
   )
 
   const labels = useMemo((): Tag[] => {
+    // Pages of notes are many more than people, so each is compared with its own kind.
+    const most = (notes: boolean) => Math.max(...planets.filter((p) => p.notes === notes).map((p) => p.count))
     const name = (id: string, strong = false): Tag[] => {
       const star = galaxy.byId.get(id)
       if (!star) return []
@@ -117,16 +121,18 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
       ...(me ? name(me.id) : []),
       ...(selected || lit ? [] : planets.map((p): Tag => {
         const label = `${sourceName(p.source)}, ${p.notes ? plural(p.count, 'note') : plural(p.count, 'person', 'people')}`
+        // The more it brought, the bigger, but none gets lost.
+        const size = Math.round((wide ? 30 : 22) + (wide ? 16 : 8) * Math.sqrt(p.count / most(p.notes)))
         const look = cn(LOGO, scope && scope !== p.source && 'opacity-40', scope === p.source && 'border-foreground')
         return {
           key: `source ${p.source}`,
           at: p.at,
           lift: 0,
           content: p.notes ? (
-            <a href={hrefTo('notes', { source: p.source })} aria-label={label} title={label} className={look}><SourceIcon source={p.source} className="size-4" /></a>
+            <a href={hrefTo('notes', { source: p.source })} aria-label={label} title={label} className={look} style={{ width: size, height: size }}><SourceIcon source={p.source} className="size-[62%]" /></a>
           ) : (
-            <button type="button" aria-pressed={scope === p.source} aria-label={label} title={label} onClick={() => setScope(scope === p.source ? null : p.source)} className={look}>
-              <SourceIcon source={p.source} className="size-4" />
+            <button type="button" aria-pressed={scope === p.source} aria-label={label} title={label} onClick={() => setScope(scope === p.source ? null : p.source)} className={look} style={{ width: size, height: size }}>
+              <SourceIcon source={p.source} className="size-[62%]" />
             </button>
           ),
         }
