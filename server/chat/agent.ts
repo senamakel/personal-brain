@@ -10,13 +10,14 @@ import type { Db } from '../db.ts'
 import { NO_TRACE, type Trace } from '../tracing.ts'
 import { showChange } from './changes.ts'
 import { checkCitations, CitationFilter, forModel, nothingSeen, remember, type Seen } from './cite.ts'
+import { compress } from './compress.ts'
 import { DAY_MS } from './find.ts'
 import { keptAway, statistics } from './look.ts'
 import { showStep, textOf, type ChatMessage, type Part, type ShownPart, type Status } from './store.ts'
 import { chatTools } from './tools.ts'
 
-/** Per question, so that none can run up a bill. */
-export const LIMITS = { calls: 12, tokens: 200_000, ms: 150_000 }
+/** Per question, only to stop one that runs away. `context` is how many characters of results are sent along with each step, see compress.ts. */
+export const LIMITS = { calls: 24, tokens: 1_000_000, ms: 300_000, context: 60_000 }
 /** From this share of a limit on, the model has to answer with what it has. */
 const WRAP_UP = 0.7
 /** Earlier messages that are sent along. */
@@ -202,10 +203,11 @@ export async function answer(q: Question): Promise<Answer> {
 
   const trace = (q.trace ?? NO_TRACE).agent('chat')
   const modelName = (q.model as { model?: string }).model ?? 'unknown'
-  const reached = (share: number) => {
-    if (calls >= (share < 1 ? limits.calls - 1 : limits.calls)) return `${limits.calls} steps`
-    if (spent.tokens >= limits.tokens * share) return `${limits.tokens.toLocaleString('en')} tokens`
-    if (Date.now() - started >= limits.ms * share) return seconds(limits.ms)
+  /** Which limit is so close that the model has to answer now. */
+  const reached = () => {
+    if (calls >= limits.calls - 1) return `${limits.calls} steps`
+    if (spent.tokens >= limits.tokens * WRAP_UP) return `${limits.tokens.toLocaleString('en')} tokens`
+    if (Date.now() - started >= limits.ms * WRAP_UP) return seconds(limits.ms)
     return null
   }
 
@@ -213,29 +215,37 @@ export async function answer(q: Question): Promise<Answer> {
     name: 'Meter',
     wrapModelCall: async (request, next) => {
       stillAllowed()
-      const over = reached(1)
       // It went on although it was told to answer.
-      if (over) throw new LimitReached(over)
-      limit = reached(WRAP_UP)
-      calls++
-      const systemPrompt = limit ? `${request.systemPrompt}\n\nYou have no more lookups for this question. Answer now with what you have, and say what you could not check.` : request.systemPrompt
-      const call = trace.call({ model: modelName, input: [{ role: 'system', content: systemPrompt }, ...request.messages.map(asText)] })
-      streamed = false
-      try {
-        const message = await next({ ...request, systemPrompt, ...(limit && { toolChoice: 'none' as const }) })
-        if (!AIMessage.isInstance(message)) return message
-        const { input_tokens, output_tokens, total_tokens } = message.usage_metadata ?? {}
-        const { usage } = message.response_metadata as { usage?: { cost?: number } }
-        spent.tokens += total_tokens ?? 0
-        spent.cost += usage?.cost ?? 0
-        call.done({ output: asText(message), inputTokens: input_tokens, outputTokens: output_tokens, cost: usage?.cost })
-        // A model that can't stream.
-        if (!streamed) write(filter.push(message.text))
-        finishText()
-        return message
-      } catch (err) {
-        call.fail(signal.aborted ? new DOMException('Stopped', 'AbortError') : err)
-        throw err
+      if (limit) throw new LimitReached(limit)
+      limit = reached()
+      const messages = compress(request.messages, limits.context)
+      const message = await step(messages)
+      // Some models look things up and then say nothing.
+      if (!AIMessage.isInstance(message) || message.text.trim() || (!limit && message.tool_calls?.length)) return message
+      return step([...messages, new HumanMessage('(You have not written an answer yet. Answer my question now, with what you found.)')], true)
+
+      async function step(messages: BaseMessage[], last = false) {
+        stillAllowed()
+        calls++
+        const systemPrompt = limit ? `${request.systemPrompt}\n\nYou have no more lookups for this question. Answer now with what you have, and say what you could not check.` : request.systemPrompt
+        const call = trace.call({ model: modelName, input: [{ role: 'system', content: systemPrompt }, ...messages.map(asText)] })
+        streamed = false
+        try {
+          const message = await next({ ...request, messages, systemPrompt, ...((limit || last) && { toolChoice: 'none' as const }) })
+          if (!AIMessage.isInstance(message)) return message
+          const { input_tokens, output_tokens, total_tokens } = message.usage_metadata ?? {}
+          const { usage } = message.response_metadata as { usage?: { cost?: number } }
+          spent.tokens += total_tokens ?? 0
+          spent.cost += usage?.cost ?? 0
+          call.done({ output: asText(message), inputTokens: input_tokens, outputTokens: output_tokens, cost: usage?.cost })
+          // A model that can't stream.
+          if (!streamed) write(filter.push(message.text))
+          finishText()
+          return message
+        } catch (err) {
+          call.fail(signal.aborted ? new DOMException('Stopped', 'AbortError') : err)
+          throw err
+        }
       }
     },
   })
@@ -255,8 +265,8 @@ export async function answer(q: Question): Promise<Answer> {
       write(filter.push(text))
     })
     await checkedBy(stillAllowed, () => agent.invoke({ messages }, { signal, recursionLimit: 100, callbacks: [tokens] }))
-    if (limit) return result('done', `This question reached its limit of ${limit}, so the answer may be incomplete. Ask a narrower question to go further.`)
-    if (!parts.some((p) => p.type === 'text')) return result('failed', 'The model gave no answer. Try again, or choose another CHAT_MODEL.')
+    if (!parts.some((p) => p.type === 'text' && p.text.trim())) return result('failed', 'The model gave no answer. Try again, or choose another CHAT_MODEL.')
+    if (limit) return result('done', `I stopped looking after ${limit}. Say "go on" and I will look further.`)
     return result('done', null)
   } catch (err) {
     if (q.signal.aborted) return result('stopped', null)

@@ -196,20 +196,44 @@ test('a question that needs too many steps is made to answer', async () => {
   const { end, text } = await ask('Loop')
   expect(asked.map((r) => r.tool_choice)).toEqual([undefined, undefined, 'none'])
   expect(text).toBe('What I have.')
-  expect(end).toMatchObject({ status: 'done', note: expect.stringContaining('limit of 3 steps') })
+  expect(end).toMatchObject({ status: 'done', note: expect.stringContaining('after 3 steps') })
+})
+
+test('there is an answer even if the model says nothing at the limit, or one lookup goes far beyond it', async () => {
+  api = await serve({ model, limits: { ...LIMITS, tokens: 1_000 } })
+  turns = [{ call: [['statistics', {}]], tokens: 5_000 }, { say: '' }, { say: 'What I have.' }]
+  const { end, text } = await ask('Big')
+  expect(text).toBe('What I have.')
+  expect(asked.map((r) => r.tool_choice)).toEqual([undefined, 'none', 'none'])
+  expect(end).toMatchObject({ status: 'done', note: expect.stringContaining('go on') })
+})
+
+test('earlier results are sent again in short, the latest in full', async () => {
+  const body = `Start ${'and more text '.repeat(200)}`
+  db.prepare("INSERT INTO notes (id, scope, kind, title, body) VALUES (50, 'notion', 'note', 'Long page', ?)").run(body)
+  switchOn(db, 'notion')
+  api = await serve({ model, limits: { ...LIMITS, context: 1_000 } })
+  turns = [{ call: [['read_note', { note_id: 50 }]] }, { call: [['read_note', { note_id: 50 }]] }, { say: 'Done.' }]
+  await ask('Read it')
+  const results = asked.map((r) => r.messages.filter((m) => m.role === 'tool').map((m) => m.content.length))
+  expect(results[1][0]).toBeGreaterThan(1_500)
+  expect(results[2][0]).toBeLessThan(results[1][0] / 3)
+  expect(results[2][1]).toBe(results[1][0])
+  expect(asked[2].messages.find((m) => m.role === 'tool')!.content).toContain('Long page')
 })
 
 test('limits hold even for a model that ignores them', async () => {
-  api = await serve({ model, limits: { calls: 3, tokens: 1_000, ms: 60_000 } })
+  api = await serve({ model, limits: { ...LIMITS, calls: 3, tokens: 1_000, ms: 60_000 } })
   const more: Turn = { call: [['statistics', {}]], tokens: 400 }
   turns = [more, more, more, more, more, more]
   expect((await ask('Loop')).end).toMatchObject({ status: 'failed', note: expect.stringContaining('limit') })
-  expect(asked.length).toBeLessThanOrEqual(3)
+  // Told to answer, and reminded once.
+  expect(asked.length).toBeLessThanOrEqual(4)
 
   asked = []
-  turns = [{ ...more, tokens: 5_000 }, more]
+  turns = [{ ...more, tokens: 5_000 }, more, more, more]
   expect((await ask('Costly')).end).toMatchObject({ status: 'failed', note: expect.stringContaining('1,000 tokens') })
-  expect(asked).toHaveLength(1)
+  expect(asked).toHaveLength(3)
 
   api = await serve({ model, limits: { ...LIMITS, ms: 150 } })
   turns = [{ forever: true }]

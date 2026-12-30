@@ -5,6 +5,7 @@ import { deep, forAi, hideNames } from '../ai/access.ts'
 import type { Db } from '../db.ts'
 import { propose, type Change } from './changes.ts'
 import { nothingSeen, remember, type Seen } from './cite.ts'
+import { squeeze } from './compress.ts'
 import { findFacts, findMessages, findPeople, findRelated, hasDocuments, hidePlanted } from './find.ts'
 import { contactDetails, costs, findInsights, findNotes, pipelineStatus, readNote, readNotes, readPerson, statistics } from './look.ts'
 import { sourceLabel } from '../documents/build.ts'
@@ -74,7 +75,7 @@ export function chatTools(ctx: ToolContext): ClientTool[] {
         remember(ctx.seen, result)
         ctx.onDone({ ...step, summary: says(label, spec.found(result)), people: keepPeople(here) })
         for (const change of prepared.splice(0)) ctx.onDone({ type: 'change', id: change })
-        return JSON.stringify(result)
+        return JSON.stringify(squeeze(result))
       } catch (err) {
         if (ctx.signal.aborted) throw err
         ctx.onDone({ ...step, summary: `${label}, which didn't work`, failed: true, people: [] })
