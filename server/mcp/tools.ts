@@ -12,6 +12,7 @@ import { chatTools } from '../chat/tools.ts'
 import type { Db } from '../db.ts'
 import { ask } from './ask.ts'
 import { isActive, type McpKey } from './keys.ts'
+import { isOn } from './switch.ts'
 
 /**
  * The chat's own tools that are offered, by name, so that a new one there never gets out by itself. Not among them: suggest_*, which
@@ -50,6 +51,7 @@ export type Setup = {
 
 const say = (text: string, isError = false): CallToolResult => ({ content: [{ type: 'text', text }], ...(isError && { isError }) })
 const REVOKED = 'This key was revoked, so nothing is returned.'
+const OFF = 'The user switched the MCP server off, so nothing is returned.'
 const RESTRICTED = 'The user kept someone or something away from AI while this ran, so nothing is returned. Try again.'
 
 /** The server for one request. It knows only what this key may use. */
@@ -64,6 +66,7 @@ export function mcpServer({ db, key, closed, running, model, limits }: Setup) {
     const signal = AbortSignal.any([closed, stop.signal, ...(ms ? [AbortSignal.timeout(ms)] : [])])
     const unrestricted = unchanged(db)
     const problem = () => {
+      if (!isOn(db)) return OFF
       if (!isActive(db, key.id)) return REVOKED
       try {
         unrestricted()

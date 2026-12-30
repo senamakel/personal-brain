@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, CircleOff, KeyRound, Laptop, Network, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, Chip, Note, PageHeader, Panel } from '@/components/panel'
+import { Switch } from '@/components/switch'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ago, plural } from '@/lib/format'
@@ -12,9 +13,9 @@ import { useBrain } from '@/store'
 
 type Key = { id: string; name: string; mayAsk: boolean; createdAt: string; lastUsedAt: string | null; calls: number }
 type NewKey = { id: string; name: string; secret: string }
-type Data = { mcp: { server: McpServer | null; docker: boolean; keys: Key[] } }
+type Data = { mcp: { on: boolean; server: McpServer | null; docker: boolean; keys: Key[] } }
 
-const MCP = '{ mcp { server { bind port hosts } docker keys { id name mayAsk createdAt lastUsedAt calls } } }'
+const MCP = '{ mcp { on server { bind port hosts } docker keys { id name mayAsk createdAt lastUsedAt calls } } }'
 const REFRESH_MS = 10_000
 /** What it is without any setting, for the commands while it isn't running. */
 const DEFAULT: McpServer = { bind: '127.0.0.1', port: 4100, hosts: [] }
@@ -30,16 +31,17 @@ export function Mcp() {
         Let Claude, or another assistant that speaks MCP, look things up in your brain. It can only read, and it needs a key that you make here.
       </PageHeader>
       <Answer query={query} className="flex flex-col gap-3">
-        {({ mcp: { server, docker, keys } }) => (
+        {({ mcp: { on, server, docker, keys } }) => (
           <>
-            <State server={server} docker={docker} keys={keys.length} />
+            <Power on={on} />
+            <State on={on} server={server} docker={docker} keys={keys.length} />
             <div className="grid items-start gap-3 xl:grid-cols-2">
               <div className="flex min-w-0 flex-col gap-3">
                 <Keys keys={keys} fresh={fresh} setFresh={setFresh} />
                 <Reading />
               </div>
               <div className="flex min-w-0 flex-col gap-3">
-                <Connect server={server ?? DEFAULT} secret={fresh?.secret ?? null} />
+                <Connect on={on} server={server ?? DEFAULT} secret={fresh?.secret ?? null} />
                 <Listening server={server} docker={docker} />
               </div>
             </div>
@@ -55,9 +57,29 @@ const REACH = {
   all: 'Every network this computer is in can reach it, without encryption.',
   one: 'Everybody on the network of that address can reach it, without encryption by Superbrain.',
 }
+/** Nothing gets an answer while this is off. */
+function Power({ on }: { on: boolean }) {
+  const change = useBrain((s) => s.change)
+  const [busy, setBusy] = useState(false)
+  const toggle = async (next: boolean) => {
+    setBusy(true)
+    await change('mutation ($on: Boolean!) { setMcpOn(on: $on) }', { on: next })
+    setBusy(false)
+  }
+  return (
+    <div className={cn(CARD, 'flex items-start gap-3 p-4 text-sm')}>
+      <Switch id="mcp-on" checked={on} disabled={busy} onCheckedChange={(next) => void toggle(next)} aria-describedby="mcp-on-hint" />
+      <div className="flex min-w-0 flex-col gap-1">
+        <label htmlFor="mcp-on" className="w-fit cursor-pointer font-medium">Assistants may use the MCP server</label>
+        <Note><span id="mcp-on-hint">{on ? 'On: it answers whoever has a key. Turning it off stops everything at once and keeps your keys.' : 'Off: nobody gets an answer, not even with a key.'}</span></Note>
+      </div>
+    </div>
+  )
+}
+
 const startCommand = (docker: boolean) => (docker ? 'docker compose up -d mcp' : 'pnpm mcp')
 
-function State({ server, docker, keys }: { server: McpServer | null; docker: boolean; keys: number }) {
+function State({ on, server, docker, keys }: { on: boolean; server: McpServer | null; docker: boolean; keys: number }) {
   if (!server)
     return (
       <div className={cn(CARD, 'flex flex-col gap-2 p-4 text-sm')}>
@@ -68,6 +90,7 @@ function State({ server, docker, keys }: { server: McpServer | null; docker: boo
         <CopyCommand command={startCommand(docker)} />
       </div>
     )
+  if (!on) return null
   const reach = reachOf(server.bind)
   return (
     <div className={cn(CARD, 'flex flex-col gap-1 p-4 text-sm')}>
@@ -174,7 +197,7 @@ const CLIENTS = {
 }
 type Client = keyof typeof CLIENTS
 
-function Connect({ server, secret }: { server: McpServer; secret: string | null }) {
+function Connect({ on, server, secret }: { on: boolean; server: McpServer; secret: string | null }) {
   const [client, setClient] = useState<Client>('code')
   const [chosen, setChosen] = useState('')
   const addresses = addressesOf(server)
@@ -199,6 +222,7 @@ function Connect({ server, secret }: { server: McpServer; secret: string | null 
         </div>
       )}
       <CopyCommand command={make(address.url, secret ?? NO_KEY)} label={`the setup for ${name}`} />
+      {!on && <Note>It is switched off, so turn it on at the top of this page before you connect.</Note>}
       {!secret && <Note>Make a key and it is filled in here.</Note>}
       <Note>{hint}</Note>
       <Note>claude.ai on the web and on your phone can't use this: they connect from Anthropic's servers, which can't reach a private address. The same goes for a connector you add in the settings of Claude Desktop.</Note>

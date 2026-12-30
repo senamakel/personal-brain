@@ -4,7 +4,7 @@
 
 These are instructions for a coding agent. Set it up together with the user, in this order, one step at a time.
 It has no sign-in and listens on 127.0.0.1 only. Never deploy it, share it, or open its ports to a network. The one exception is the MCP server
-on port 4100, which needs a key: the user can open it as described in [MCP](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/mcp.md), and only they decide that.
+on port 4100, which is off by default and needs a key: the user can open it as described in [MCP](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/mcp.md), and only they decide that.
 
 ## Rules
 

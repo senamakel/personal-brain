@@ -5,6 +5,7 @@ import { createModel } from '../agents/model.ts'
 import type { LIMITS } from '../chat/agent.ts'
 import type { Db } from '../db.ts'
 import { countUse, findKey } from './keys.ts'
+import { isOn } from './switch.ts'
 import { mcpServer, type Running } from './tools.ts'
 
 const MAX_BODY = 64_000
@@ -75,6 +76,9 @@ export function createMcpServer(db: Db, { hosts = [], model = () => createModel(
     if (isForeignOrigin(req.headers)) return refuse(403, 'Requests from websites are not allowed')
     // Set by Tailscale itself, which removes it from what others send.
     if (req.headers['tailscale-funnel-request'] !== undefined) return refuse(403, 'This came from the public internet through Tailscale Funnel, which is not allowed. Use "tailscale serve".')
+
+    // Before any key is looked at: while it is off, nobody learns whether theirs is right.
+    if (!isOn(db)) return refuse(503, 'The MCP server is switched off. Its owner can turn it on, on the MCP page of Superbrain.')
 
     const secret = req.headers.authorization?.match(/^Bearer +(\S+) *$/i)?.[1]
     if (!secret) return refuse(401, 'A key is needed. Make one on the MCP page of your Superbrain.', { 'www-authenticate': 'Bearer realm="Superbrain"' })

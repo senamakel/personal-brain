@@ -123,8 +123,8 @@ services:
       MCP_HOSTS:
     ports: ["${MCP_BIND:-127.0.0.1}:4100:4100"]
     healthcheck:
-      # Refusing a request without a key is what it should do.
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:4100/mcp').then((r) => process.exit(r.status === 401 ? 0 : 1), () => process.exit(1))"]
+      # Refusing a request is what it should do: without a key, or with any while it is switched off.
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4100/mcp').then((r) => process.exit([401, 503].includes(r.status) ? 0 : 1), () => process.exit(1))"]
       interval: 10s
       start_period: 30s
       start_interval: 1s

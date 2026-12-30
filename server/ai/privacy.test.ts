@@ -32,6 +32,7 @@ import { createExtractor } from '../ingest/llm.ts'
 import { estimateLlm, importBatch, runLlm, runRules } from '../ingest/pipeline.ts'
 import { withSources } from '../mcp/ask.ts'
 import { createKey } from '../mcp/keys.ts'
+import { setOn } from '../mcp/switch.ts'
 import { mcpServer } from '../mcp/tools.ts'
 import { isPrivate, setProps, type Props } from '../props.ts'
 import { buildSchema } from '../schema.ts'
@@ -210,6 +211,7 @@ async function askApi(query: string) {
 async function askMcp(calls: [name: string, args: object][]) {
   const { id } = createKey(db, 'Test', true)
   const [near, far] = InMemoryTransport.createLinkedPair()
+  setOn(db, true)
   const server = mcpServer({ db, key: { id, name: 'Test', mayAsk: true }, closed: new AbortController().signal, running: { calls: 0, asks: 0 }, model: () => createModel(ENV, 'CHAT') })
   await server.connect(far)
   const client = new Client({ name: 'test', version: '1' })
@@ -964,7 +966,7 @@ test('the migration for Notion runs on a database that has all the others, and l
   expect(before.schema.length).toBeGreaterThan(20)
   openDb(path).close()
   const after = read()
-  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', '019_mcp.sql'])
+  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', '019_mcp.sql', '021_mcp_switch.sql'])
   expect(after.schema).toEqual(before.schema)
   expect(after.rows).toEqual(before.rows)
   // And once more changes nothing.

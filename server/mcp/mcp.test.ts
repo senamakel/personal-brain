@@ -20,6 +20,7 @@ import { buildSchema } from '../schema.ts'
 import { createMcpServer, isKnownHost, parseHosts, type McpOptions } from './http.ts'
 import { createKey, findKey, listKeys, revokeKey } from './keys.ts'
 import { announce, readStatus } from './status.ts'
+import { isOn, setOn } from './switch.ts'
 import { AT_ONCE } from './tools.ts'
 
 let dir: string
@@ -60,6 +61,7 @@ beforeEach(async () => {
   db.exec('UPDATE messages SET body = clean_body')
   setProps(db, 'NOTE', 2, { tags: ['private'] })
   buildDocuments(db)
+  setOn(db, true)
   servers = []
   clients = []
   turns = []
@@ -117,6 +119,23 @@ test('without a key, with a wrong one or a revoked one, there is no answer, what
   revokeKey(db, key.id)
   await expect(client.listTools()).rejects.toThrow(/revoked/)
   expect((await raw()).status).toBe(401)
+})
+
+test('it is off until the user turns it on, and then even the right key gets nothing', async () => {
+  db.exec('DELETE FROM mcp_switch')
+  expect(isOn(db)).toBe(false)
+  for (const authorization of ['', 'Bearer sb_wrong', `Bearer ${key.secret}`]) {
+    const { status, body } = await raw({ authorization })
+    expect([status, body]).toEqual([503, expect.stringMatching(/switched off/)])
+  }
+  await expect(connect()).rejects.toThrow()
+  const yoga = createYoga({ schema: buildSchema(db, { dashboard: true }), logging: false })
+  const gql = async (query: string) => (await yoga.fetch('http://test/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) })).json()
+  expect(await gql('{ mcp { on keys { name } } }')).toEqual({ data: { mcp: { on: false, keys: [{ name: 'Test' }] } } })
+  await gql('mutation { setMcpOn(on: true) }')
+  expect((await call(await connect(), 'statistics')).isError).toBe(false)
+  await gql('mutation { setMcpOn(on: false) }')
+  expect((await raw()).status).toBe(503)
 })
 
 test('with a key there is only the MCP server, never the other parts', async () => {
@@ -219,9 +238,10 @@ test('only so many questions run at once, and one that nobody waits for is stopp
 })
 
 test('revoking a key, or keeping somebody away from AI, stops a question under way', async () => {
-  const changes: [() => unknown, RegExp][] = [[() => setPrivate(db, [3], true), /kept someone or something away/], [() => revokeKey(db, key.id), /revoked/]]
+  const changes: [() => unknown, RegExp][] = [[() => setPrivate(db, [3], true), /kept someone or something away/], [() => setOn(db, false), /switched the MCP server off/], [() => (setOn(db, true), revokeKey(db, key.id)), /revoked/]]
   for (const [n, [change, expected]] of changes.entries()) {
     turns = [{ forever: true }]
+    setOn(db, true)
     const client = await connect()
     const result = call(client, 'ask', { question: 'Go on' })
     await vi.waitFor(() => expect(asked).toHaveLength(n + 1))
@@ -327,6 +347,7 @@ test('keys are managed in the dashboard only, and no model can see that there ar
   for (const schema of [buildSchema(forAi(db)), buildSchema(db)]) {
     expect((await graphql(schema, '{ mcp { keys { name } } }')).errors![0].message).toMatch(/Cannot query field/)
     expect((await graphql(schema, 'mutation { createMcpKey(name: "x", mayAsk: true) { secret } }')).errors![0].message).toMatch(/Cannot query field/)
+    expect((await graphql(schema, 'mutation { setMcpOn(on: true) }')).errors![0].message).toMatch(/Cannot query field/)
   }
   expect(forAi(db).prepare('SELECT * FROM mcp_keys').all()).toEqual([])
 })

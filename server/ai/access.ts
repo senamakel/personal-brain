@@ -142,7 +142,7 @@ export function forAi(db: Db): Db {
   ai.function('is_private_note', (title, body, props) => Number(isPrivate({ title: String(title), body: String(body), props: parseProps(String(props)) })))
   ai.exec("CREATE TEMP VIEW notes AS SELECT * FROM main.ai_notes WHERE scope <> 'world' OR NOT is_private_note(title, body, props)")
   // Earlier conversations can be about anyone, and who has a key is nobody else's business.
-  for (const table of ['chats', 'chat_messages', 'chat_changes', 'mcp_keys', 'mcp_status']) ai.exec(`CREATE TEMP VIEW ${table} AS SELECT * FROM main.${table} WHERE false`)
+  for (const table of ['chats', 'chat_messages', 'chat_changes', 'mcp_keys', 'mcp_status', 'mcp_switch']) ai.exec(`CREATE TEMP VIEW ${table} AS SELECT * FROM main.${table} WHERE false`)
   connections.set(db, ai)
   return ai
 }

@@ -82,7 +82,7 @@ suggests is stored in `chat_changes`, and only the user may confirm it: never ca
 
 The MCP server (`server/mcp/`, see `docs/mcp.md`) lets the user's assistants read the brain. It is a process of its own on port 4100, and the only part that may be opened to a network, so never
 import the GraphQL, chat or web handlers there. It offers only the tools listed in `READ`, from `server/chat/tools.ts`, and `ask`. A tool that writes must never be added. Never log a key, a question or a result.
-Keys are for the user alone: never call `createMcpKey` or `revokeMcpKey`, and keep both out of `/graphql/ai` (`buildSchema` has them only with `dashboard: true`).
+Keys are for the user alone: never call `createMcpKey`, `revokeMcpKey` or `setMcpOn` (it is off by default), and keep them out of `/graphql/ai` (`buildSchema` has them only with `dashboard: true`).
 
 Every model call goes through `server/tracing.ts`, which records it in the local Langfuse. Traces hold private chats: put ids in
 their metadata, never names, and never send them to another computer. Tracing must not break or slow down a run.

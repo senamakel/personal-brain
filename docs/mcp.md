@@ -1,7 +1,7 @@
 # Connect Claude, or another assistant
 
 Superbrain has an MCP server, through which an assistant such as Claude Code or Claude Desktop looks things up in your brain. It only
-reads. Nobody gets an answer without a key, and there is none until you make one on the **MCP** page of the dashboard.
+reads. It is **off** until you turn it on, on the **MCP** page of the dashboard, and then nobody gets an answer without a key that you made there.
 
 - *What did Ada and I last talk about?*
 - *Who do I know that could review this contract?*
@@ -10,7 +10,7 @@ reads. Nobody gets an answer without a key, and there is none until you make one
 ## Setting it up
 
 1. It starts with `pnpm stack`. Without Docker, keep `pnpm mcp` running next to `pnpm dev`.
-2. Open **MCP** in the dashboard, and make a key for each place you will use. You see a key once. The page fills it into the commands until you leave it.
+2. Open **MCP** in the dashboard, turn on **Assistants may use the MCP server**, and make a key for each place you will use. You see a key once. The page fills it into the commands until you leave it.
 3. Copy the setup for your assistant:
 
 **Claude Code**, in a terminal. `/mcp` then shows whether it is connected.
@@ -107,6 +107,7 @@ To use a name instead of numbers, add it to `MCP_HOSTS`. `MCP_BIND` can also be 
 
 ## How it is protected
 
+- **The switch** is off by default. While it is off every request is refused, with or without a key, and what was under way stops. Your keys stay.
 - **Keys** are 256 random bits. Only a SHA-256 hash is stored. Revoking one works at once, and stops a call that is under way. The page shows when each was last used, and how often.
 - **Wrong keys** get a 401 that comes later each time. The right key never has to wait for that.
 - **Websites** can't use it through your browser. Requests with a foreign `Origin` are refused, and so is every name in `Host` that isn't this computer, an address in numbers, or in `MCP_HOSTS`, where only exact names count.
