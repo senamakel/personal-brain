@@ -1,10 +1,11 @@
 import { llmConfig } from '../llm-config.ts'
+import { NO_TRACE, type CallResult, type Trace } from '../tracing.ts'
 import type { Fact } from './rules.ts'
 
 export type ChatLine = { fromMe: boolean; sentAt: string; text: string }
 export type ExtractedFact = Fact & { /** Index into the lines passed in. */ line: number }
 export type Extraction = { facts: ExtractedFact[]; tokens: number; cost: number }
-export type Extractor = { model: string; extract: (lines: ChatLine[]) => Promise<Extraction> }
+export type Extractor = { model: string; extract: (lines: ChatLine[], trace?: Trace) => Promise<Extraction> }
 
 const KINDS = {
   role: 'their job or what they work on',
@@ -75,7 +76,28 @@ export function createExtractor(env = process.env): Extractor | null {
   if (!config) return null
   const { baseUrl, model, headers, extraBody } = config
 
-  async function request(lines: ChatLine[]): Promise<Extraction> {
+  async function request(lines: ChatLine[], trace: Trace): Promise<Extraction> {
+    const messages = [
+      { role: 'system', content: PROMPT },
+      {
+        role: 'user',
+        content: lines.map((l, i) => `[${i + 1}] ${l.sentAt.slice(0, 10)} ${l.fromMe ? 'ME' : 'THEM'}: ${l.text}`).join('\n'),
+      },
+    ]
+    const call = trace.call({ model, input: messages })
+    const result: CallResult = {}
+    try {
+      const facts = parseFacts(await complete(messages, result), lines.length)
+      call.done(result)
+      return { facts, tokens: (result.inputTokens ?? 0) + (result.outputTokens ?? 0), cost: result.cost ?? 0 }
+    } catch (err) {
+      call.fail(err, result)
+      throw err
+    }
+  }
+
+  /** Fills in `result` as soon as it knows more, because an answer we can't use is paid for too. */
+  async function complete(messages: object[], result: CallResult): Promise<string> {
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       signal: AbortSignal.timeout(120_000),
@@ -84,15 +106,7 @@ export function createExtractor(env = process.env): Extractor | null {
         model,
         temperature: 0,
         max_tokens: 8000,
-        messages: [
-          { role: 'system', content: PROMPT },
-          {
-            role: 'user',
-            content: lines
-              .map((l, i) => `[${i + 1}] ${l.sentAt.slice(0, 10)} ${l.fromMe ? 'ME' : 'THEM'}: ${l.text}`)
-              .join('\n'),
-          },
-        ],
+        messages,
         response_format: { type: 'json_schema', json_schema: { name: 'facts', strict: true, schema: SCHEMA } },
         ...extraBody,
       }),
@@ -104,20 +118,18 @@ export function createExtractor(env = process.env): Extractor | null {
     }
     const data: any = await res.json()
     const content = data.choices?.[0]?.message?.content
+    const { prompt_tokens, completion_tokens, cost } = data.usage ?? {}
+    Object.assign(result, { output: content, inputTokens: prompt_tokens, outputTokens: completion_tokens, cost })
     if (!content) throw new Error(`LLM returned no content: ${JSON.stringify(data.error ?? {}).slice(0, 300)}`)
-    return {
-      facts: parseFacts(content, lines.length),
-      tokens: data.usage?.total_tokens ?? 0,
-      cost: data.usage?.cost ?? 0,
-    }
+    return content
   }
 
   return {
     model,
-    async extract(lines) {
+    async extract(lines, trace = NO_TRACE) {
       for (let attempt = 1; ; attempt++) {
         try {
-          return await request(lines)
+          return await request(lines, trace)
         } catch (err) {
           if ((err as { fatal?: boolean }).fatal || attempt === ATTEMPTS) throw err
           await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1) * (0.5 + Math.random())))
