@@ -11,7 +11,10 @@ const MAX_CODE_CHARS = 400
 
 const AMOUNT = /(?:[$€£¥₹₺₽₩]|\b(?:usd|eur|gbp|inr|rs|aed|chf|try|sgd|cad|aud|jpy)\b\.?)\s?\d|\d[\d.,]*\s?(?:[$€£¥₹₺₽₩]|\b(?:usd|eur|gbp|inr|aed|chf|try|sgd|cad|aud|jpy|tl)\b)/i
 const BOOKED = /\b(?:debited|credited|withdrawn|withdrawal|spent|purchase|transaction|charged|declined|abgebucht|gutschrift|kartenzahlung|umsatz|compra|cargo|retiro|harcama)\b/i
-const ACCOUNT = /\b(?:a\/c|acct|account|card|karte|konto|tarjeta|cuenta|kart)\b[^\n]{0,25}?(?:[x*•.]{2,}\s?\d{2,6}|\bending\b[^\n]{0,10}\d{3,4}|\b\d{4}\b)|\b(?:avl|avbl|available|current)\.? (?:bal|balance|limit)\b|\bupi ref\b/i
+/** "XX1234", "**** 1234", "ending in 1234" or a balance: only a bank writes like this. */
+const MASKED = /(?:[x*•]{2,}[ -]?\d{2,6}\b)|\bend(?:ing|s) (?:in|with)? ?\d{3,4}\b|\b(?:avl|avbl|available|current|remaining)\.? (?:bal|balance|credit|limit)\b|\bupi ref\b/i
+const AUTOMATIC = /\b(?:dear|your (?:a\/c|account|card)|if not (?:you|done)|not you\?|call \d|ref(?:erence)?\.? ?(?:no|id|#|:)|(?:ihr|sehr geehrte)|su (?:cuenta|tarjeta))/i
+const ACCOUNT = /\b(?:a\/c|acct|account|card|karte|konto|tarjeta|cuenta|kart|upi)\b/i
 
 /**
  * One-time codes and automatic bank messages. They are worthless as facts about people and a risk anywhere
@@ -19,5 +22,6 @@ const ACCOUNT = /\b(?:a\/c|acct|account|card|karte|konto|tarjeta|cuenta|kart)\b[
  */
 export function isSensitive(text: string) {
   if (text.length <= MAX_CODE_CHARS && ONE_TIME.some((p) => p.test(text))) return true
-  return AMOUNT.test(text) && BOOKED.test(text) && ACCOUNT.test(text)
+  // "I spent $20 on my card" is something a friend writes, so without a masked number it also has to look automatic.
+  return AMOUNT.test(text) && (MASKED.test(text) || (BOOKED.test(text) && ACCOUNT.test(text) && AUTOMATIC.test(text)))
 }
