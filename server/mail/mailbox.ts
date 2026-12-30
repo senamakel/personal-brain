@@ -117,11 +117,19 @@ export class Mailbox {
   readonly #found: Found[] = []
   readonly #seen = new Set<string>()
   readonly #own = new Map<string, number>()
+  /** Where mail was delivered to. Not only yours: also the lists you are on. */
+  readonly #delivered = new Set<string>()
   readonly #authors = new Map<string, string>()
+  readonly #elsewhere?: ReadonlySet<string>
   readonly skipped: Record<string, number> = {}
   /** Kinds of files, by the first half of their type. */
   readonly attachments: Record<string, number> = {}
   total = 0
+
+  /** Takes the ids of mails that another export already has. */
+  constructor(elsewhere?: ReadonlySet<string>) {
+    this.#elsewhere = elsewhere
+  }
 
   /** Hashes of every mail that was seen, also of those left out. */
   get ids(): ReadonlySet<string> {
@@ -138,10 +146,12 @@ export class Mailbox {
     const id = mailId(mail)
     if (this.#seen.has(id)) return this.#skip('the same mail again')
     this.#seen.add(id)
+    if (this.#elsewhere?.has(id)) return this.#skip('already in your Gmail export')
     if (place.leftOut) return this.#skip({ spam: 'spam', trash: 'in the trash', draft: 'draft' }[place.leftOut])
     const [from] = mail.addresses('from')
     if (!from) return this.#skip('no readable sender')
     if (place.sent) count(this.#own, canonical(from.email))
+    for (const a of mail.addresses('delivered-to')) this.#delivered.add(canonical(a.email))
     this.#authors.set(id, canonical(from.email))
     const machine = machineMade(mail)
     if (machine) return this.#skip(machine)
@@ -180,9 +190,11 @@ export class Mailbox {
     })
   }
 
-  /** Your own addresses: those on mail you sent. */
+  /** Your own addresses: those on mail you sent, unless it is hardly ever and nothing ever arrives there, such as on a mail somebody else sent for you. */
   own(more: string[] = []) {
-    return new Set([...this.#own.keys(), ...more.map((e) => canonical(e.trim().toLowerCase()))])
+    const most = Math.max(0, ...this.#own.values())
+    const sure = [...this.#own].filter(([address, n]) => n >= Math.min(5, most) || this.#delivered.has(address)).map(([address]) => address)
+    return new Set([...sure, ...more.map((e) => canonical(e.trim().toLowerCase()))])
   }
 
   toBatch(app: string, source: string, options: MailOptions = {}): DeviceBatch {

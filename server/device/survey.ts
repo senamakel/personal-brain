@@ -35,7 +35,6 @@ export const NOT_IMPORTED: { label: string; path: string; survey?: (path: string
         return { people, items: `${n} calls`, ...period(first, last) }
       }),
   },
-  { label: 'Mail', path: 'Library/Mail' },
   { label: 'iCloud Drive', path: 'Library/Mobile Documents/com~apple~CloudDocs' },
   { label: 'LINE', path: 'Library/Containers/jp.naver.line.mac' },
   { label: 'Signal', path: 'Library/Application Support/Signal' },

@@ -1,3 +1,4 @@
+import { appleMail } from './apple-mail.ts'
 import { contacts } from './contacts.ts'
 import { imessage } from './messages.ts'
 import { notes } from './notes.ts'
@@ -6,4 +7,4 @@ import { whatsapp } from './whatsapp.ts'
 import type { DeviceSource } from '../types.ts'
 
 /** To support another app, add a reader here and to server/ingest/catalog.ts. */
-export const deviceSources: DeviceSource[] = [contacts, whatsapp, telegram, notes, imessage]
+export const deviceSources: DeviceSource[] = [contacts, whatsapp, telegram, notes, imessage, appleMail]

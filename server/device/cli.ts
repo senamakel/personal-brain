@@ -9,6 +9,7 @@ import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
 import { addressBook, type AddressBook } from './people.ts'
 import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
 import { readContacts } from './sources/contacts.ts'
+import { appleMail } from './sources/apple-mail.ts'
 import { deviceSources as SOURCES } from './sources/index.ts'
 import { imessage } from './sources/messages.ts'
 import { telegram } from './sources/telegram.ts'
@@ -29,6 +30,8 @@ changes the apps' own data, opens your database, or uses the network.
   --dry-run       Only count: writes no file
   --since <date>  Leave out anything before this day, such as 2025-01-01
   --groups        Also what people you know wrote in groups. Your own group messages stay out
+  --answered      Mail: only with people you wrote to yourself
+  --wide          Mail: also shared addresses such as support@, and what looks automatic
   --country <XX>  Where phone numbers without a country code are from, such as DE
   --choose        Write a list of your chats, to mark the ones you want to leave out
   --clean         Delete the exported files. Lists made with --choose stay`
@@ -171,7 +174,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     args,
     allowPositionals: true,
     options: {
-      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' },
+      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'boolean' }, answered: { type: 'boolean' }, wide: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' },
       since: { type: 'string' }, country: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   })
@@ -179,7 +182,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
   if (values.help || (!values.list && positionals.length === 0)) return console.log(USAGE)
   if (values.since && !(/^\d{4}-\d\d-\d\d$/.test(values.since) && !Number.isNaN(Date.parse(values.since)))) throw new DeviceError('Write --since as a date, such as 2025-01-01')
   if (values.country && !/^[A-Z]{2}$/.test(values.country)) throw new DeviceError('Write --country as two capital letters, such as DE')
-  const options: ReadOptions = { home, dir, since: values.since, groups: values.groups, country: values.country }
+  const options: ReadOptions = { home, dir, since: values.since, groups: values.groups, answered: values.answered, wide: values.wide, country: values.country }
   removeOldCopies(dir)
   if (values.list) return list(options)
 
@@ -193,7 +196,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     if (state === 'missing') throw new DeviceError(`${s.label} is not on this Mac.`)
     if (state === 'denied') throw new NoAccess(`${s.label} can't be read.`)
   }
-  options.book = chosen.some((s) => s === whatsapp || s === imessage) ? bookOf(options) : undefined
+  options.book = chosen.some((s) => s === whatsapp || s === imessage || s === appleMail) ? bookOf(options) : undefined
   const written: string[] = []
   for (const source of chosen) {
     options.without = leftOut(dir, source.name)

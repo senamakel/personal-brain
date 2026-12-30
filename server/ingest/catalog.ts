@@ -28,6 +28,7 @@ export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
   whatsapp: { label: 'WhatsApp', reader: device('WhatsApp reader', 'Reads direct chats from WhatsApp on this Mac.', 'whatsapp') },
   imessage: { label: 'Messages', reader: device('Messages reader', 'Reads iMessage and SMS chats with people from this Mac.', 'imessage') },
   contacts: { label: 'Contacts', reader: device('Contacts reader', 'Reads names, companies, phone numbers and emails from the address book on this Mac.', 'contacts') },
+  'apple-mail': { label: 'Apple Mail', reader: device('Apple Mail reader', 'Reads mail with people from Mail on this Mac. Leaves out newsletters, notifications, quoted replies and what is in your Gmail export.', 'apple-mail') },
   'apple-notes': { label: 'Apple Notes', reader: device('Apple Notes reader', 'Reads your notes from this Mac. They are stored as private and no model sees them.', 'apple-notes') },
   gmail: { label: 'Gmail', reader: google('Gmail reader', 'Reads mail with people from a Google Takeout export. Leaves out newsletters, notifications, quoted replies and signatures.', 'gmail') },
   'google-contacts': { label: 'Google Contacts', reader: google('Google Contacts reader', 'Reads names, companies, phone numbers and emails from a Google Takeout export.', 'google-contacts') },

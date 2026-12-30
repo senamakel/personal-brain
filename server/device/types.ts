@@ -21,6 +21,10 @@ export type ReadOptions = {
   since?: string
   /** Also what people you know wrote in groups. */
   groups?: boolean
+  /** Mail: only with people you wrote to yourself. */
+  answered?: boolean
+  /** Mail: also shared addresses such as support@, and what looks automatic. */
+  wide?: boolean
   /** Ids of chats you left out. */
   without?: Set<string>
   book?: AddressBook
