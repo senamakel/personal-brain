@@ -20,7 +20,7 @@ const QUERY = `query ($scope: String) {
   stats(scope: $scope) { people talkedTo messages facts insights activity { month sent received } factKinds { name count } }
   insights(scope: $scope, status: "open", limit: 5) { ${INSIGHT} }
   leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { ${FACT} }
-  matches: insights(scope: $scope, status: "open", limit: 500) { people { id name } }
+  matches: insights(scope: $scope, status: "open", limit: 500) { people { id name: displayName } }
 }`
 
 /** Keeps the rest of the page usable if the 3D view can't start (no WebGL). */

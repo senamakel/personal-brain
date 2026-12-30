@@ -29,7 +29,7 @@ export const apple = (iso: string) => Date.parse(iso) / 1000 - 978_307_200
 
 const WHATSAPP = 'Library/Group Containers/group.net.whatsapp.WhatsApp.shared'
 const wa = (pk: number, chat: number, text: string | null, more: Row = {}): Row => ({
-  Z_PK: pk, ZCHATSESSION: chat, ZGROUPMEMBER: null, ZISFROMME: 0, ZMESSAGETYPE: 0, ZMESSAGEDATE: apple('2026-03-01T10:00:00Z') + pk * 60, ZTEXT: text, ZSTANZAID: `S${pk}`, ZMEDIAITEM: null, ...more,
+  Z_PK: pk, ZCHATSESSION: chat, ZGROUPMEMBER: null, ZISFROMME: 0, ZMESSAGETYPE: 0, ZMESSAGEDATE: apple('2026-03-01T10:00:00Z') + pk * 60, ZTEXT: text, ZSTANZAID: `S${pk}`, ZMEDIAITEM: null, ZTOJID: null, ...more,
 })
 export const whatsappTables = (): Record<string, Row[]> => ({
   ZWACHATSESSION: [
@@ -41,14 +41,17 @@ export const whatsappTables = (): Record<string, Row[]> => ({
     { Z_PK: 6, ZCONTACTJID: '55@newsletter', ZPARTNERNAME: 'News', ZSESSIONTYPE: 5, ZHIDDEN: 0 },
   ],
   ZWAGROUPMEMBER: [
-    { Z_PK: 1, ZMEMBERJID: '14155550100@s.whatsapp.net', ZCONTACTNAME: 'Ada' },
-    { Z_PK: 2, ZMEMBERJID: '14155550188@s.whatsapp.net', ZCONTACTNAME: 'Stranger' },
-    { Z_PK: 3, ZMEMBERJID: '9004@lid', ZCONTACTNAME: 'Cy' },
+    // The first name is not a name, whatever its column says.
+    { Z_PK: 1, ZCHATSESSION: 4, ZMEMBERJID: '14155550100@s.whatsapp.net', ZISACTIVE: 1, ZFIRSTNAME: 'Xq' },
+    { Z_PK: 2, ZCHATSESSION: 4, ZMEMBERJID: '14155550188@s.whatsapp.net', ZISACTIVE: 1, ZFIRSTNAME: 'Xr' },
+    { Z_PK: 3, ZCHATSESSION: 4, ZMEMBERJID: '9004@lid', ZISACTIVE: 1, ZFIRSTNAME: 'Xs' },
+    { Z_PK: 4, ZCHATSESSION: 4, ZMEMBERJID: '9000@lid', ZISACTIVE: 1, ZFIRSTNAME: 'Xt' },
+    { Z_PK: 5, ZCHATSESSION: 4, ZMEMBERJID: '14155550189@s.whatsapp.net', ZISACTIVE: 0, ZFIRSTNAME: 'Xu' },
   ],
-  ZWAMEDIAITEM: [{ Z_PK: 1, ZTITLE: 'The new office' }],
-  ZWAPROFILEPUSHNAME: [{ ZJID: 'nobody@lid', ZPUSHNAME: 'x' }],
+  ZWAMEDIAITEM: [{ Z_PK: 1, ZTITLE: 'The new office', ZVCARDSTRING: null }],
+  ZWAPROFILEPUSHNAME: [{ ZJID: '14155550188@s.whatsapp.net', ZPUSHNAME: 'Stranger' }],
   ZWAMESSAGE: [
-    wa(1, 1, 'We are hiring'),
+    wa(1, 1, 'We are hiring', { ZTOJID: '9000@lid' }),
     wa(2, 1, 'Good to know', { ZISFROMME: 1 }),
     wa(3, 1, null, { ZMESSAGETYPE: 1, ZMEDIAITEM: 1 }),
     wa(4, 1, null, { ZMESSAGETYPE: 3 }),
@@ -59,6 +62,7 @@ export const whatsappTables = (): Record<string, Row[]> => ({
     wa(9, 4, 'A stranger in the group', { ZGROUPMEMBER: 2 }),
     wa(10, 4, 'A contact in the group', { ZGROUPMEMBER: 3 }),
     wa(11, 4, 'Me in the group', { ZISFROMME: 1 }),
+    wa(16, 4, 'Ask @14155550100, @9001 or @9000, not @14155550199', { ZGROUPMEMBER: 1 }),
     wa(12, 5, 'In a hidden chat'),
     wa(13, 6, 'In a channel'),
     // The same message, sent to two people at once.
@@ -71,6 +75,11 @@ export function makeWhatsapp(home: string, tables = whatsappTables(), numbers: R
 ], keepOpen = false) {
   makeDb(join(home, WHATSAPP, 'LID.sqlite'), { ZWAZACCOUNT: numbers })
   return makeDb(join(home, WHATSAPP, 'ChatStorage.sqlite'), tables, keepOpen)
+}
+/** What WhatsApp's other databases know about names. */
+export function makeWhatsappNames(home: string, found: { contacts?: [jid: string, name: string][]; businesses?: [jid: string, name: string][] }) {
+  makeDb(join(home, WHATSAPP, 'ContactsV2.sqlite'), { ZWAADDRESSBOOKCONTACT: [['0@s.whatsapp.net', ''], ...(found.contacts ?? [])].map(([jid, name]) => ({ ZWHATSAPPID: jid, ZLID: null, ZFULLNAME: name })) })
+  makeDb(join(home, WHATSAPP, 'Biz/Biz.sqlite'), { ZWABIZVERIFIEDNAMEDATA: [['0@s.whatsapp.net', ''], ...(found.businesses ?? [])].map(([jid, name]) => ({ ZJID: 'x@lid', ZPHONENUMBERJID: jid, ZNAME: name })) })
 }
 export const whatsappPath = (home: string) => join(home, WHATSAPP, 'ChatStorage.sqlite')
 

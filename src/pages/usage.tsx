@@ -24,7 +24,7 @@ type Traced = {
 type Untraced = { jobs: number; tokens: number; cost: number; messages: number; answers: number; answersCost: number }
 type UsageData = { status: 'ready' | 'off' | 'down' | 'refused'; problem: string | null; traced: Traced | null; untraced: Untraced }
 
-const CALL = 'id url agent model source person { id name } at latency tokens cost error'
+const CALL = 'id url agent model source person { id name: displayName } at latency tokens cost error'
 const USAGE = `query ($range: UsageRange, $scope: String) { usage(range: $range, scope: $scope) {
   status problem untraced { jobs tokens cost messages answers answersCost }
   traced {

@@ -6,7 +6,16 @@ import { cn } from '@/lib/utils'
 export function PersonLink({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
   useRoute() // the link keeps the rest of the address, so it changes with it
   return (
-    <a href={hrefWith({ person: id })} className={cn(' focus-visible:outline-2 focus-visible:outline-ring', className)}>
+    <a href={hrefWith({ person: id, group: null })} className={cn(' focus-visible:outline-2 focus-visible:outline-ring', className)}>
+      {children}
+    </a>
+  )
+}
+
+export function GroupLink({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
+  useRoute()
+  return (
+    <a href={hrefWith({ group: id, person: null })} className={cn('focus-visible:outline-2 focus-visible:outline-ring', className)}>
       {children}
     </a>
   )

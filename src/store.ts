@@ -32,6 +32,8 @@ type BrainState = Network & {
   addNote: (kind: string, title: string, tags: string[]) => Promise<boolean>
   updateNote: (id: string, input: Partial<Pick<Note, 'title' | 'body' | 'done'>>, addTags?: string[]) => Promise<boolean>
   deleteNote: (id: string) => Promise<boolean>
+  /** The name stays through every later import. */
+  renamePerson: (id: string, name: string) => Promise<boolean>
   /** `change` gets the current properties and returns the keys to set, null to remove one. */
   editProps: (on: Taggable, id: string, change: (props: Props) => Props) => Promise<boolean>
 }
@@ -117,7 +119,7 @@ export const useBrain = create<BrainState>()(
           if (get().graphLoaded) return
           try {
             const { graph } = await gql<{ graph: { people: (GraphPerson & { tags: string[] })[]; connections: Connection[]; topics: Topic[] } }>(
-              `{ graph { people { id name company role source isMe tags messageCount lastMessageAt talkedTo } connections { id source target strength } ${TOPICS} } }`,
+              `{ graph { people { id name: displayName company role source isMe tags messageCount lastMessageAt talkedTo } connections { id source target strength } ${TOPICS} } }`,
             )
             set({
               people: graph.people.map(({ tags: _, ...p }) => p),
@@ -166,6 +168,12 @@ export const useBrain = create<BrainState>()(
           write(async () => {
             await gql('mutation ($id: ID!) { deleteNote(id: $id) }', { id })
             set((s) => ({ notes: s.notes.filter((n) => n.id !== id) }))
+          }),
+
+        renamePerson: (id, name) =>
+          write(async () => {
+            const { renamePerson } = await gql<{ renamePerson: { name: string } }>('mutation ($id: ID!, $name: String!) { renamePerson(id: $id, name: $name) { name } }', { id, name })
+            set((s) => ({ people: s.people.map((p) => (p.id === id ? { ...p, name: renamePerson.name } : p)) }))
           }),
 
         editProps: (on, id, change) => write(() => saveProps(on, id, change)),

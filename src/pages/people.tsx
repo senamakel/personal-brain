@@ -16,7 +16,7 @@ type Data = { peoplePage: { total: number; people: Row[] }; tags: NameCount[] }
 const QUERY = `query ($search: String, $tag: String, $scope: String, $talkedTo: Boolean, $sort: PeopleSort, $offset: Int, $limit: Int) {
   peoplePage(search: $search, tag: $tag, scope: $scope, talkedTo: $talkedTo, sort: $sort, offset: $offset, limit: $limit) {
     total
-    people { id name company role source tags messageCount lastMessageAt talkedTo }
+    people { id name: displayName company role source tags messageCount lastMessageAt talkedTo }
   }
   tags(scope: $scope) { name count }
 }`

@@ -1,12 +1,13 @@
 /** Free-form properties. "tags" is a list of strings; anything else can be any JSON. */
 export type Props = Record<string, unknown>
-export type Taggable = 'PERSON' | 'INSIGHT' | 'NOTE'
+export type Taggable = 'PERSON' | 'INSIGHT' | 'NOTE' | 'GROUP'
 export type Scope = { name: string; people: number }
 export type Note = { id: string; kind: string; title: string; body: string; done: boolean; props: Props }
 export type NameCount = { name: string; count: number }
 
 export type Person = {
   id: string
+  /** Ask for "name: displayName", which is a phone number for those without a name. */
   name: string
   company: string | null
   role: string | null
@@ -16,7 +17,9 @@ export type Person = {
 export type PersonRef = Pick<Person, 'id' | 'name'>
 export type Connection = { id: string; source: string; target: string; strength: number }
 export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string }
-export type MessageHit = Message & { person: PersonRef }
+/** Whoever wrote it, and where if it was in a group */
+export type MessageHit = Message & { person: PersonRef & Pick<Person, 'isMe'>; group: Pick<Group, 'id' | 'name'> | null }
+export type Group = { id: string; name: string; source: string; memberCount: number | null }
 /** Something found by meaning: part of a chat, a person, an insight or a note */
 export type DocumentHit = {
   id: string
@@ -27,6 +30,7 @@ export type DocumentHit = {
   lastAt: string | null
   messageIds: string[]
   person: (PersonRef & Pick<Person, 'source'>) | null
+  group: Pick<Group, 'id' | 'name' | 'source'> | null
 }
 export type Insight = {
   id: string
@@ -58,8 +62,8 @@ export type Stats = {
   factKinds: NameCount[]
 }
 
-export const INSIGHT = 'id title body score createdBy createdAt messageIds props people { id name source }'
-export const FACT = 'id kind value origin person { id name company role source }'
+export const INSIGHT = 'id title body score createdBy createdAt messageIds props people { id name: displayName source }'
+export const FACT = 'id kind value origin person { id name: displayName company role source }'
 
 export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
   const res = await fetch('/graphql', {
