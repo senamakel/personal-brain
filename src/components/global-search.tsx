@@ -57,7 +57,7 @@ export function GlobalSearch() {
   const text = search.trim()
   const settled = useSettled(text, PAUSE_MS)
   const worthAsking = !byTag && text.length >= 3
-  const meaning = useQuery<{ search: DocumentHit[] }>(worthAsking && settled === text ? MEANING : null, { search: text, scope })
+  const meaning = useQuery<{ search: DocumentHit[] }>(worthAsking && settled === text ? MEANING : null, { search: text, scope }, undefined, true)
   const [active, setActive] = useState(0)
 
   useEffect(() => {

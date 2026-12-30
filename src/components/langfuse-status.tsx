@@ -8,7 +8,7 @@ const COLORS = { good: 'bg-confirm', warn: 'bg-again', bad: 'bg-remove', off: 'b
 
 /** Whether model calls are being recorded, and how the last day went. */
 export function LangfuseStatus() {
-  const { data } = useQuery<{ usage: LangfuseDay }>(STATUS, {}, REFRESH_MS)
+  const { data } = useQuery<{ usage: LangfuseDay }>(STATUS, {}, REFRESH_MS, true)
   if (!data) return null
   const { level, title, lines } = describe(data.usage)
   return (

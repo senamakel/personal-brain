@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Color } from 'three'
 import { createScene, type Intro } from '@/components/galaxy-scene'
-import type { FactWithPerson } from '@/lib/api'
+import type { Lead } from '@/pages/overview'
 import { ago } from '@/lib/format'
 import { inTouch, layOut, type Star } from '@/lib/galaxy'
 import { openPerson, useRoute } from '@/lib/router'
@@ -17,7 +17,7 @@ type Spot = { x: number; y: number; z: number }
 /** Earlier ones win when two would overlap. */
 type Tag = { key: string; at: Spot; lift: number; content: ReactNode }
 
-export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; intros: Intro[] }) {
+export default function Galaxy({ leads, intros }: { leads: Lead[]; intros: Intro[] }) {
   const network = useNetwork()
   const { people, connections } = network
   const topics = useBrain((s) => s.topics)

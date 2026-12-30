@@ -253,3 +253,21 @@ test('facts are ranked by how recent they are and how much I wrote to the person
   expect(data.monthCount).toBe(1)
   expect([data.n, data.old]).toEqual([5, 1])
 })
+
+test('the graph counts everybody at once instead of asking for each person', async () => {
+  for (let i = 0; i < 20; i++) await gql(`mutation { addPerson(input: { name: "P${i}" }) { id } }`)
+  await gql('mutation ($m: [MessageInput!]!) { addMessages(input: $m) }', { m: [
+    { personId: '1', channel: 'manual', fromMe: true, body: 'Hi', sentAt: '2026-01-02T00:00:00Z' },
+    { personId: '1', channel: 'manual', body: 'Hello', sentAt: '2026-01-03T00:00:00Z' },
+  ] })
+  const get = vi.spyOn(Object.getPrototypeOf(db.prepare('SELECT 1')), 'get')
+  const { data } = await gql('{ graph { people { id messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt } } }')
+  const asked = get.mock.calls.length
+  get.mockRestore()
+  expect(asked).toBeLessThan(5)
+  const nothing = { messageCount: 0, lastMessageAt: null, talkedTo: false, meetingCount: 0, callCount: 0, lastContactAt: null }
+  expect(data.graph.people.slice(0, 2)).toEqual([
+    { id: '1', messageCount: 2, lastMessageAt: '2026-01-03T00:00:00Z', talkedTo: true, meetingCount: 0, callCount: 0, lastContactAt: '2026-01-03T00:00:00Z' },
+    { id: '2', ...nothing },
+  ])
+})

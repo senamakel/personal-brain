@@ -18,7 +18,8 @@ export function openDb(path = process.env.BRAIN_DB ?? DEFAULT_PATH): Db {
   const db = new DatabaseSync(path)
   if (thisSide() === 'docker' && path !== ':memory:') useRollbackJournal(db)
   else db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;')
-  db.exec('PRAGMA foreign_keys = ON;')
+  // 64 MB. The default of 2 MB read most of the database again for every page of the dashboard.
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA cache_size = -65536;')
   migrate(db)
   return db
 }

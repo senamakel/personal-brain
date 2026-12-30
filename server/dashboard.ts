@@ -88,9 +88,14 @@ export const INSIGHT_IN_SCOPE = `(?1 IS NULL OR id IN
 
 const NOT_ME = `NOT (source = 'manual' AND external_id IS 'me')`
 const TALKED_TO = 'SELECT person_id FROM direct_messages WHERE from_me = 1'
-const PAGE = `FROM people LEFT JOIN
+/** Everyone with their messages, meetings and calls, counted for all of them at once. */
+const CONTACT = `FROM people LEFT JOIN
     (SELECT person_id, count(*) AS messageCount, max(sent_at) AS lastMessageAt, max(from_me) AS talkedTo FROM direct_messages GROUP BY person_id)
-    ON person_id = people.id LEFT JOIN ${MET}
+    ON person_id = people.id LEFT JOIN ${MET}`
+const CONTACT_COLUMNS = `people.*, coalesce(messageCount, 0) AS messageCount, lastMessageAt, coalesce(talkedTo, 0) AS talkedTo,
+  coalesce(meetingCount, 0) AS meetingCount, coalesce(callCount, 0) AS callCount, lastMetAt`
+export const PEOPLE_WITH_CONTACT = `SELECT ${CONTACT_COLUMNS} ${CONTACT}`
+const PAGE = `${CONTACT}
   WHERE ${NOT_ME} AND ${PEOPLE_FILTER} AND (?4 IS NULL OR coalesce(talkedTo, 0) = ?4) AND (?5 IS NULL OR ai_private = ?5)`
 // The id last, so that nobody shows up on two pages. NULL sorts below any date.
 const SORT = {
@@ -126,24 +131,25 @@ export function dashboardResolvers(db: Db) {
 
   return {
     Query: {
+      // Getters, so that only what is asked for gets counted.
       stats: (_: unknown, { scope = null }: Row) => ({
-        people: count(`FROM people WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1)`, scope),
-        talkedTo: count(`FROM people WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1) AND id IN (${TALKED_TO})`, scope),
-        messages: count('FROM direct_messages WHERE ?1 IS NULL OR channel = ?1', scope),
-        facts: count('FROM facts JOIN people p ON p.id = person_id WHERE ?1 IS NULL OR p.source = ?1', scope),
-        insights: count(`FROM insights WHERE ${INSIGHT_IN_SCOPE}`, scope),
-        activity: fillMonths(
+        get people() { return count(`FROM people WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1)`, scope) },
+        get talkedTo() { return count(`FROM people WHERE ${NOT_ME} AND (?1 IS NULL OR source = ?1) AND id IN (${TALKED_TO})`, scope) },
+        get messages() { return count('FROM direct_messages WHERE ?1 IS NULL OR channel = ?1', scope) },
+        get facts() { return count('FROM facts JOIN people p ON p.id = person_id WHERE ?1 IS NULL OR p.source = ?1', scope) },
+        get insights() { return count(`FROM insights WHERE ${INSIGHT_IN_SCOPE}`, scope) },
+        get activity() { return fillMonths(
           all(
             `SELECT strftime('%Y-%m', sent_at) AS month, sum(from_me) AS sent, sum(NOT from_me) AS received FROM direct_messages
              WHERE (?1 IS NULL OR channel = ?1) GROUP BY 1 HAVING month GLOB '[12][0-9][0-9][0-9]-*' ORDER BY 1`,
             scope,
           ),
-        ),
-        factKinds: all(
+        ) },
+        get factKinds() { return all(
           `SELECT kind AS name, count(*) AS count FROM facts JOIN people p ON p.id = person_id
            WHERE ?1 IS NULL OR p.source = ?1 GROUP BY kind ORDER BY 2 DESC, 1`,
           scope,
-        ),
+        ) },
       }),
       peoplePage: (_: unknown, args: Row) => {
         const filter = [...peopleArgs(args), toFlag(args.talkedTo), toFlag(args.aiPrivate)]
@@ -151,9 +157,7 @@ export function dashboardResolvers(db: Db) {
         return {
           total: count(PAGE, ...filter),
           people: all(
-            `SELECT people.*, coalesce(messageCount, 0) AS messageCount, lastMessageAt, coalesce(talkedTo, 0) AS talkedTo,
-               coalesce(meetingCount, 0) AS meetingCount, coalesce(callCount, 0) AS callCount, lastMetAt
-             ${PAGE} ORDER BY ${order} LIMIT ?6 OFFSET ?7`,
+            `SELECT ${CONTACT_COLUMNS} ${PAGE} ORDER BY ${order} LIMIT ?6 OFFSET ?7`,
             ...filter, clamp(args.limit), toOffset(args.offset),
           ),
         }
