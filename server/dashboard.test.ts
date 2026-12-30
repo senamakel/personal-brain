@@ -99,7 +99,7 @@ test('message totals are the same for a person from any query', async () => {
 
 test('facts and factCount use the same filters', async () => {
   const cases: [string, string[]][] = [
-    ['talkedTo: true', ['a designer', 'design week']],
+    ['talkedTo: true', ['design week', 'a designer']],
     ['talkedTo: false', ['design', 'a lawyer']],
     ['scope: "telegram", search: "DESIGN"', ['design', 'a designer']],
     ['kinds: ["need"], scope: "telegram"', ['a lawyer', 'a designer']],
