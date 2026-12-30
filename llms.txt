@@ -21,7 +21,7 @@ Needs git, Node.js 24+, pnpm, and Docker Desktop running with 3 GB of free memor
 Pick a folder that iCloud or Dropbox doesn't sync. If the repository is already there, use it and keep its `.env` and `data/`.
 
 ```sh
-git clone https://github.com/senamakel/superbrain.git && cd superbrain
+git clone https://github.com/tinyhumansai/superbrain.git && cd superbrain
 pnpm install
 cp -n .env.example .env
 # Stop here: the user opens .env in an editor and fills in OPENROUTER_API_KEY, from https://openrouter.ai/settings/keys
@@ -108,6 +108,6 @@ docker compose run --rm --entrypoint node ingest -e "import('./server/db.ts').th
 
 ## More
 
-- [Guide](https://raw.githubusercontent.com/senamakel/superbrain/main/docs/guide.md): importing, models, costs, privacy, stopping and starting
-- [Data on this Mac](https://raw.githubusercontent.com/senamakel/superbrain/main/docs/device.md): what the device export reads, and how to leave out chats
-- [AGENTS.md](https://raw.githubusercontent.com/senamakel/superbrain/main/AGENTS.md): how to work with the data afterwards
+- [Guide](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/guide.md): importing, models, costs, privacy, stopping and starting
+- [Data on this Mac](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/device.md): what the device export reads, and how to leave out chats
+- [AGENTS.md](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/AGENTS.md): how to work with the data afterwards
