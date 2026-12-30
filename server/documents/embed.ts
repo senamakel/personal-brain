@@ -1,0 +1,108 @@
+import { transaction, type Db } from '../db.ts'
+import { Fatal, type Embedder } from './client.ts'
+import type { EmbedConfig } from './config.ts'
+
+/** Most models and hosts take this much at once. OpenRouter counts the whole batch against the model's context, 8K for some. */
+const BATCH = { texts: 64, tokens: 6_000 }
+
+type Space = Pick<EmbedConfig, 'model' | 'dimensions'>
+type Waiting = { id: number; hash: string; tokens: number }
+
+/** Takes ?1 model and ?2 dimensions. Vectors of another model or length are as good as none. */
+const EMBEDDED = 'EXISTS (SELECT 1 FROM vectors v WHERE v.document_id = d.id AND v.model = ?1 AND (?2 IS NULL OR v.dimensions = ?2))'
+const args = (space: Space | null) => [space?.model ?? null, space?.dimensions ?? null]
+
+/** Documents without a vector, newest first. */
+const waiting = (db: Db, space: Space) =>
+  db.prepare(`SELECT id, hash, tokens FROM documents d WHERE NOT ${EMBEDDED} ORDER BY last_at DESC, id`).all(...args(space)) as Waiting[]
+
+export type DocumentCount = { scope: string | null; documents: number; vectors: number; tokens: number; waitingTokens: number }
+
+/** Per source. Without a configured model, no document has a vector we can use. */
+export const countDocuments = (db: Db, space: Space | null) =>
+  db
+    .prepare(
+      `SELECT scope, count(*) AS documents, sum(done) AS vectors, sum(tokens) AS tokens, sum(CASE WHEN done THEN 0 ELSE tokens END) AS waitingTokens
+       FROM (SELECT scope, tokens, ${EMBEDDED} AS done FROM documents d) GROUP BY scope ORDER BY documents DESC`,
+    )
+    .all(...args(space)) as DocumentCount[]
+
+function batches(rows: Waiting[]) {
+  const out: Waiting[][] = []
+  let tokens = 0
+  for (const row of rows) {
+    const batch = out.at(-1)
+    if (!batch || batch.length >= BATCH.texts || tokens + row.tokens > BATCH.tokens) {
+      out.push([row])
+      tokens = row.tokens
+    } else {
+      batch.push(row)
+      tokens += row.tokens
+    }
+  }
+  return out
+}
+
+export type EmbedOptions = { limit?: number; concurrency?: number; onProgress?: (done: number, total: number) => void }
+
+/** Embeds what is new or changed. Every batch is saved as it arrives, so stopping halfway loses nothing. */
+export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedOptions = {}) {
+  const { limit = Infinity, concurrency = 4, onProgress } = options
+  const { model } = embedder
+  const queue = waiting(db, embedder).slice(0, limit)
+  const todo = batches(queue)
+  const result = { saved: 0, failed: 0, skipped: 0, tokens: 0, cost: 0, error: '' }
+  // Without a fixed length, new vectors have to match the ones that are there.
+  const known = db.prepare('SELECT dimensions FROM vectors WHERE model = ? LIMIT 1').get(model) as { dimensions: number } | undefined
+  let dimensions = embedder.dimensions ?? known?.dimensions
+
+  const read = db.prepare('SELECT body FROM documents WHERE id = ? AND hash = ?')
+  // Only if the text is still the one we sent. A note may have become private in the meantime.
+  const save = db.prepare(`
+    INSERT INTO vectors (document_id, model, dimensions, vector) SELECT id, ?3, ?4, ?5 FROM documents WHERE id = ?1 AND hash = ?2
+    ON CONFLICT (document_id) DO UPDATE SET model = excluded.model, dimensions = excluded.dimensions, vector = excluded.vector`)
+
+  let next = 0
+  let stop = false
+  const fail = (err: unknown, count: number) => {
+    result.failed += count
+    result.error ||= err instanceof Error ? err.message : String(err)
+    // If nothing works at all, don't pay to find that out for every batch.
+    if (err instanceof Fatal || result.saved === 0) stop = true
+  }
+  const worker = async () => {
+    while (!stop && next < todo.length) {
+      const batch = todo[next++]
+      // Read just before sending, for the same reason.
+      const texts = batch.flatMap((d) => {
+        const row = read.get(d.id, d.hash) as { body: string } | undefined
+        return row ? [{ ...d, body: row.body }] : []
+      })
+      result.skipped += batch.length - texts.length
+      if (texts.length === 0) continue
+      try {
+        const { vectors, tokens, cost } = await embedder.embed(texts.map((t) => t.body))
+        result.tokens += tokens
+        result.cost += cost
+        const good = vectors.find((v) => !(v instanceof Error)) as Float32Array | undefined
+        dimensions ??= good?.length
+        if (good && good.length !== dimensions) throw new Fatal(`${model} gave ${good.length} dimensions, but the stored vectors have ${dimensions}`)
+        transaction(db, () => {
+          vectors.forEach((v, i) => {
+            if (v instanceof Error) return
+            const { changes } = save.run(texts[i].id, texts[i].hash, model, v.length, new Uint8Array(v.buffer, v.byteOffset, v.byteLength))
+            if (changes) result.saved++
+            else result.skipped++
+          })
+        })
+        const refused = vectors.filter((v) => v instanceof Error)
+        if (refused.length) fail(refused[0], refused.length)
+      } catch (err) {
+        fail(err, texts.length)
+      }
+      onProgress?.(result.saved + result.failed + result.skipped, queue.length)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker))
+  return { ...result, remaining: waiting(db, embedder).length }
+}

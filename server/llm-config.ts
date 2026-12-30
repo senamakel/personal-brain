@@ -1,4 +1,4 @@
-const OPENROUTER = 'https://openrouter.ai/api/v1'
+export const OPENROUTER = 'https://openrouter.ai/api/v1'
 
 export type LlmConfig = {
   baseUrl: string
