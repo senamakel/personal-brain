@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { isPlanted } from './planted.ts'
 import type { JobKind } from './queue.ts'
 
 export type Proposal = {
@@ -29,11 +30,12 @@ export function problemWith(db: Db, p: Proposal): string | null {
   if (found.n !== new Set(p.personIds).size) return 'no such person'
 
   if (p.messageIds.length === 0) return 'cite the message ids that prove it'
-  const cite = db.prepare('SELECT person_id AS personId, from_me AS fromMe FROM messages WHERE id = ? AND clean_body IS NOT NULL')
+  const cite = db.prepare('SELECT person_id AS personId, from_me AS fromMe, clean_body AS text FROM messages WHERE id = ? AND clean_body IS NOT NULL')
   const spoke = new Set<number>()
   for (const id of p.messageIds) {
-    const message = cite.get(id) as { personId: number; fromMe: number } | undefined
+    const message = cite.get(id) as { personId: number; fromMe: number; text: string } | undefined
     if (!message || !p.personIds.includes(message.personId)) return `message ${id} is not from a chat with the people involved`
+    if (isPlanted(message.text)) return `message ${id} can't be used as evidence`
     if (!message.fromMe) spoke.add(message.personId)
   }
   if (p.agent === 'matchmaker' && spoke.size !== 2) return 'cite at least one message written by each of the two people'

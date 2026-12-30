@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { isPlanted } from './planted.ts'
 import type { JobKind } from './queue.ts'
 
 /** What the agents may read. Always clean_body, never the raw body, and never contact details. */
@@ -25,8 +26,9 @@ const showMessage = (m: MessageRow, today: Date, maxChars = 800) => ({
   days_ago: daysAgo(m.sentAt, today),
   chat_with: { person_id: m.personId, name: m.name },
   written_by: m.fromMe ? 'the user' : m.name,
-  text: cut(m.text, maxChars),
+  text: isPlanted(m.text) ? '[hidden]' : cut(m.text, maxChars),
 })
+const trusted = (f: FactRow) => !isPlanted(f.text ?? '')
 const showFact = (f: FactRow, today: Date) => ({
   person_id: f.personId,
   name: f.name,
@@ -56,7 +58,7 @@ export function searchFacts(db: Db, today: Date, options: { words: string; kinds
        ORDER BY hits DESC, sentAt DESC LIMIT ?4`,
     )
     .all(JSON.stringify(stems(words)), kinds?.length ? JSON.stringify(kinds) : null, not ?? null, limit)
-  return (rows as FactRow[]).map((f) => ({ ...showFact(f, today), message: cut(f.text ?? '', 300) }))
+  return (rows as FactRow[]).filter(trusted).map((f) => ({ ...showFact(f, today), message: cut(f.text ?? '', 300) }))
 }
 
 /** Messages matching any of the words, best matches first. */
@@ -101,7 +103,7 @@ export function readPerson(db: Db, today: Date, id: number, maxMessages = PROFIL
   }
   return {
     ...person,
-    facts: facts.map((f) => showFact(f, today)).map(({ person_id: _, name: __, ...f }) => f),
+    facts: facts.filter(trusted).map((f) => showFact(f, today)).map(({ person_id: _, name: __, ...f }) => f),
     messages_in_total: total.n,
     latest_messages: messages,
   }
