@@ -120,3 +120,15 @@ test('scrubbing cleans what was stored before, everywhere, and finds nothing the
   expect(JSON.parse((all[0][0] as any).props)).toEqual({ wifi: 'password: [secret]', tags: ['a'] })
   expect(Object.values(scrub(db, false)).every((n) => n === 0)).toBe(true)
 })
+
+test('a link found by the rules keeps the whole marker, so scrubbing again finds nothing', () => {
+  const db = openDb(':memory:')
+  importBatch(db, {
+    people: [{ source: 'x', id: 'a', name: 'Ada' }], skipped: {},
+    messages: [{ source: 'x', id: '1', personId: 'a', fromMe: false, body: 'see https://a.test/x?token=abcDEF123456&page=2 [and this](https://b.test/y)', sentAt: '2026-01-01T00:00:00Z' }],
+  })
+  runRules(db)
+  const links = db.prepare("SELECT value FROM facts WHERE kind = 'link' ORDER BY value").all().map((r) => r.value)
+  expect(links).toEqual(['https://a.test/x?token=[secret]&page=2', 'https://b.test/y'])
+  expect(Object.values(scrub(db, false)).every((n) => n === 0)).toBe(true)
+})

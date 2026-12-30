@@ -144,7 +144,7 @@ export function runRules(db: Db) {
         if (!row.from_me)
           for (const f of extractRules(prose))
             facts += Number(insertFact.run(row.person_id, row.id, f.kind, f.value, 'rule').changes)
-        setClean.run(compact(prose), CLEAN_VERSION, row.id)
+        setClean.run(hideSecrets(compact(prose)), CLEAN_VERSION, row.id)
       }
     })
     messages += rows.length

@@ -5,7 +5,7 @@ const TRACKING = /^(?:utm_\w+|fbclid|gclid|igsh|si|trk|ref_src)$/
 /** Pulls out what needs no model: emails, links and international phone numbers. */
 export function extractRules(text: string): Fact[] {
   const facts: Fact[] = []
-  const urls = text.match(/https?:\/\/[^\s<>"'\]]+/g) ?? []
+  const urls = text.match(/https?:\/\/(?:\[secret\]|[^\s<>"'\]])+/g) ?? []
   for (const raw of urls) {
     const url = URL.parse(raw.replace(/[.,;:!?)]+$/, ''))
     if (!url) continue
