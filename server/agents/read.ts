@@ -8,6 +8,7 @@ import { hideNames } from '../ai/access.ts'
 import { embedQuery, searchDocuments } from '../documents/search.ts'
 import { NO_TRACE, type Trace } from '../tracing.ts'
 import { isPrivate, parseProps } from '../props.ts'
+import { counts } from './insights.ts'
 import { isPlanted } from './planted.ts'
 import { iWroteTo, worthMatching, type AgentName, type Usage } from './queue.ts'
 
@@ -164,17 +165,17 @@ export function readPerson(db: Db, today: Date, id: number, { maxMessages = PROF
  * hear of a tenant" must not make an actual tenant for Bo look like old news. Also leaves out those
  * that involve someone from another source.
  */
-export const readInsights = (db: Db, personIds: number[], agent: AgentName) =>
+export const readInsights = (db: Db, personIds: number[], agent: AgentName, before = '') =>
   db
     .prepare(
       `SELECT title, body, substr(created_at, 1, 10) AS created FROM ai_insights AS insights WHERE id IN
          (SELECT insight_id FROM insight_people WHERE person_id IN (SELECT value FROM json_each(?1)))
-         AND (created_by = ?2 OR created_by NOT IN ('matchmaker', 'follow-up', 'second-look')) AND NOT EXISTS (
+         AND ((created_by = ?2 AND ${counts('insights', '?3')}) OR created_by NOT IN ('matchmaker', 'follow-up', 'second-look')) AND NOT EXISTS (
            SELECT 1 FROM insight_people i JOIN people p ON p.id = i.person_id WHERE i.insight_id = insights.id
              AND p.source NOT IN (SELECT source FROM people WHERE id IN (SELECT value FROM json_each(?1))))
        ORDER BY id DESC LIMIT 20`,
     )
-    .all(JSON.stringify(personIds), agent)
+    .all(JSON.stringify(personIds), agent, before)
 
 export const haveIWrittenTo = (db: Db, person: number) =>
   Boolean((db.prepare(`SELECT ${iWroteTo('?1')} AS yes`).get(person) as { yes: number }).yes)

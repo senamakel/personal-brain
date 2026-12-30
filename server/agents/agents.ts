@@ -27,6 +27,8 @@ export type Context = {
   trace?: Trace
   today?: Date
   signal?: AbortSignal
+  /** Looking again at everyone: insights from before this time may be found again */
+  before?: string
   /** Throws if something was kept away from AI since the job started: what the agent has read may include it. Set by runJob. */
   check?: () => void
 }
@@ -275,7 +277,7 @@ function proposals(ctx: Context, max: number) {
   const propose = (p: Proposal) => {
     if (accepted.length >= max) throw new Error('No more proposals allowed, stop here')
     const same = accepted.some((a) => a.personIds.join() === p.personIds.join())
-    const problem = same ? 'already proposed' : problemWith(ctx.db, p)
+    const problem = same ? 'already proposed' : problemWith(ctx.db, p, ctx.before)
     if (problem) throw new Error(`Not accepted: ${problem}`)
     accepted.push(p)
     return 'Recorded.'
@@ -301,7 +303,7 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
   const input = {
     person,
     possible_matches: searchFacts(db, now, { words: wanted.map((f) => f.value).join(' '), scope, kinds: ['need', 'offer'], not: id }),
-    existing_insights: readInsights(db, [id], 'matchmaker'),
+    existing_insights: readInsights(db, [id], 'matchmaker', ctx.before),
   }
   await run(ctx, 'matchmaker', MATCHMAKER, LIMITS.agentCalls, input, (hide) => [
     makeTool(
@@ -342,7 +344,7 @@ async function followUp(ctx: Context, id: number): Promise<Proposal[]> {
   const { accepted, propose } = proposals(ctx, 1)
   const agent = haveIWrittenTo(db, id) ? 'follow-up' : 'second-look'
   // It only gets this one chat, so nobody's message can pull in someone else's.
-  await run(ctx, agent, agent === 'follow-up' ? FOLLOW_UP : SECOND_LOOK, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id], agent) }, (hide) => [
+  await run(ctx, agent, agent === 'follow-up' ? FOLLOW_UP : SECOND_LOOK, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id], agent, ctx.before) }, (hide) => [
     makeTool(
       'search_messages',
       'Search the whole chat with this person, including messages older than the ones you were given.',
@@ -372,7 +374,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
     proposed_insight: { kind: agent === 'matchmaker' ? 'introduction' : agent, title, body },
     cited_messages: readMessages(db, now, messageIds),
     people: personIds.map((id) => readPerson(db, now, id, { groups: agent === 'matchmaker' })),
-    existing_insights: readInsights(db, personIds, agent),
+    existing_insights: readInsights(db, personIds, agent, ctx.before),
   }
   const good = Object.keys(FINDINGS[agent].good)
   let verdict: Verdict | undefined
@@ -426,7 +428,7 @@ async function work(ctx: Context, job: Pick<Job, 'kind' | 'personId'>): Promise<
   const outcome: Outcome = { approved: [], rejected: [] }
   for (const proposal of proposed) {
     // Another job may have stored the same thing since, most often the other half of a match.
-    const stale = problemWith(ctx.db, proposal)
+    const stale = problemWith(ctx.db, proposal, ctx.before)
     if (stale) {
       outcome.rejected.push({ proposal, reason: stale })
       continue

@@ -181,6 +181,14 @@ test('existing data is queued once, and again after new messages', async () => {
   for (let next; (next = claim(db)); ) finish(db, next, FREE, () => {})
   expect(enqueueExisting(db)).toBe(0)
 
+  // Everyone once more, and after a stop only those who are left
+  const later = '2999-01-01 00:00:00'
+  expect(enqueueExisting(db, undefined, null, later)).toBe(3)
+  for (let next; (next = claim(db)); ) finish(db, next, FREE, () => {})
+  db.exec("UPDATE jobs SET updated_at = '2999-01-02 00:00:00' WHERE id IN (SELECT id FROM jobs LIMIT 2)")
+  expect(enqueueExisting(db, undefined, null, later)).toBe(1)
+  for (let next; (next = claim(db)); ) finish(db, next, FREE, () => {})
+
   db.exec("UPDATE jobs SET updated_at = '2026-01-01 00:00:00'")
   await runLlm(db, extractor)
   expect(enqueueExisting(db)).toBe(3)

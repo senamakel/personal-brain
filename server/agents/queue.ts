@@ -46,9 +46,10 @@ export function enqueueFor(db: Db, personId: number, factKind: string, now = Dat
 
 /**
  * Queues everyone the agents haven't looked at since new messages came in, most recent
- * conversations first, plus jobs that failed. Otherwise running it again adds nothing.
+ * conversations first, plus jobs that failed. Otherwise running it again adds nothing. With `before`, also everyone they
+ * last looked at before that time, for when what you are working on has changed.
  */
-export function enqueueExisting(db: Db, now = Date.now(), source: string | null = null) {
+export function enqueueExisting(db: Db, now = Date.now(), source: string | null = null, before = '') {
   const upsert = (kind: JobKind, relevant: string) =>
     Number(
       db
@@ -59,10 +60,10 @@ export function enqueueExisting(db: Db, now = Date.now(), source: string | null 
            GROUP BY p.id ORDER BY max(m.sent_at) DESC
            ON CONFLICT (kind, person_id) DO UPDATE SET
              status = 'queued', run_at = excluded.run_at, attempts = 0, error = NULL, updated_at = CURRENT_TIMESTAMP
-           WHERE status = 'failed' OR (status = 'done'
+           WHERE status = 'failed' OR (status = 'done' AND updated_at < ?4) OR (status = 'done'
              AND EXISTS (SELECT 1 FROM ${kind === 'follow-up' ? 'direct_messages' : 'messages'} WHERE person_id = jobs.person_id AND extracted_at > jobs.updated_at))`,
         )
-        .run(kind, now, source).changes,
+        .run(kind, now, source, before).changes,
     )
   const hasFact = (job: JobKind) =>
     `EXISTS (SELECT 1 FROM facts WHERE person_id = p.id AND kind IN (${kindsFor(job).map((k) => `'${k}'`).join(', ')}))`

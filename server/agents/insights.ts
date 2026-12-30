@@ -15,8 +15,14 @@ export type Approved = Proposal & { score: number }
 
 const LINK = /https?:|www\.|\S@\S+\.\w/i
 
-/** Why a proposal can't be accepted, or null. These rules hold whatever the model was talked into. */
-export function problemWith(db: Db, p: Proposal): string | null {
+/**
+ * True for insights that count. When looking again at everyone, those the agents found before that time don't, so that they can be
+ * found again and get a new score. One you marked as done or dismissed always counts, or it would come back.
+ */
+export const counts = (insight: string, before: string) => `(${insight}.created_at >= ${before} OR json_extract(${insight}.props, '$.status') IS NOT NULL)`
+
+/** Why a proposal can't be accepted, or null. These rules hold whatever the model was talked into. For `before`, see counts. */
+export function problemWith(db: Db, p: Proposal, before = ''): string | null {
   if (!p.title.trim() || !p.body.trim()) return 'title and body must not be empty'
   // A message could try to get a phishing link shown as advice. Real insights don't need any.
   if (LINK.test(p.title + p.body)) return 'leave out links and email addresses'
@@ -52,25 +58,37 @@ export function problemWith(db: Db, p: Proposal): string | null {
   if (p.agent === 'matchmaker' && spoke.size !== 2) return 'cite at least one message written by each of the two people'
 
   // Introducing two people is only useful once. A loose end is the same one if it rests on the same message.
-  const duplicate =
-    p.agent === 'matchmaker'
-      ? db.prepare(
-          `SELECT 1 FROM insights i WHERE created_by = 'matchmaker'
-             AND 2 = (SELECT count(*) FROM insight_people WHERE insight_id = i.id AND person_id IN (SELECT value FROM json_each(?)))`,
-        ).get(people)
-      : db.prepare(
-          `SELECT 1 FROM insights i JOIN insight_messages c ON c.insight_id = i.id
-           WHERE created_by = ? AND c.message_id IN (SELECT value FROM json_each(?))`,
-        ).get(p.agent, JSON.stringify(p.messageIds))
-  return duplicate ? 'this is already recorded, look for something else' : null
+  return recorded(db, p, counts('i', '?2'), before) === undefined ? null : 'this is already recorded, look for something else'
 }
 
-/** Stores an approved proposal, unless another worker stored the same thing first. Call it in a transaction. */
-export function saveInsight(db: Db, p: Approved) {
-  if (problemWith(db, p)) return false
-  const { lastInsertRowid: id } = db
-    .prepare('INSERT INTO insights (person_id, message_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(p.personIds[0], p.messageIds[0], p.title.trim(), p.body.trim(), p.score, p.agent)
+const recorded = (db: Db, p: Proposal, which: string, before: string) =>
+  (
+    p.agent === 'matchmaker'
+      ? db.prepare(
+          `SELECT id FROM insights i WHERE created_by = 'matchmaker' AND ${which}
+             AND 2 = (SELECT count(*) FROM insight_people WHERE insight_id = i.id AND person_id IN (SELECT value FROM json_each(?1))) ORDER BY id`,
+        ).get(JSON.stringify(p.personIds), before)
+      : db.prepare(
+          `SELECT id FROM insights i JOIN insight_messages c ON c.insight_id = i.id
+           WHERE created_by = ?3 AND ${which} AND c.message_id IN (SELECT value FROM json_each(?1)) ORDER BY id`,
+        ).get(JSON.stringify(p.messageIds), before, p.agent)
+  ) as { id: number } | undefined
+
+/**
+ * Stores an approved proposal, unless another worker stored the same thing first. One from before `before` that says the same
+ * is brought up to date instead, and keeps its tags. Call it in a transaction.
+ */
+export function saveInsight(db: Db, p: Approved, before = '') {
+  if (problemWith(db, p, before)) return false
+  const values = [p.personIds[0], p.messageIds[0], p.title.trim(), p.body.trim(), p.score]
+  let id = recorded(db, p, `NOT ${counts('i', '?2')}`, before)?.id
+  if (id === undefined) {
+    id = Number(db.prepare('INSERT INTO insights (person_id, message_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?, ?)').run(...values, p.agent).lastInsertRowid)
+  } else {
+    db.prepare('UPDATE insights SET person_id = ?, message_id = ?, title = ?, body = ?, score = ?, created_at = CURRENT_TIMESTAMP WHERE id = ?').run(...values, id)
+    db.prepare('DELETE FROM insight_people WHERE insight_id = ?').run(id)
+    db.prepare('DELETE FROM insight_messages WHERE insight_id = ?').run(id)
+  }
   const addPerson = db.prepare('INSERT OR IGNORE INTO insight_people VALUES (?, ?)')
   const addMessage = db.prepare('INSERT OR IGNORE INTO insight_messages VALUES (?, ?)')
   for (const person of p.personIds) addPerson.run(id, person)

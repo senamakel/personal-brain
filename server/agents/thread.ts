@@ -16,6 +16,8 @@ export type ThreadOptions = {
   budget: Int32Array
   /** Only jobs about people from this one */
   source?: string
+  /** Looking again at everyone: insights from before this time may be found again. See counts. */
+  before?: string
 }
 export type Report = {
   kind: JobKind
@@ -31,7 +33,7 @@ export type Report = {
 }
 
 const POLL_MS = 1_000
-const { once, budget, source } = workerData as ThreadOptions
+const { once, budget, source, before } = workerData as ThreadOptions
 const port = parentPort!
 const stop = new AbortController()
 port.once('message', () => stop.abort())
@@ -49,10 +51,10 @@ async function work(job: Job) {
   const trace = startTrace(job.kind, { stage: 'agents', source: scopeOf(db, job.personId) ?? 'unknown', personId: job.personId, jobId: job.id })
   const heartbeat = setInterval(() => renew(db, job), LEASE_MS / 4)
   try {
-    const { approved, rejected } = await runJob({ db, model, usage, trace, signal: stop.signal }, job)
+    const { approved, rejected } = await runJob({ db, model, usage, trace, before, signal: stop.signal }, job)
     trace.end()
     finish(db, job, usage, () => {
-      for (const proposal of approved) if (saveInsight(db, proposal)) report.insights++
+      for (const proposal of approved) if (saveInsight(db, proposal, before)) report.insights++
     })
     report.rejected = rejected.map(({ proposal, reason }) => `${proposal.title}: ${reason}`)
   } catch (err) {

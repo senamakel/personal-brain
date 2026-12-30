@@ -230,6 +230,7 @@ there too, unless you set `EMBED_BASE_URL`. `.env.example` has the settings for 
 pnpm worker --once     # work through the queue, then stop
 pnpm worker            # keep running and pick up new jobs as you ingest
 pnpm worker --enqueue  # also queue people the agents haven't looked at since their last messages
+pnpm worker --once --again 2027-01-15T09:00Z  # everyone again, after My world changed
 ```
 
 Ingesting a new need, offer or plan queues a job for that person. Three small LangChain agents work
@@ -248,7 +249,8 @@ The worker uses the same provider settings and privacy limits as stage 3, only s
 keeps LangChain's own tracing off. It costs money, so neither `pnpm dev` nor `pnpm stack` ever starts it. With the default model a
 job costs roughly $0.0003. Use `--limit 10` to try a few first, `--concurrency` to change how many run at
 once and `--verbose` to see what the critic rejected. `--dry-run` shows how many jobs wait and what is skipped, and
-`--source` works on people from one source. Set `AGENT_MODEL` to use a different model from the
+`--source` works on people from one source. `--again` looks at everybody once more, which costs as much as the first time: what it finds again gets a new text and score,
+and nothing is deleted or comes back that you dismissed. Set `AGENT_MODEL` to use a different model from the
 ingest stage. Expect some weak insights: these are small models.
 
 ## What it costs

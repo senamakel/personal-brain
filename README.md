@@ -2,10 +2,12 @@
 
 # Superbrain
 
-Superbrain reads everything about your life and lets agents take over. <br />
-It knows everything about you, runs locally and keeps everything private.  <br />
-And it's incredibly data efficient. You can process years of data for less than 10$. 
-It reads data straight off your machine. No third parties. 100% local and private.
+**Everything you ever wrote, in one place, with agents working on it.**
+
+Superbrain reads your chats, mail, meetings and notes straight off your machine and gets to know your whole life.<br />
+Its agents then find who to talk to, what you promised and what you missed, and you can ask it anything.<br />
+Your data stays in one file on your computer. Years of it cost less than $10 to go through.<br />
+Use a model on your own computer, and not a word ever leaves it.
 
 <img src="docs/assets/logos/linkedin.svg" alt="LinkedIn" title="LinkedIn" width="34" height="34" />&nbsp;&nbsp;
 <img src="docs/assets/logos/whatsapp.svg" alt="WhatsApp" title="WhatsApp" width="34" height="34" />&nbsp;&nbsp;

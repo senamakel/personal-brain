@@ -20,7 +20,7 @@ import { createModel } from './model.ts'
 import { disableTracing } from './no-tracing.ts'
 import { isPlanted } from './planted.ts'
 import { countJobs, enqueueFor } from './queue.ts'
-import { searchFacts, searchMessages } from './read.ts'
+import { readInsights, searchFacts, searchMessages } from './read.ts'
 import { setProps } from '../props.ts'
 
 const TODAY = new Date('2026-03-01T12:00:00Z')
@@ -288,6 +288,26 @@ test('the same match from the other side, or the same loose end, is a duplicate'
   expect(saveInsight(db, { ...loose, score: 0.9 })).toBe(true)
   expect(saveInsight(db, { ...loose, messageIds: [2], score: 0.9 })).toBe(false)
   expect(insights()).toHaveLength(2)
+})
+
+test('looking again brings an old insight up to date, adds what is new, and leaves alone what you dismissed', () => {
+  const loose: Proposal = { agent: 'follow-up', personIds: [BEN], messageIds: [2, 3], title: 'Ask Ben', body: 'About work.' }
+  const now = '2026-06-01 00:00:00'
+  const all = () => db.prepare('SELECT id, title, score, props FROM insights ORDER BY id').all()
+  saveInsight(db, { ...match, score: 0.5 })
+  saveInsight(db, { ...loose, score: 0.9 })
+  db.exec(`UPDATE insights SET created_at = '2026-01-01 00:00:00'; UPDATE insights SET props = '{"tags":["mine"]}' WHERE id = 1; UPDATE insights SET props = '{"status":"dismissed"}' WHERE id = 2`)
+
+  expect(readInsights(db, [ADA], 'matchmaker')).toHaveLength(1)
+  expect(readInsights(db, [ADA], 'matchmaker', now)).toEqual([])
+  expect(readInsights(db, [BEN], 'follow-up', now)).toHaveLength(1)
+  expect(saveInsight(db, { ...match, title: 'Now it matters', score: 0.9 })).toBe(false)
+  expect(saveInsight(db, { ...match, title: 'Now it matters', score: 0.9 }, now)).toBe(true)
+  // Found by the other side's job a moment later
+  expect(saveInsight(db, { ...match, personIds: [BEN, ADA], messageIds: [2, 1], title: 'Twice', score: 0.7 }, now)).toBe(false)
+  expect(saveInsight(db, { ...loose, score: 0.9 }, now)).toBe(false)
+  expect(all()).toEqual([{ id: 1, title: 'Now it matters', score: 0.9, props: '{"tags":["mine"]}' }, { id: 2, title: 'Ask Ben', score: 0.9, props: '{"status":"dismissed"}' }])
+  expect(db.prepare('SELECT count(*) AS n FROM insight_people WHERE insight_id = 1').get()).toEqual({ n: 2 })
 })
 
 test('model calls per run are capped', async () => {

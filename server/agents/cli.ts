@@ -19,6 +19,9 @@ Runs the agents on the jobs "pnpm ingest" queued. Keeps waiting for more until y
   --source <name>    Only jobs about people from this source
   --dry-run          Show how many jobs are waiting, and what is skipped and why. Starts nothing.
   --enqueue          First queue everyone the agents haven't looked at yet
+  --again <time>     Also look again at everyone the agents last looked at before this time, such as
+                     2027-01-15T09:00Z, for when My world has changed. An insight they find again gets a new text and
+                     score, and none is deleted. To go on after a stop, use the same time again
   --verbose          Print what the critic rejected, and why
 
 Sources you switched off in the dashboard and people you keep private are never looked at.`
@@ -30,6 +33,7 @@ async function main() {
       limit: { type: 'string', default: '2000000000' },
       concurrency: { type: 'string', default: '4' },
       enqueue: { type: 'boolean' },
+      again: { type: 'string' },
       source: { type: 'string' },
       'dry-run': { type: 'boolean' },
       verbose: { type: 'boolean' },
@@ -45,22 +49,27 @@ async function main() {
   const limit = positive('limit', 2_000_000_000)
   const concurrency = positive('concurrency', 32)
 
+  const again = values.again === undefined ? undefined : new Date(values.again)
+  if (again && !(again.getTime() <= Date.now())) throw new Error('--again must be a time that has passed, such as 2027-01-15T09:00Z')
+  // As SQLite writes it
+  const before = again?.toISOString().slice(0, 19).replace('T', ' ')
+
   const db = openDb()
   const source = checkSource(db, values.source)
   if (values['dry-run']) {
-    console.log(`${countJobs(db, source).queued} jobs waiting${values.enqueue ? '. A dry run queues nothing, so --enqueue may add more' : ''}. Nothing was started.`)
+    console.log(`${countJobs(db, source).queued} jobs waiting${values.enqueue || again ? '. A dry run queues nothing, so --enqueue and --again may add more' : ''}. Nothing was started.`)
     for (const line of skippedLines(db, source)) console.log(line)
     return
   }
-  if (values.enqueue) console.log(`Queued ${enqueueExisting(db, undefined, source)} jobs`)
+  if (values.enqueue || again) console.log(`Queued ${enqueueExisting(db, undefined, source, before)} jobs`)
   const model = createModel()
   if (!model) throw new Error('Set OPENROUTER_API_KEY, or LLM_BASE_URL for a local model')
   const warning = warningAbout(llmConfig(process.env, 'AGENT')!.baseUrl)
   if (warning) console.warn(warning)
   const untraced = await tracingProblem()
   if (untraced) console.log(untraced)
-  const before = countJobs(db, source)
-  console.log(`${before.queued} jobs waiting, using ${model.model}`)
+  const waiting = countJobs(db, source)
+  console.log(`${waiting.queued} jobs waiting, using ${model.model}`)
   for (const line of skippedLines(db, source)) console.log(line)
 
   const budget = new Int32Array(new SharedArrayBuffer(4))
@@ -69,7 +78,7 @@ async function main() {
   let fatal = ''
   let crashed = false
 
-  const workerData: ThreadOptions = { once: values.once, budget, source }
+  const workerData: ThreadOptions = { once: values.once, budget, source, before }
   const threads = Array.from({ length: Math.min(concurrency, limit) }, () => new Worker(new URL('./thread.ts', import.meta.url), { workerData }))
   const stopAll = () => threads.forEach((t) => t.postMessage('stop'))
   const onSignal = () => {
@@ -116,7 +125,7 @@ async function main() {
   )
   if (fatal) throw new Error(`Stopped: ${fatal}`)
   // Errors that a retry fixed don't count.
-  if (crashed || failed > before.failed) process.exitCode = 1
+  if (crashed || failed > waiting.failed) process.exitCode = 1
 }
 
 main().catch((err) => {
