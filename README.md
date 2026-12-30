@@ -46,6 +46,7 @@ download, straight into one SQLite file on your computer. No cloud account, and 
 | **iMessage** and SMS | |
 | **Contacts** on your Mac and iCloud | |
 | **Gmail**, Google Contacts and Google Chat | |
+| **Google Keep** and the documents in **Google Drive**, always private | |
 | **Apple Mail** | |
 | **Calendar** on your Mac, with the Google calendars synced to it | |
 | **Reminders** and **calls** on your Mac | |
@@ -124,7 +125,7 @@ Or run `pnpm stack` for everything in Docker, with a private [Langfuse](https://
 model call and a Usage page that adds up the cost.
 
 On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts, Mail, Calendar, Reminders, calls and Apple Notes directly. [How that works](docs/device.md)
-For Gmail, Google Contacts and Google Chat, `pnpm ingest:google` reads a Google Takeout export. [How that works](docs/google.md)
+For Gmail, Google Contacts, Google Chat, Google Keep and Google Drive, `pnpm ingest:google` reads a Google Takeout export. [How that works](docs/google.md)
 For Notion, `pnpm ingest:notion` reads its Mac app and, with a token of yours, the rest from its API. [How that works](docs/notion.md)
 
 ## How it works

@@ -37,6 +37,8 @@ export const SOURCES: Record<string, { label: string; reader?: Reader }> = {
   gmail: { label: 'Gmail', reader: google('Gmail reader', 'Reads mail with people from a Google Takeout export. Leaves out newsletters, notifications, quoted replies and signatures.', 'gmail') },
   'google-contacts': { label: 'Google Contacts', reader: google('Google Contacts reader', 'Reads names, companies, phone numbers and emails from a Google Takeout export.', 'google-contacts') },
   'google-chat': { label: 'Google Chat', reader: google('Google Chat reader', 'Reads direct chats from a Google Takeout export.', 'google-chat') },
+  'google-keep': { label: 'Google Keep', reader: google('Google Keep reader', 'Reads your notes and lists from a Google Takeout export, archived ones too. They are stored as private and no model sees them.', 'google-keep') },
+  'google-drive': { label: 'Google Drive', reader: google('Google Drive reader', 'Reads the text of documents, tables and slides from a Google Takeout export. They are stored as private and no model sees them.', 'google-drive') },
   slack: {
     label: 'Slack',
     reader: { name: 'Slack reader', kind: 'reader', description: 'Reads your direct chats, and channels you wrote in, with a read-only Slack app of your own.', command: 'pnpm ingest:slack' },

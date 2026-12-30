@@ -35,7 +35,7 @@ export type Choice = {
   contacts?: boolean
 }
 
-const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63})+/gu
+export const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63})+/gu
 export const isEmail = (text: string) => text.match(EMAIL)?.[0] === text
 
 const MANY = 50
@@ -70,7 +70,7 @@ export function findContacts(rows: { id: string; name: string; properties: (Prop
 }
 
 /** Longer than any page somebody wrote. */
-const MOST_CHARS = 200_000
+export const MOST_CHARS = 200_000
 const count = (text: string, part: string) => text.split(part).length - 1
 
 /** Decides which pages become notes, and says what was left out and why. `skipped` is what the reader already left out. */

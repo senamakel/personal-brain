@@ -50,6 +50,8 @@ Ask which of these they want. Docker only sees files in `data/`, so exports go t
 | Gmail | [Google Takeout](https://takeout.google.com), then `pnpm ingest:google <folder> gmail`, on the Mac like a device export | `data/device/gmail.jsonl` |
 | Google Contacts | the same with `google-contacts` | `data/device/google-contacts.jsonl` |
 | Google Chat | the same with `google-chat` | `data/device/google-chat.jsonl` |
+| Google Keep | the same with `google-keep` (stays private, no model sees it) | `data/device/google-keep.jsonl` |
+| Google Drive | the same with `google-drive`: text of documents, tables and slides (stays private, no model sees it) | `data/device/google-drive.jsonl` |
 | Calendar on this Mac | device export: `calendar`. Who they met and when. Import it after the people above, because it is matched with them | `data/device/calendar.jsonl` |
 | Reminders on this Mac | device export: `reminders` (stays private, no model sees it) | `data/device/reminders.jsonl` |
 | Calls on this Mac | device export: `calls`. Only calls with people who are already imported, so do it last | `data/device/calls.jsonl` |

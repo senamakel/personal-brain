@@ -686,6 +686,19 @@ test('the calendar and the calls have a switch of their own, and imported notes 
   expect(skippedLines(db).join()).toMatch(/1 note from Apple Notes[^]*Calendar \(2 meetings\)/)
 })
 
+test.each(['google-keep', 'google-drive'])('notes from %s are kept from every model like those from Notion, and you see all of them', async (source) => {
+  importBatch(db, { people: [], messages: [], skipped: {}, notes: [{ source, id: 'k', title: 'Quokka plan', body: 'A quokka for Ada Berg', createdAt: '2026-01-01T00:00:00Z' }] })
+  db.prepare('INSERT OR REPLACE INTO ai_sources VALUES (?, 1)').run(source)
+  const query = `{ importedNotes(scope: "${source}") { total notes { title body } } notes { title } }`
+  expect(await askApi(query)).not.toMatch(/quokka/i)
+  runRules(db)
+  buildDocuments(db)
+  await embedDocuments(db, embedder(), {})
+  expect(JSON.stringify(db.prepare('SELECT body FROM documents').all()) + models()).not.toMatch(/quokka/i)
+  const res = await createYoga({ schema: buildSchema(db), logging: false }).fetch(`http://x/graphql?query=${encodeURIComponent(query)}`)
+  expect((await res.json()).data.importedNotes).toEqual({ total: 1, notes: [{ title: 'Quokka plan', body: 'A quokka for Ada Berg' }] })
+})
+
 test('pages from Notion: no model gets them or whom they mention, even with people from there switched on, and you see all of it', async () => {
   const query = '{ importedNotes(scope: "notion") { total sources { name } notes { title } } note(id: 52) { title people { name } } people { name mentionedIn { title } } notes { title excerpt people { name } } }'
   const mine = async () => {

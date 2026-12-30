@@ -16,7 +16,7 @@ const order = () => pipelines(db).map((p) => [p.source, p.status])
 
 test('without data, sources with a reader are ready and the others planned', () => {
   db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me')")
-  expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-mail', 'ready'], ['apple-notes', 'ready'], ['calendar', 'ready'], ['reminders', 'ready'], ['calls', 'ready'], ['notion', 'ready'], ['gmail', 'ready'], ['google-contacts', 'ready'], ['google-chat', 'ready'], ['slack', 'ready'], ['twitter', 'planned']])
+  expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-mail', 'ready'], ['apple-notes', 'ready'], ['calendar', 'ready'], ['reminders', 'ready'], ['calls', 'ready'], ['notion', 'ready'], ['gmail', 'ready'], ['google-contacts', 'ready'], ['google-chat', 'ready'], ['google-keep', 'ready'], ['google-drive', 'ready'], ['slack', 'ready'], ['twitter', 'planned']])
   const [linkedin, , whatsapp] = pipelines(db)
   const twitter = pipelines(db).find((p) => p.source === 'twitter')
   expect(linkedin).toMatchObject({ label: 'LinkedIn', command: 'pnpm ingest path/to/linkedin-export', people: 0, lastImportAt: null })

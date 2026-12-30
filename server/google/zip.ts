@@ -1,4 +1,5 @@
 import { closeSync, createReadStream, fstatSync, openSync, readSync } from 'node:fs'
+import { Readable } from 'node:stream'
 import { crc32, createInflateRaw, inflateRawSync } from 'node:zlib'
 import { DeviceError } from '../device/snapshot.ts'
 
@@ -11,6 +12,8 @@ export type Entry = {
   /** Its path in the zip. Only ever compared, never used to write or open a file. */
   name: string
   size: number
+  /** When it was last changed. Google writes that for files from Drive */
+  modified?: Date
   /** The whole file, checked. For small ones. */
   read: () => Buffer
   /** Piece by piece, for one of any size. */
@@ -19,7 +22,13 @@ export type Entry = {
 
 const damaged = () => new DeviceError('One of the zip files is damaged or not complete. Download it again.')
 
-function readAt(fd: number, at: number, length: number) {
+/** A zip on the disk, or one in memory: a .docx or .xlsx is a zip too. */
+type From = number | Buffer
+function readAt(fd: From, at: number, length: number) {
+  if (typeof fd !== 'number') {
+    if (at < 0 || at + length > fd.length) throw damaged()
+    return fd.subarray(at, at + length)
+  }
   const bytes = Buffer.alloc(length)
   for (let done = 0; done < length; ) {
     const n = readSync(fd, bytes, done, length - done, at + done)
@@ -28,10 +37,15 @@ function readAt(fd: number, at: number, length: number) {
   }
   return bytes
 }
+/** Dates in a zip have no time zone, so this can be some hours off. */
+function dateOf(day: number, time: number) {
+  const [year, month, date] = [1980 + (day >> 9), (day >> 5) & 15, day & 31]
+  return month >= 1 && month <= 12 && date ? new Date(Date.UTC(year, month - 1, date, time >> 11, (time >> 5) & 63, (time & 31) * 2)) : undefined
+}
 const big = (bytes: Buffer, at: number) => Number(bytes.readBigUInt64LE(at))
 
 /** Where the list of files is. Large zips have it in a second place (zip64). */
-function findIndex(fd: number, size: number) {
+function findIndex(fd: From, size: number) {
   const tail = readAt(fd, Math.max(0, size - 65_557), Math.min(size, 65_557))
   const end = tail.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
   if (end < 0 || end + 22 > tail.length) throw damaged()
@@ -48,8 +62,9 @@ function findIndex(fd: number, size: number) {
  * Lists what is in a zip, without unpacking anything. Files are read one by one into memory, and only those asked for, so
  * nothing in a zip can end up on the disk, whatever its name is.
  */
-export function readZip(path: string, limit = MAX_FILE): Entry[] {
-  const open = <T>(use: (fd: number) => T) => {
+export function readZip(path: string | Buffer, limit = MAX_FILE): Entry[] {
+  const open = <T>(use: (fd: From) => T) => {
+    if (typeof path !== 'string') return use(path)
     const fd = openSync(path, 'r')
     try {
       return use(fd)
@@ -58,7 +73,7 @@ export function readZip(path: string, limit = MAX_FILE): Entry[] {
     }
   }
   return open((fd) => {
-    const { size } = fstatSync(fd)
+    const size = typeof fd === 'number' ? fstatSync(fd).size : fd.length
     const index = findIndex(fd, size)
     if (index.entries > MAX_ENTRIES || index.length > MAX_INDEX || index.at + index.length > size) throw damaged()
     const list = readAt(fd, index.at, index.length)
@@ -79,16 +94,17 @@ export function readZip(path: string, limit = MAX_FILE): Entry[] {
         if (start === 0xffffffff) start = next()
         break
       }
+      const modified = dateOf(list.readUInt16LE(at + 14), list.readUInt16LE(at + 12))
       at += 46 + nameLength + extraLength + commentLength
       if (name.endsWith('/')) continue
-      const data = (fd: number) => {
+      const data = (fd: From) => {
         if (flags & 1 || ![0, 8].includes(method)) throw new DeviceError('One of the zip files is encrypted or packed in a way this command does not know.')
         const head = readAt(fd, start, 30)
         if (head.readUInt32LE(0) !== 0x04034b50) throw damaged()
         return start + 30 + head.readUInt16LE(26) + head.readUInt16LE(28)
       }
       found.push({
-        name, size: unpacked,
+        name, size: unpacked, modified,
         read: () =>
           open((fd) => {
             if (unpacked > limit || packed > limit) throw new DeviceError('A file in the zip is far too large for what it should be.')
@@ -106,7 +122,7 @@ export function readZip(path: string, limit = MAX_FILE): Entry[] {
           }),
         stream: () => {
           const from = open(data)
-          const file = createReadStream(path, { start: from, end: from + packed - 1, highWaterMark: 1 << 20 })
+          const file = typeof path === 'string' ? createReadStream(path, { start: from, end: from + packed - 1, highWaterMark: 1 << 20 }) : Readable.from([path.subarray(from, from + packed)])
           if (method === 0) return file
           const out = createInflateRaw({ chunkSize: 1 << 20 })
           file.on('error', (err) => out.destroy(err))

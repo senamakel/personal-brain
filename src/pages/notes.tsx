@@ -75,7 +75,7 @@ export function Notes() {
         <div className={cn(CARD, 'flex flex-col gap-1 p-5')}>
           <h2 className="text-sm font-semibold">No notes yet</h2>
           <Note>
-            Notion, Apple Notes and Reminders from this Mac show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>Sources</a>.
+            Notion, Apple Notes, Reminders, and Google Keep and Drive show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>Sources</a>.
           </Note>
         </div>
       ) : (

@@ -19,7 +19,7 @@ export function mail(headers: Record<string, string | undefined>, body = 'Hello 
 export const mbox = (mails: Buffer[], at = 'Tue Mar 03 10:00:05 +0000 2026') =>
   Buffer.concat(mails.flatMap((m, i) => [Buffer.from(`From ${1000 + i}@xxx ${at}\r\n`), Buffer.from(m.toString('latin1').replace(/^(>*From )/gm, '>$1'), 'latin1'), Buffer.from('\r\n\r\n')]))
 
-export type ZipFile = { name: string; data: string | Buffer; /** Lies about its size. */ size?: number; stored?: boolean; crc?: number }
+export type ZipFile = { name: string; data: string | Buffer; /** Lies about its size. */ size?: number; stored?: boolean; crc?: number; /** When it was changed */ at?: Date }
 export function zip(files: ZipFile[]) {
   const [parts, index]: [Buffer[], Buffer[]] = [[], []]
   let at = 0
@@ -30,6 +30,10 @@ export function zip(files: ZipFile[]) {
     common.writeUInt16LE(20, 0)
     common.writeUInt16LE(0x800, 2)
     common.writeUInt16LE(f.stored ? 0 : 8, 4)
+    if (f.at) {
+      common.writeUInt16LE((f.at.getUTCHours() << 11) | (f.at.getUTCMinutes() << 5), 6)
+      common.writeUInt16LE(((f.at.getUTCFullYear() - 1980) << 9) | ((f.at.getUTCMonth() + 1) << 5) | f.at.getUTCDate(), 8)
+    }
     common.writeUInt32LE(f.crc ?? crc32(data), 10)
     common.writeUInt32LE(packed.length, 14)
     common.writeUInt32LE(f.size ?? data.length, 18)
@@ -90,3 +94,33 @@ export const chatFiles: ZipFile[] = [
   { name: 'Takeout/Google Chat/Groups/Space b/group_info.json', data: JSON.stringify({ name: 'Club', members: [] }) },
   { name: 'Takeout/Google Chat/Groups/Space b/messages.json', data: JSON.stringify({ messages: [{ creator: dm('Cy', 'cy@demo.example'), created_date: at, text: 'Hi all', message_id: 'b/1' }] }) },
 ]
+
+/** A Word file, from what is in its body. Google's own have the same parts. */
+export const docx = (body: string, links: Record<string, string> = {}, more: ZipFile[] = []) => zip([
+  { name: 'word/document.xml', data: `<?xml version="1.0"?><w:document xmlns:w="w" xmlns:r="r"><w:body>${body}</w:body></w:document>` },
+  { name: 'word/_rels/document.xml.rels', data: `<Relationships>${Object.entries(links).map(([id, to]) => `<Relationship Id="${id}" Target="${to}"/>`).join('')}</Relationships>` },
+  ...more,
+])
+export const para = (text: string, style = '') => `<w:p><w:pPr>${style && `<w:pStyle w:val="${style}"/>`}</w:pPr><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`
+export const wordTable = (rows: string[][]) => `<w:tbl>${rows.map((r) => `<w:tr>${r.map((c) => `<w:tc>${para(c)}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>`
+
+/** An Excel file. A cell is given as its XML, or as text that goes in the list all sheets share. */
+export function xlsx(sheets: Record<string, string[][]>) {
+  const shared: string[] = []
+  const cell = (c: string, x: number, y: number) => (c === '' ? '' : c.startsWith('<c') ? c.replace('<c', `<c r="${String.fromCharCode(65 + x)}${y + 1}"`) : `<c r="${String.fromCharCode(65 + x)}${y + 1}" t="s"><v>${shared.push(c) - 1}</v></c>`)
+  const parts = Object.values(sheets).map((rows, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: `<worksheet><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((c, x) => cell(c, x, y)).join('')}</row>`).join('')}</sheetData></worksheet>` }))
+  return zip([
+    { name: 'xl/workbook.xml', data: `<workbook><sheets>${Object.keys(sheets).map((name, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `<Relationships>${parts.map((_, i) => `<Relationship Id="rId${i + 1}" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>` },
+    { name: 'xl/sharedStrings.xml', data: `<sst>${shared.map((s) => `<si><t>${s}</t></si>`).join('')}</sst>` },
+    { name: 'xl/styles.xml', data: '<styleSheet><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>' },
+    ...parts,
+  ])
+}
+
+const usec = (at: string) => Date.parse(at) * 1000
+export const keepNote = (name: string, note: Record<string, unknown>): ZipFile[] => [
+  { name: `Takeout/Keep/${name}.html`, data: '<html></html>' },
+  { name: `Takeout/Keep/${name}.json`, data: JSON.stringify({ isTrashed: false, isArchived: false, title: '', createdTimestampUsec: usec('2025-01-01T10:00:00Z'), userEditedTimestampUsec: usec('2025-02-01T10:00:00Z'), ...note }) },
+]
+export { usec }

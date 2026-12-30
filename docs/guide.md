@@ -70,7 +70,7 @@ pnpm ingest path/to/export
 | LinkedIn | Settings, Data privacy, Get a copy of your data | the unzipped folder |
 | Telegram | Telegram Desktop, Settings, Advanced, Export Telegram data, JSON format | `result.json` |
 | Contacts, WhatsApp, Messages, Mail, Apple Notes, Calendar, Reminders and calls on this Mac | `pnpm ingest:device`, see [Data on this Mac](device.md) | `data/device/<source>.jsonl` |
-| Gmail, Google Contacts and Google Chat | `pnpm ingest:google path/to/takeout`, see [Mail and Google](google.md) | `data/device/<source>.jsonl` |
+| Gmail, Google Contacts, Google Chat, Google Keep and Google Drive | `pnpm ingest:google path/to/takeout`, see [Mail and Google](google.md) | `data/device/<source>.jsonl` |
 | Notion | `pnpm ingest:notion` or, without its API, `pnpm ingest:device notion`, see [Notion](notion.md) | `data/device/notion.jsonl` |
 | Slack | `pnpm ingest:slack`, with a small read-only Slack app you make yourself, see [Slack](slack.md) | `data/device/slack.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | a `.jsonl` file |
