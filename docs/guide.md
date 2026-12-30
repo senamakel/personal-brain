@@ -74,7 +74,7 @@ pnpm ingest path/to/export
 
 The stages are:
 
-1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent.
+1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent and [WhatsApp groups](device.md#groups).
 2. **Rules** turn HTML into Markdown, strip code, signatures, blobs and common credential formats, then pull out emails, phone numbers and links.
 3. **LLM** (`openai/gpt-oss-20b` by default) extracts roles, needs, offers, plans and so on, each linked to its message.
 

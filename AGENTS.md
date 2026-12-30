@@ -19,7 +19,11 @@ messages, use the person's source as the channel, or the built-in agents won't s
 { scopes { name people messages } people(scope: "telegram", tag: "investor") { id name } }
 ```
 
-`setProps` works on a `PERSON`, `INSIGHT` or `NOTE`. It replaces the keys you give, `null` removes one, and the
+Messages written in a group have a `group_id`, and their person is whoever wrote them. For anything about contact with somebody,
+query the view `direct_messages`. Every query on `messages` that can end up at a model needs `openGroup` from `server/groups.ts`, which leaves out
+groups tagged `#private`, and has to say that a message is from a group. Use `Person.displayName` only in the dashboard: it can be a phone number.
+
+`setProps` works on a `PERSON`, `INSIGHT`, `NOTE` or `GROUP`. It replaces the keys you give, `null` removes one, and the
 others stay. That includes `tags`: read the current ones first and send the whole list. Pass props as a variable:
 
 ```graphql
