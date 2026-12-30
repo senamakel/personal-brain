@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/min'
+import type { NameSource } from '../ingest/sources/types.ts'
 import type { Contact } from './types.ts'
 
 /**
@@ -21,13 +22,24 @@ export const toEmail = (raw: string) => {
 /** A phone number or email, in the one spelling used to compare them. */
 export const toHandle = (raw: string, country?: string) => (raw.includes('@') ? toEmail(raw) : toPhone(raw, country))
 
-/** Names go to models and numbers must not, so somebody without a name gets a made-up one that stays the same. */
-export function nameFrom(id: string, ...candidates: (string | null | undefined)[]) {
+const MAX_NAME = 100
+/** A name without any phone number or email in it. Undefined if nothing is left. */
+export function cleanName(raw: string | null | undefined) {
+  const name = (raw ?? '').replace(/[\p{Cf}\p{Cc}]/gu, '').replace(/\S+@\S+\.\S+/g, '').replace(/\+?\d[\d\s().\u00a0-]{5,}\d/g, '').replace(/\s+/g, ' ').trim()
+  return /\p{L}/u.test(name) ? name.slice(0, MAX_NAME) : undefined
+}
+
+export type Named = { name: string; nameSource: NameSource }
+/**
+ * The first of these that is a name. Names go to models and numbers must not, so somebody without one gets a
+ * made-up one that stays the same.
+ */
+export function nameFrom(id: string, ...candidates: (Named | undefined)[]): Named {
   for (const candidate of candidates) {
-    const name = (candidate ?? '').replace(/[\p{Cf}\p{Cc}]/gu, '').replace(/\S+@\S+\.\S+/g, '').replace(/\+?\d[\d\s().\u00a0-]{5,}\d/g, '').replace(/\s+/g, ' ').trim()
-    if (/\p{L}/u.test(name)) return name
+    const name = cleanName(candidate?.name)
+    if (name) return { name, nameSource: candidate!.nameSource }
   }
-  return `Unknown ${createHash('sha256').update(id).digest('hex').slice(0, 6)}`
+  return { name: `Unknown ${createHash('sha256').update(id).digest('hex').slice(0, 6)}`, nameSource: 'none' }
 }
 
 const sameName = (name: string) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()

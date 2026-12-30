@@ -1,6 +1,6 @@
 import type { Batch, MessageIn } from '../ingest/sources/types.ts'
 import { DeviceError } from './snapshot.ts'
-import type { AddressBook } from './people.ts'
+import type { AddressBook, Named } from './people.ts'
 
 /** Seconds between 1970 and 2001, where Apple starts counting. */
 const APPLE_EPOCH = 978_307_200
@@ -11,6 +11,8 @@ export type Contact = { id: string; name: string; company?: string; role?: strin
 /** One conversation, so that you can choose which ones to import. */
 export type Chat = { id: string; name: string; group: boolean; messages: number }
 
+export type Groups = 'none' | 'known' | 'all' | number
+
 export type ReadOptions = {
   home: string
   /** Where private copies go. */
@@ -19,11 +21,16 @@ export type ReadOptions = {
   country?: string
   /** Leave out anything older. ISO 8601. */
   since?: string
-  /** Also what people you know wrote in groups. */
-  groups?: boolean
+  /**
+   * Whose group messages to read: nobody's, those of people you know, everybody's, or a number for everybody's
+   * in groups with up to that many members. Each app has its own default.
+   */
+  groups?: Groups
   /** Ids of chats you left out. */
   without?: Set<string>
   book?: AddressBook
+  /** Names from another app, by phone number or email. For whoever is not in the address book. */
+  names?: Map<string, Named>
 }
 
 export type DeviceBatch = Batch & {
