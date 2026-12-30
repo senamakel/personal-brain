@@ -323,21 +323,25 @@ export function buildSchema(db: Db) {
         },
         updateNote: (_: unknown, { id, input: i }: Row) => {
           if (i.title != null && !i.title.trim()) throw new GraphQLError('A note needs a title')
-          run(
-            `UPDATE notes SET scope = coalesce(?, scope), kind = coalesce(?, kind), title = coalesce(?, title),
-               body = coalesce(?, body), done = coalesce(?, done) WHERE id = ?`,
-            i.scope?.trim() || null, i.kind?.trim() || null, i.title?.trim() ?? null, i.body ?? null, i.done == null ? null : Number(i.done), id,
-          )
-          const note = get(`${NOTES} WHERE id = ?`, id)
-          if (!note) throw new GraphQLError(`No note with id ${id}`)
-          rebuild(db, 'NOTE', id)
-          return note
+          return transaction(db, () => {
+            run(
+              `UPDATE notes SET scope = coalesce(?, scope), kind = coalesce(?, kind), title = coalesce(?, title),
+                 body = coalesce(?, body), done = coalesce(?, done) WHERE id = ?`,
+              i.scope?.trim() || null, i.kind?.trim() || null, i.title?.trim() ?? null, i.body ?? null, i.done == null ? null : Number(i.done), id,
+            )
+            const note = get(`${NOTES} WHERE id = ?`, id)
+            if (!note) throw new GraphQLError(`No note with id ${id}`)
+            rebuild(db, 'NOTE', id)
+            return note
+          })
         },
         deleteNote: (_: unknown, { id }: Row) => run('DELETE FROM notes WHERE id = ?', id).changes > 0,
         setProps: (_: unknown, { on, id, props }: { on: Taggable; id: string; props: Props }) => {
-          const all = setProps(db, on, id, props)
-          rebuild(db, on, id)
-          return all
+          return transaction(db, () => {
+            const all = setProps(db, on, id, props)
+            rebuild(db, on, id)
+            return all
+          })
         },
         addPerson: (_: unknown, { input: i }: Row) => {
           const { lastInsertRowid } = run(

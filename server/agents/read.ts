@@ -1,4 +1,6 @@
 import type { Db } from '../db.ts'
+import type { Embedder } from '../documents/client.ts'
+import { embedQuery, searchDocuments } from '../documents/search.ts'
 import { isPrivate, parseProps } from '../props.ts'
 import { isPlanted } from './planted.ts'
 import { iWroteTo, worthMatching, type AgentName } from './queue.ts'
@@ -78,9 +80,30 @@ export function searchMessages(db: Db, today: Date, options: { words: string; sc
   return (rows as MessageRow[]).map((m) => showMessage(m, today, 400))
 }
 
-export function readMessages(db: Db, today: Date, ids: number[]) {
+/**
+ * Parts of chats that are about the same thing, whatever words they use. The same limits as searchMessages,
+ * and it shows the messages themselves, so that they can be cited.
+ */
+export async function searchByMeaning(
+  db: Db, today: Date, embedder: Embedder, options: { query: string; scope: string; person?: number; not?: number; signal?: AbortSignal },
+) {
+  const { query, scope, person, not, signal } = options
+  const vector = await embedQuery(embedder, query, signal)
+  const where = person === undefined ? `${worthMatching('d.person_id')}${not === undefined ? '' : ` AND d.person_id <> ${Number(not)}`}` : 'true'
+  const chunks = searchDocuments(db, { query, scope, person, kinds: ['conversation'], limit: 6, where }, embedder, vector)
+  const shown = new Set<number>()
+  return chunks.flatMap((c) => {
+    // Chunks of one chat overlap a little.
+    const messages = readMessages(db, today, c.messageIds.filter((id) => !shown.has(id)), 400)
+    messages.forEach((m) => shown.add(m.message_id))
+    const [first] = messages
+    return first ? [{ chat_with: first.chat_with, messages: messages.map(({ chat_with: _, ...m }) => m) }] : []
+  })
+}
+
+export function readMessages(db: Db, today: Date, ids: number[], maxChars = 4_000) {
   const rows = db.prepare(`${MESSAGES} WHERE ${READABLE} AND m.id IN (SELECT value FROM json_each(?)) ORDER BY m.sent_at, m.id`)
-  return (rows.all(JSON.stringify(ids)) as MessageRow[]).map((m) => showMessage(m, today, 4_000))
+  return (rows.all(JSON.stringify(ids)) as MessageRow[]).map((m) => showMessage(m, today, maxChars))
 }
 
 /** Who someone is, what they need, and the latest part of the conversation, oldest message first. */

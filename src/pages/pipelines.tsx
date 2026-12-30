@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, CircleAlert, Copy, Download, FileSearch, Sparkles, WandSparkles, X, type LucideIcon } from 'lucide-react'
+import { Check, CircleAlert, Copy, Download, FileSearch, ScanText, Sparkles, WandSparkles, X, type LucideIcon } from 'lucide-react'
 import { Answer, CARD, LINK, Note, PageHeader } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type StageKey = 'import' | 'clean' | 'extract' | 'agents'
+type StageKey = 'import' | 'clean' | 'extract' | 'embed' | 'agents'
 type Tool = { name: string; kind: string; description: string; done: number | null; pending: number | null; failed: number | null; output: number | null }
 type Stage = { key: StageKey; label: string; done: number; pending: number; failed: number; tokens: number; cost: number; output: number; tools: Tool[] }
 type Pipeline = {
@@ -38,6 +38,7 @@ const STAGES: Record<StageKey, { icon: LucideIcon; unit: string; output: string;
   import: { icon: Download, unit: 'item', output: '', about: 'Reads the export and stores its people and messages. Importing the same export twice adds nothing twice.' },
   clean: { icon: WandSparkles, unit: 'message', output: 'fact', about: 'Runs on this computer only. Tidies each message and picks out what simple rules can find.', command: 'pnpm ingest --no-llm' },
   extract: { icon: FileSearch, unit: 'message', output: 'fact', about: 'A model reads the cleaned messages and writes down what they say about people.', command: 'pnpm ingest' },
+  embed: { icon: ScanText, unit: 'document', output: '', about: 'Chats, people and insights become short Markdown documents on this computer. An embedding model then makes them searchable by meaning, for you and the agents.', command: 'pnpm embed' },
   agents: { icon: Sparkles, unit: 'job', output: 'insight', about: 'Agents look at one person at a time for something worth your attention.', command: 'pnpm worker' },
 }
 
@@ -226,7 +227,7 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
                 <CircleAlert aria-hidden className="size-3" /> {short(stage.failed)} failed
               </span>
             ) : (
-              <span>{count(stage.output, output)}</span>
+              output && <span>{count(stage.output, output)}</span>
             )}
           </>
         )}

@@ -25,7 +25,8 @@ export const jsonlReader = (source: string) =>
   reader('JSONL reader', 'Reads people and messages converted to one JSON object per line.', `path/to/${source}.jsonl`)
 
 export const CLEANERS: ToolInfo[] = [
-  { name: 'Code stripper', kind: 'rule', description: 'Replaces code, stack traces and markup with short placeholders.' },
+  { name: 'Markdown converter', kind: 'rule', description: 'Turns HTML into short Markdown. Drops signatures, footers and invisible characters.' },
+  { name: 'Code stripper', kind: 'rule', description: 'Replaces code and stack traces with short placeholders.' },
   { name: 'Secret and link compaction', kind: 'rule', description: 'Hides common credential formats, shortens links and drops blobs.' },
 ]
 
@@ -38,6 +39,13 @@ export const EXTRACTORS: Record<string, ToolInfo> = {
 
 export const factModel = (name = 'Fact extractor'): ToolInfo => ({
   name, kind: 'model', description: 'Finds roles, needs, offers, plans and other facts in cleaned messages.',
+})
+
+export const DOCUMENT_BUILDER: ToolInfo = {
+  name: 'Document builder', kind: 'rule', description: 'Writes chats, people and insights as short Markdown texts, without contact details. Runs on this computer.',
+}
+export const embeddingModel = (name = 'Embedding model'): ToolInfo => ({
+  name, kind: 'model', description: 'Turns each document into numbers that say what it is about, so it can be found by meaning.',
 })
 
 /** By job kind. */

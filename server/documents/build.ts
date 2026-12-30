@@ -237,7 +237,7 @@ export function buildDocuments(db: Db) {
 
 const ONE = { PERSON: [profiles, 'person_id', 'profile'], INSIGHT: [insights, 'insight_id', 'insight'], NOTE: [notes, 'note_id', 'note'] } as const
 
-/** The same for one person's profile, insight or note, right after it changed. */
+/** The same for one person's profile, insight or note, right after it changed. Call it in the same transaction as the change. */
 export function rebuild(db: Db, what: keyof typeof ONE, id: number | bigint | string) {
   const [make, column, kind] = ONE[what]
   const existing = db.prepare(`SELECT key, hash FROM documents WHERE ${column} = ? AND kind = ?`).all(id, kind)

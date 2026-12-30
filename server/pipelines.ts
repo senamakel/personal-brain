@@ -1,5 +1,7 @@
 import type { Db } from './db.ts'
-import { AGENTS, CLEANERS, CRITIC, EXTRACTORS, factModel, jsonlReader, SOURCES, type ToolInfo } from './ingest/catalog.ts'
+import { embedConfig } from './documents/config.ts'
+import { countDocuments } from './documents/embed.ts'
+import { AGENTS, CLEANERS, CRITIC, DOCUMENT_BUILDER, embeddingModel, EXTRACTORS, factModel, jsonlReader, SOURCES, type ToolInfo } from './ingest/catalog.ts'
 
 export const pipelineTypes = /* GraphQL */ `
   "How one source's data gets in, and how far it has been processed"
@@ -17,9 +19,9 @@ export const pipelineTypes = /* GraphQL */ `
     lastImportAt: String
     stages: [Stage!]!
   }
-  "Import counts people and messages, clean and extract count messages, and agents counts jobs"
+  "Import counts people and messages, clean and extract count messages, embed counts documents, and agents counts jobs"
   type Stage {
-    "import, clean, extract or agents"
+    "import, clean, extract, embed or agents"
     key: String!
     label: String!
     done: Int!
@@ -29,7 +31,7 @@ export const pipelineTypes = /* GraphQL */ `
     "Only stored for agents"
     tokens: Int!
     cost: Float!
-    "What this stage produced: people and messages, facts, or insights"
+    "What this stage produced: people and messages, facts, documents, or insights"
     output: Int!
     tools: [Tool!]!
   }
@@ -82,12 +84,16 @@ export function pipelines(db: Db) {
      FROM insights i JOIN insight_people ip ON ip.insight_id = i.id JOIN people p ON p.id = ip.person_id GROUP BY 1, 2`,
   )
 
+  const embedder = embedConfig()
+  const documents = countDocuments(db, embedder)
+
   const sources = new Set([...Object.keys(SOURCES), ...people.map((p) => p.source), ...messages.map((m) => m.source)])
   return [...sources]
     .map((source) => {
       const from = <T extends { source: string }>(rows: T[]) => rows.filter((r) => r.source === source)
       const [{ n: persons, last } = { n: 0, last: null }] = from(people)
       const [{ n: texts, cleaned, extracted } = { n: 0, cleaned: 0, extracted: 0 }] = from(messages)
+      const { documents: texted, vectors } = documents.find((d) => d.scope === source) ?? { documents: 0, vectors: 0 }
       const known = Object.hasOwn(SOURCES, source) ? SOURCES[source] : undefined
       const active = persons + texts > 0
       const reader = known?.reader ?? (active ? jsonlReader(source) : undefined)
@@ -125,6 +131,10 @@ export function pipelines(db: Db) {
                 }))
               : [{ ...factModel(), output: 0 }],
           ),
+          stage('embed', 'Embed', { done: vectors, pending: texted - vectors, output: texted }, [
+            { ...DOCUMENT_BUILDER, output: texted },
+            { ...embeddingModel(embedder?.model), done: vectors, pending: texted - vectors },
+          ]),
           stage('agents', 'Find insights', {
             done: jobTotal('done'), pending: jobTotal('pending'), failed: jobTotal('failed'),
             tokens: jobTotal('tokens'), cost: jobTotal('cost'), output: sum(agents.map((a) => a.output)),

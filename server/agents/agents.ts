@@ -4,10 +4,11 @@ import type { ClientTool } from '@langchain/core/tools'
 import { createAgent, createMiddleware, modelCallLimitMiddleware, tool } from 'langchain'
 import { z } from 'zod'
 import type { Db } from '../db.ts'
+import type { Embedder } from '../documents/client.ts'
 import { problemWith, type Approved, type Proposal } from './insights.ts'
 import { disableTracing } from './no-tracing.ts'
 import type { AgentName, Job, Usage } from './queue.ts'
-import { haveIWrittenTo, readInsights, readMessages, readPerson, readWorld, scopeOf, searchFacts, searchMessages } from './read.ts'
+import { haveIWrittenTo, readInsights, readMessages, readPerson, readWorld, scopeOf, searchByMeaning, searchFacts, searchMessages } from './read.ts'
 
 /** Upper bounds per job, so one job can't run up a bill. */
 export const LIMITS = { agentCalls: 10, criticCalls: 5, proposals: 3 } // model calls, per run
@@ -16,6 +17,8 @@ export type Context = {
   db: Db
   model: BaseChatModel
   usage: Usage
+  /** Only if there are vectors to search. */
+  embedder?: Embedder | null
   today?: Date
   signal?: AbortSignal
 }
@@ -39,6 +42,9 @@ In a title or body, call the user "you", never "the user".`
 /** Only added when there are such notes, so the prompts stay as tested without them. */
 const WORLD_RULE = `"user_is_working_on" is the user's own list of their job, goals and tasks. Use it only to judge what is worth their time. It is not evidence, and an insight can be good without it.
 If you give a score, 0.9 also fits an insight that clearly helps with something in that list.`
+
+/** Only added when it can, for the same reason. */
+const MEANING_RULE = `search_by_meaning finds parts of chats that say the same thing in other words or another language. Use it when the other searches find nothing that fits. Close is not the same as fitting: read what it finds.`
 
 const MATCHMAKER = `You find introductions worth making between people the user knows.
 
@@ -167,6 +173,7 @@ score: how much the user gains by acting now. 0.9 if a deadline is within weeks 
 ${RULES}`
 
 const words = z.string().describe('Several words, including synonyms')
+const meaning = z.string().max(300).describe('What you are looking for, as a short sentence the way they would say it')
 const personId = z.number().int().describe('A person_id from the results')
 const insight = {
   title: z.string().max(120),
@@ -183,7 +190,7 @@ function makeTool<T extends z.ZodRawShape>(
   /** Ends the run once this tool succeeds. */
   returnDirect = false,
 ) {
-  return tool((args: any) => JSON.stringify(fn(args)), { name, description, schema: z.object(shape), returnDirect }) as ClientTool
+  return tool(async (args: any) => JSON.stringify(await fn(args)), { name, description, schema: z.object(shape), returnDirect }) as ClientTool
 }
 
 /** Counts tokens as they are spent, so failed jobs are accounted for too. */
@@ -213,7 +220,7 @@ async function run(ctx: Context, systemPrompt: string, maxCalls: number, input: 
   const agent = createAgent({
     model: ctx.model,
     tools,
-    systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), dateLine(today(ctx))].join('\n'),
+    systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), ...(tools.some((t) => t.name === 'search_by_meaning') ? [MEANING_RULE] : []), dateLine(today(ctx))].join('\n'),
     middleware: [modelCallLimitMiddleware({ runLimit: maxCalls }), meter(ctx.usage)],
   })
   // JSON, so that a message can't pretend to be something other than a message.
@@ -236,6 +243,13 @@ function proposals(ctx: Context, max: number) {
   }
   return { accepted, propose }
 }
+
+/** The tool if it can be used, to spread into a list. If the service fails it still finds words. */
+const meaningTool = (ctx: Context, description: string, limits: { scope: string; person?: number; not?: number }) =>
+  ctx.embedder
+    ? [makeTool('search_by_meaning', `${description} Returns parts of chats, closest first.`, { query: meaning }, ({ query }) =>
+        searchByMeaning(ctx.db, today(ctx), ctx.embedder!, { query, ...limits, signal: ctx.signal }))]
+    : []
 
 async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
   const { db } = ctx
@@ -263,6 +277,7 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
       { words },
       ({ words }) => searchMessages(db, now, { words, scope, not: id }),
     ),
+    ...meaningTool(ctx, "Search everyone else's chats by meaning.", { scope, not: id }),
     makeTool('read_person', "Read someone's facts and latest messages.", { person_id: personId }, ({ person_id }) =>
       scopeOf(db, person_id) === scope ? readPerson(db, now, person_id) : null,
     ),
@@ -292,6 +307,7 @@ async function followUp(ctx: Context, id: number): Promise<Proposal[]> {
       { words },
       ({ words }) => searchMessages(db, now, { words, person: id }),
     ),
+    ...meaningTool(ctx, 'Search the whole chat with this person by meaning.', { scope: scopeOf(db, id)!, person: id }),
     makeTool(
       'propose_insight',
       'Propose the next step for the user.',

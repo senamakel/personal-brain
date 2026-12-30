@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util'
 import { countJobs } from '../agents/queue.ts'
 import { openDb } from '../db.ts'
+import { updateDocuments } from '../documents/update.ts'
 import { createExtractor } from './llm.ts'
 import { importBatch, runLlm, runRules } from './pipeline.ts'
 import { detectSource } from './sources/index.ts'
@@ -41,11 +42,11 @@ async function main() {
   const rules = runRules(db)
   console.log(`Rules: ${rules.messages} messages cleaned, ${rules.facts} facts`)
 
-  if (values['no-llm']) return
+  if (values['no-llm']) return updateDocuments(db)
   const extractor = createExtractor()
   if (!extractor) {
     console.log('LLM: skipped, set OPENROUTER_API_KEY (or LLM_BASE_URL for a local model) and run "pnpm ingest"')
-    return
+    return updateDocuments(db)
   }
   const llm = await runLlm(db, extractor, {
     limit,
@@ -55,6 +56,7 @@ async function main() {
   })
   console.log(`LLM (${extractor.model}): ${llm.facts} facts from ${llm.requests} requests, ${llm.tokens} tokens, $${llm.cost.toFixed(4)}`)
   const { queued } = countJobs(db)
+  updateDocuments(db)
   if (queued) console.log(`Agents: ${queued} jobs waiting, run "pnpm worker"`)
   if (llm.remaining) console.log(`  ${llm.remaining} chunks still pending, run "pnpm ingest" to continue`)
   if (llm.failed) throw new Error(`${llm.failed} LLM requests failed. First error: ${llm.error}`)
