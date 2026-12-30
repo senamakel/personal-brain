@@ -4,46 +4,43 @@ import type { Body } from './mime.ts'
 /** Longer than any letter somebody types. */
 const MAX_CHARS = 20_000
 
-const VOID = /^<(?:br|img|hr|input|meta|link)\b/i
-/** Removes elements by how their opening tag looks, with everything inside. An unclosed one ends the text, as in a browser. */
-function dropElements(html: string, tag: RegExp) {
-  let out = ''
-  let rest = html
-  for (let i = 0; i < 200; i++) {
-    const start = tag.exec(rest)
-    if (!start) break
-    out += rest.slice(0, start.index)
-    if (VOID.test(start[0])) {
-      rest = rest.slice(start.index + start[0].length)
+const named = (names: string) => new RegExp(String.raw`\b(?:class|id)\s*=\s*["']?[^"'>]*(?:${names})`, 'i')
+/** What mail programs mark as signature or as the mail that is answered. */
+const MARKED = named(String.raw`\bgmail_(?:signature|quote|extra_quote|attr)|\bmoz-(?:signature|cite-prefix)|\byahoo_quoted|\bprotonmail_(?:signature|quote)|\bms-outlook-mobile-(?:signature|reference)|\bzmail_extra|\bOutlookMessageHeader|\bfront-(?:signature|blockquote)`)
+const CITED = /^<blockquote\b.*\btype\s*=\s*["']?cite/is
+/** Outlook only draws a line above the old mail, which then goes on to the end. */
+const REST = named(String.raw`\bdivRplyFwdMsg|\bappendonsend|\bmail-editor-reference-message-container|\bOLK_SRC_BODY_SECTION|\breplySplit`)
+/** Text for the preview in a list of mails, and other things nobody sees when reading it. */
+const UNSEEN = /\bstyle\s*=\s*["'][^"'>]*(?:display\s*:\s*none|mso-hide\s*:\s*all)/i
+const NO_END = /^(?:br|img|hr|input|meta|link|wbr|col|area|html|body|head)$/i
+const MAX_HTML = 400_000
+
+/** Turns HTML into Markdown without the parts this person didn't write. An unclosed element goes on to the end, as in a browser. */
+function fromHtml(html: string) {
+  const source = html.slice(0, MAX_HTML)
+  let own = ''
+  let at = 0
+  /** The element being left out, and how many of its kind are open inside it. */
+  let inside = ''
+  let depth = 0
+  for (const match of source.matchAll(/<(\/?)([a-z][\w:]*)\b[^<>]{0,4000}>/gi)) {
+    const [tag, slash] = match
+    const name = match[2].toLowerCase()
+    if (inside) {
+      if (name === inside) depth += slash ? -1 : 1
+      if (depth === 0) (inside = ''), (at = match.index + tag.length)
       continue
     }
-    const name = /^<(\w+)/.exec(start[0])![1]
-    const tags = new RegExp(`<(/?)${name}\\b[^>]*>`, 'gi')
-    tags.lastIndex = start.index
-    let depth = 0
-    let end = rest.length
-    for (let t = tags.exec(rest); t; t = tags.exec(rest)) {
-      depth += t[1] ? -1 : 1
-      if (depth > 0) continue
-      end = tags.lastIndex
-      break
-    }
-    rest = rest.slice(end)
+    if (slash) continue
+    const rest = REST.test(tag)
+    if (!rest && !MARKED.test(tag) && !CITED.test(tag) && !UNSEEN.test(tag)) continue
+    if (!rest && NO_END.test(name)) continue
+    own += source.slice(at, match.index)
+    if (rest) return htmlToMarkdown(own)
+    inside = name
+    depth = 1
   }
-  return out + rest
-}
-
-const withClass = (names: string) => String.raw`<\w+\b[^>]{0,2000}\b(?:class|id)\s*=\s*["']?[^"'>]{0,300}(?:${names})[^>]{0,2000}>`
-/** What mail programs mark as signature or as the mail that is answered. */
-const MARKED = new RegExp(`${withClass(String.raw`\bgmail_(?:signature|quote|extra_quote|attr)|\bmoz-(?:signature|cite-prefix)|\byahoo_quoted|\bprotonmail_(?:signature|quote)|\bms-outlook-mobile-(?:signature|reference)|\bzmail_extra|\bOutlookMessageHeader|\bfront-(?:signature|blockquote)`)}|<blockquote\\b[^>]{0,2000}\\btype\\s*=\\s*["']?cite[^>]{0,2000}>`, 'i')
-/** Outlook only puts a line above the old mail, which then goes to the end. */
-const REST = new RegExp(withClass(String.raw`\bdivRplyFwdMsg|\bappendonsend|\bmail-editor-reference-message-container|\bOLK_SRC_BODY_SECTION|\bstopSpelling|\breplySplit`), 'i')
-const UNSEEN = /<(?!(?:html|body)\b)\w+\b[^>]{0,2000}\bstyle\s*=\s*["'][^"'>]{0,1000}(?:display\s*:\s*none|mso-hide\s*:\s*all)[^>]{0,2000}>/i
-
-function fromHtml(html: string) {
-  const rest = REST.exec(html)
-  const own = rest ? html.slice(0, rest.index) : html
-  return htmlToMarkdown(dropElements(dropElements(own, MARKED), UNSEEN))
+  return htmlToMarkdown(inside ? own : own + source.slice(at))
 }
 
 /** Joins the lines that were only broken to fit in 78 columns (RFC 3676). */

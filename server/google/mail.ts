@@ -1,0 +1,286 @@
+import { createHash } from 'node:crypto'
+import { nameFrom, type AddressBook } from '../device/people.ts'
+import { checkDates, emptyDeviceBatch, type DeviceBatch } from '../device/types.ts'
+import { isSensitiveMail } from '../ingest/sensitive.ts'
+import { skip } from '../ingest/sources/types.ts'
+import type { Address, Mail } from './mime.ts'
+import { letterText } from './reply.ts'
+
+/** A mail to more people than this is an announcement, not a conversation. */
+const MAX_PEOPLE = 10
+/** So often has the same subject or the same start to come before it counts as written by a machine. */
+const REPEATS = 3
+const DAY_MS = 86_400_000
+
+/** Which folder or label a mail is in, whatever the mail program calls it. */
+export type Place = {
+  leftOut?: 'spam' | 'trash' | 'draft'
+  sent?: boolean
+  /** The mail program sorted it under promotions, social, updates and the like. */
+  automatic?: boolean
+}
+
+/**
+ * The same for the same mail in every mail program, so that it can be recognised. The Message-ID itself often has the name of
+ * a computer or company in it, so only its hash is kept.
+ */
+export function mailId(mail: Mail) {
+  const id = /<([^<>]+)>/.exec(mail.get('message-id') ?? '')?.[1] ?? mail.get('message-id')
+  const hash = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 24)
+  return id?.trim() ? hash(id.replace(/\s+/g, '')) : `x-${hash(['from', 'to', 'date', 'subject'].map((h) => mail.get(h) ?? '').join('\n'))}`
+}
+
+/** One spelling for an address. Gmail ignores dots and what comes after a plus sign. */
+export function canonical(email: string) {
+  const [local, domain] = [email.slice(0, email.lastIndexOf('@')), email.slice(email.lastIndexOf('@') + 1)]
+  if (domain === 'gmail.com' || domain === 'googlemail.com') return `${local.replace(/\+.*/, '').replaceAll('.', '')}@gmail.com`
+  return email
+}
+
+const NO_REPLY = /(?:^|[._+-])(?:no|do-?not|not?|never)[._-]?(?:reply|responder|respond|antwort(?:en)?)|noreply|donotreply|^(?:mailer-daemon|postmaster|bounces?|daemon|root|nobody|auto(?:mated|mailer|reply)?|system)(?:$|[._+-])|(?:^|[._+-])(?:notifications?|notify|alerts?|newsletters?|mailer|digest|unsubscribe|reminders?|robot|bot)(?:$|[._+-])/i
+/** An address made for one conversation or one receiver, such as reply+a1b2c3d4e5@... Whoever wrote to it wrote to a program. */
+const TOKEN = /[+=_.-][a-z0-9_=-]*(?:\d[a-z0-9]*){6,}|^[a-z]*(?:\d[a-z]*){12,}$|^[0-9a-f-]{20,}$|^.{45,}$/i
+export const isMachine = (email: string) => NO_REPLY.test(local(email)) || TOKEN.test(local(email))
+/** Shared by a team, so it isn't one person. */
+const ROLE = /^(?:info|hello|hi|hey|contact|contacto?|kontakt|support|help(?:desk)?|service|customer[._-]?(?:service|care|support|success)|care|sales|billing|invoic(?:e|es|ing)|accounts?|accounting|payments?|receipts?|orders?|shipping|delivery|bookings?|reservations?|team|the[._-]?team|members?(?:hip)?|community|news|updates?|marketing|promo(?:tions?)?|offers?|deals?|events?|press|media|jobs|careers|recruit(?:ing|ment)|talent|hr|admin(?:istrator)?|office|legal|privacy|security|abuse|compliance|webmaster|feedback|survey|surveys|mail|email|e-?mails?|post|welcome|onboarding|verify|verification|confirm(?:ation)?s?|registration|register|login|account[._-]?\w*|enquir(?:y|ies)|inquir(?:y|ies)|rechnung(?:en)?|kundenservice|service[._-]\w+|statements?|e-?statements?|transactions?|tickets?|subscriptions?|store|shop)\d*$/i
+const local = (email: string) => email.slice(0, email.lastIndexOf('@'))
+export const isRole = (email: string) => ROLE.test(local(email).replace(/\+.*/, ''))
+
+/** A return address made for this one mail, so that a program can see which ones could not be delivered. */
+function hasTracedReturn(mail: Mail) {
+  const path = /<([^<>]*)>/.exec(mail.get('return-path') ?? '')?.[1] ?? mail.get('return-path')?.trim()
+  // Those that a forwarding service rewrote say nothing about the sender.
+  if (!path || /\+caf_=|^srs\d?[=+-]|^prvs=/i.test(path)) return false
+  return isMachine(path) || /=[\w.-]+\.\w+@/.test(path)
+}
+
+/** Why the headers say that no person wrote this, or undefined. True whoever sent it. */
+function machineMade(mail: Mail) {
+  const has = (name: string) => mail.headers.has(name)
+  const precedence = mail.get('precedence')?.trim().toLowerCase()
+  if (has('list-id') || has('list-post') || precedence === 'list') return 'from a mailing list'
+  if (has('list-unsubscribe') || has('feedback-id') || has('x-campaign-id') || has('x-campaignid') || precedence === 'bulk') return 'newsletter or bulk mail'
+  const auto = mail.get('auto-submitted')?.trim().toLowerCase()
+  if ((auto && !/^no\b/.test(auto)) || has('x-autoreply') || has('x-autorespond') || precedence === 'junk' || precedence === 'auto_reply') return 'automatic answer or notification'
+  if (/^\s*<\s*>/.test(mail.get('return-path') ?? '') || /^multipart\/report\b/i.test(mail.get('content-type') ?? '')) return 'automatic answer or notification'
+  return undefined
+}
+
+const UNSUBSCRIBE = /\b(?:unsubscribe|opt[- ]out of|manage (?:your )?(?:email )?(?:preferences|notifications|subscriptions?)|email preferences|you(?:'re| are) receiving this|you received this (?:e-?mail|message) because|this is an automat(?:ed|ic)|do not reply to this|abmelden|abbestellen|automatisch (?:erstellt|generiert)|se désabonner|darse de baja|cancelar inscrição|disiscriviti|отписаться)\b/i
+/** Without numbers and prefixes, so that "Order 123 shipped" and "Order 456 shipped" are the same. */
+const shape = (text: string) => text.toLowerCase().replace(/^(?:(?:re|fwd?|aw|wg|sv|tr|rv|antw)\s*:\s*)+/, '').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60)
+const IS_REPLY = /^\s*(?:re|aw|sv|antw|rv|res|回复|答复|回覆|ответ|ynt|odp|vs)\s*(?:\[\d+\])?\s*[:：]/i
+const IS_FORWARD = /^\s*(?:fwd?|wg|tr|enc|i|rv|转发|轉寄|пересл)\s*[:：]/i
+
+type Found = {
+  id: string
+  from: Address
+  /** Everyone it went to, in To and Cc, once each. */
+  to: Address[]
+  /** How many of them are in To and not in Cc. They come first. */
+  direct: number
+  subject: string
+  /** Whether it starts a conversation, so that its subject is worth keeping. */
+  opens: boolean
+  parent?: string
+  sent: boolean
+  sentAt: Date
+  text: string
+  /** Why it may be automatic. Doesn't count for somebody you wrote to. */
+  doubt?: string
+}
+
+export type MailOptions = {
+  book?: AddressBook
+  /** ISO 8601. */
+  since?: string
+  /** Also mail with more than ten people on it. */
+  groups?: boolean
+  /** Only people you wrote to yourself. */
+  answered?: boolean
+  /** Also shared addresses such as support@, and people whose mail looks automatic. */
+  wide?: boolean
+  /** Addresses you left out. */
+  without?: Set<string>
+  /** More addresses of your own. */
+  me?: string[]
+}
+
+const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1)
+
+/**
+ * Collects mails from any mail program and decides whom they are a conversation with. First everything is read, because only then
+ * is it known who you wrote to.
+ */
+export class Mailbox {
+  readonly #found: Found[] = []
+  readonly #seen = new Set<string>()
+  readonly #own = new Map<string, number>()
+  readonly #authors = new Map<string, string>()
+  readonly skipped: Record<string, number> = {}
+  /** Kinds of files, by the first half of their type. */
+  readonly attachments: Record<string, number> = {}
+  total = 0
+
+  /** Hashes of every mail that was seen, also of those left out. */
+  get ids(): ReadonlySet<string> {
+    return this.#seen
+  }
+
+  #skip(reason: string) {
+    this.skipped[reason] = (this.skipped[reason] ?? 0) + 1
+  }
+
+  /** Throws nothing: a broken mail is counted and left out. */
+  add(mail: Mail, receivedAt: Date, place: Place) {
+    this.total++
+    const id = mailId(mail)
+    if (this.#seen.has(id)) return this.#skip('the same mail again')
+    this.#seen.add(id)
+    if (place.leftOut) return this.#skip({ spam: 'spam', trash: 'in the trash', draft: 'draft' }[place.leftOut])
+    const [from] = mail.addresses('from')
+    if (!from) return this.#skip('no readable sender')
+    if (place.sent) count(this.#own, canonical(from.email))
+    this.#authors.set(id, canonical(from.email))
+    const machine = machineMade(mail)
+    if (machine) return this.#skip(machine)
+    if (isMachine(from.email) && !place.sent) return this.#skip('from an address nobody reads (no-reply)')
+
+    const body = mail.body()
+    if (body.types.has('text/calendar') || body.types.has('application/ics')) return this.#skip('calendar invitation')
+    if (body.types.has('multipart/encrypted') || body.types.has('application/pkcs7-mime') || body.types.has('application/x-pkcs7-mime')) return this.#skip('encrypted')
+    const letter = letterText(body)
+    const subject = mail.text('subject')
+    // Before anything is cut away, because the telling words may be in what gets cut.
+    if (isSensitiveMail(`${subject}\n${letter.text}`)) return this.#skip('security code, bank, health or other sensitive mail')
+    if (!letter.text) return this.#skip(letter.forwarded || IS_FORWARD.test(subject) ? 'only forwarded something' : 'no text of its own')
+
+    const direct = mail.addresses('to')
+    const seen = new Set<string>()
+    const to = [...direct, ...mail.addresses('cc')].filter((a) => !seen.has(canonical(a.email)) && seen.add(canonical(a.email)))
+    const parent = /<[^<>]+>/.exec(mail.get('in-reply-to') ?? '')?.[0] ?? /<[^<>]+>\s*$/.exec(mail.get('references') ?? '')?.[0]
+    const whole = `${body.plain ?? ''}\n${body.html ?? ''}`
+    const doubt = place.automatic ? 'sorted as promotion, update or the like'
+      : hasTracedReturn(mail) || UNSUBSCRIBE.test(whole.slice(0, 300_000)) ? 'looks automatic, and you never wrote to them'
+      : undefined
+    const written = new Date(mail.get('date') ?? '')
+    // The date is up to the sender's computer. If it is far from when the mail came in, that one is right.
+    const sentAt = Math.abs(written.getTime() - receivedAt.getTime()) < 7 * DAY_MS ? written : Number.isNaN(receivedAt.getTime()) ? written : receivedAt
+    if (Number.isNaN(sentAt.getTime())) return this.#skip('unreadable date')
+    for (const type of body.attachments) {
+      const kind = type.split('/')[0]
+      this.attachments[kind] = (this.attachments[kind] ?? 0) + 1
+    }
+    this.#found.push({
+      id, from, to, direct: Math.min(direct.length, to.length), subject, opens: !parent && !IS_REPLY.test(subject),
+      parent: parent && createHash('sha256').update(parent.slice(1, -1).replace(/\s+/g, '')).digest('base64url').slice(0, 24),
+      sent: place.sent === true, sentAt, text: letter.text, doubt,
+    })
+  }
+
+  /** Your own addresses: those on mail you sent. */
+  own(more: string[] = []) {
+    return new Set([...this.#own.keys(), ...more.map((e) => canonical(e.trim().toLowerCase()))])
+  }
+
+  toBatch(app: string, source: string, options: MailOptions = {}): DeviceBatch {
+    const { book, since, groups, answered, wide, without } = options
+    const batch = emptyDeviceBatch()
+    batch.skipped = { ...this.skipped }
+    const own = this.own(options.me)
+    const isOwn = (a: Address) => own.has(canonical(a.email))
+    const mine = (m: Found) => m.sent || isOwn(m.from)
+
+    const wroteTo = new Set<string>()
+    const shapes = new Map<string, number>()
+    const received = new Map<string, number>()
+    for (const m of this.#found) {
+      if (mine(m)) {
+        if (m.to.length <= MAX_PEOPLE) for (const a of m.to) if (!isMachine(a.email)) wroteTo.add(canonical(a.email))
+      } else {
+        const from = canonical(m.from.email)
+        count(received, from)
+        if (m.opens) count(shapes, `${from}\n${shape(m.subject)}`)
+        count(shapes, `${from}\n\n${shape(m.text)}`)
+      }
+    }
+
+    /** By the name they use themselves most often, not the one somebody else has for them. */
+    const names = new Map<string, Map<string, number>>()
+    const nameOf = (a: Address, weight: number) => {
+      if (!a.name || a.name.includes('@')) return
+      const key = canonical(a.email)
+      const known = names.get(key) ?? new Map<string, number>()
+      names.set(key, known.set(a.name, (known.get(a.name) ?? 0) + weight))
+    }
+
+    /** Whom a mail is a conversation with, or why it is not one. */
+    const partner = (m: Found): { with: Address } | { reason: string } => {
+      const others = m.to.filter((a) => !isOwn(a))
+      if (mine(m)) {
+        if (!others.length) return { reason: 'from you to yourself' }
+        if (m.to.length > MAX_PEOPLE && !groups) return { reason: 'to more than ten people (see --groups)' }
+        // Written to one person, whoever else gets a copy: the only one, the one who is answered, or the only one in To.
+        const answeredTo = m.parent && this.#authors.get(m.parent)
+        const first = m.to.slice(0, m.direct).filter((a) => !isOwn(a))
+        const to = others.length === 1 ? others[0] : others.find((a) => canonical(a.email) === answeredTo) ?? (first.length === 1 ? first[0] : undefined)
+        if (!to) return { reason: 'from you to several people at once' }
+        if (isMachine(to.email)) return { reason: 'from you to an automatic address' }
+        if (!wide && isRole(to.email)) return { reason: 'with a shared address like support@ (see --wide)' }
+        return { with: to }
+      }
+      const from = canonical(m.from.email)
+      const known = wroteTo.has(from)
+      if (!wide && isRole(from)) return { reason: 'with a shared address like support@ (see --wide)' }
+      if (!known) {
+        if (answered) return { reason: 'from somebody you never wrote to (--answered)' }
+        if (!wide && m.doubt) return { reason: m.doubt }
+        if (!wide && (shapes.get(`${from}\n${shape(m.subject)}`)! >= REPEATS || shapes.get(`${from}\n\n${shape(m.text)}`)! >= REPEATS)) return { reason: 'looks automatic, and you never wrote to them' }
+        if (others.length === m.to.length) return { reason: 'not addressed to you, by somebody you never wrote to' }
+      }
+      if (m.to.length > MAX_PEOPLE && !(groups && known)) return { reason: 'to more than ten people (see --groups)' }
+      return { with: m.from }
+    }
+
+    const kept: { m: Found; id: string; others: number }[] = []
+    const totals = new Map<string, number>()
+    const emails = new Map<string, string>()
+    for (const m of this.#found) {
+      nameOf(m.from, 100)
+      for (const a of m.to) nameOf(a, 1)
+      const found = partner(m)
+      if ('reason' in found) {
+        skip(batch, found.reason)
+        continue
+      }
+      const id = canonical(found.with.email)
+      count(totals, id)
+      if (without?.has(id)) skip(batch, 'in a chat you left out')
+      else if (since && m.sentAt.toISOString() < since) skip(batch, 'older than --since')
+      else {
+        if (!emails.has(id)) emails.set(id, found.with.email)
+        kept.push({ m, id, others: m.to.filter((a) => !isOwn(a) && canonical(a.email) !== id).length })
+      }
+    }
+
+    const nameFor = (id: string) => {
+      const said = [...(names.get(id) ?? [])].sort((a, b) => b[1] - a[1]).map(([name]) => name)
+      return nameFrom(id, book?.find(id)?.name, ...said)
+    }
+    for (const [id, email] of emails) {
+      const contact = book?.find(id) ?? book?.find(email)
+      const name = nameFor(id)
+      batch.people.push({ source, id, name, company: contact?.company, role: contact?.role, email, phones: [], emails: [...new Set([email, id])] })
+      const maybe = contact ? undefined : book?.maybe(name)
+      if (maybe) batch.maybeSame.push({ id, contact: maybe.id, name })
+    }
+    for (const { m, id, others } of kept) {
+      // Only what the mail itself says goes into its text, so that it is the same in every export.
+      const head = [m.opens && m.subject ? `Subject: ${m.subject.slice(0, 300)}` : '', others ? `(also to ${others} ${others === 1 ? 'other person' : 'others'})` : ''].filter(Boolean).join('\n')
+      batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: head ? `${head}\n\n${m.text}` : m.text, sentAt: m.sentAt.toISOString() })
+    }
+    batch.chats = [...totals].map(([id, messages]) => ({ id, name: nameFor(id), group: false, messages }))
+    checkDates(app, batch.messages)
+    return batch
+  }
+}
