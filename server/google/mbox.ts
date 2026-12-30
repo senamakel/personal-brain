@@ -1,3 +1,5 @@
+import { DeviceError } from '../device/snapshot.ts'
+
 /** Larger than any mail Gmail accepts. Of a bigger one only the start is read, which is where the text is. */
 const MAX_MESSAGE = 64 * 1024 * 1024
 /**
@@ -41,7 +43,7 @@ export async function* readMbox(pieces: AsyncIterable<Buffer> | Iterable<Buffer>
     buffer = buffer.length ? Buffer.concat([buffer, piece]) : piece
     if (!started) {
       if (buffer.length < LINE_BYTES) continue
-      if (!isSeparator(buffer, 0)) throw new Error('This is not an mbox file')
+      if (!isSeparator(buffer, 0)) throw new DeviceError('This is not a file with mail in the mbox format.')
       started = true
     }
     for (;;) {
@@ -69,7 +71,7 @@ export async function* readMbox(pieces: AsyncIterable<Buffer> | Iterable<Buffer>
     }
   }
   if (!started && buffer.length) {
-    if (!isSeparator(buffer, 0)) throw new Error('This is not an mbox file')
+    if (!isSeparator(buffer, 0)) throw new DeviceError('This is not a file with mail in the mbox format.')
     started = true
   }
   // What was left for "the next piece".

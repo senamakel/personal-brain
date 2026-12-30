@@ -101,6 +101,7 @@ export const SOURCES: Record<string, { name: string; logo: ReactNode }> = {
   gmail: { name: 'Gmail', logo: <Gmail /> },
   google: { name: 'Google', logo: google },
   'google-contacts': { name: 'Google Contacts', logo: google },
+  'google-chat': { name: 'Google Chat', logo: google },
   'google-calendar': {
     name: 'Google Calendar',
     logo: (

@@ -1,0 +1,119 @@
+import { homedir } from 'node:os'
+import { join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { bookOf, chatList, choicesPath, howToImport, leftOut, report, toJsonl, writePrivate } from '../device/cli.ts'
+import { addressBook, type AddressBook } from '../device/people.ts'
+import { DeviceError, deviceDir } from '../device/snapshot.ts'
+import type { Contact, DeviceBatch } from '../device/types.ts'
+import { readGoogleChat } from './chat.ts'
+import { readCards, readGoogleContacts } from './contacts.ts'
+import { readGmail } from './gmail.ts'
+import { canonical } from './mail.ts'
+import { openTakeout } from './takeout.ts'
+
+const LABELS: Record<string, string> = { gmail: 'Gmail', 'google-contacts': 'Google Contacts', 'google-chat': 'Google Chat' }
+const NAMES = Object.keys(LABELS)
+
+const USAGE = `Usage: pnpm ingest:google <folder> [source...] [options]
+
+Reads the files you downloaded from Google Takeout and writes data/device/<source>.jsonl, which "pnpm ingest" then
+imports. It never changes them, unpacks nothing to the disk, doesn't open your database and uses no network.
+
+  folder          With the .zip and .mbox files, as they came from Google
+  source          ${NAMES.join(', ')} (all if you name none)
+  --dry-run       Only count: writes no file
+  --since <date>  Leave out messages before this day, such as 2025-01-01
+  --answered      Only mail with people you wrote to yourself
+  --wide          Also shared addresses such as support@, mail that looks automatic but isn't marked as
+                  such, and addresses Google saved by itself. Newsletters and mailing lists stay out
+  --groups        Also mail to more than ten people, and what people you know wrote in chat groups
+  --me <address>  Another address of your own. The one you send from is found without this
+  --country <XX>  Where phone numbers without a country code are from, such as DE
+  --choose        Write a list of the people, to mark the ones you want to leave out
+
+Delete the exported files with "pnpm ingest:device --clean".`
+
+const n = (value: number) => value.toLocaleString('en')
+export const idsPath = (dir: string) => join(dir, 'gmail-ids.txt')
+
+/** Google's own address book first, then the one on this Mac. Also finds a Gmail address that is written with other dots. */
+function bothBooks(contacts: Contact[], mac?: AddressBook): AddressBook {
+  const google = addressBook(contacts.map((c) => ({ ...c, emails: [...new Set([...c.emails, ...c.emails.map(canonical)])] })))
+  return {
+    size: google.size + (mac?.size ?? 0),
+    has: (handle) => google.has(handle) || !!mac?.has(handle),
+    find: (handle) => google.find(handle) ?? mac?.find(handle),
+    maybe: (name) => google.maybe(name) ?? mac?.maybe(name),
+  }
+}
+
+export async function main(args: string[], home = homedir(), dir = deviceDir()) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      'dry-run': { type: 'boolean' }, answered: { type: 'boolean' }, wide: { type: 'boolean' }, groups: { type: 'boolean' }, choose: { type: 'boolean' },
+      since: { type: 'string' }, country: { type: 'string' }, me: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' },
+    },
+  })
+  const [folder, ...names] = positionals
+  if (values.help || !folder) return console.log(USAGE)
+  if (values.since && !(/^\d{4}-\d\d-\d\d$/.test(values.since) && !Number.isNaN(Date.parse(values.since)))) throw new DeviceError('Write --since as a date, such as 2025-01-01')
+  if (values.country && !/^[A-Z]{2}$/.test(values.country)) throw new DeviceError('Write --country as two capital letters, such as DE')
+  if (values.me?.some((a) => !/^[^\s@]+@[^\s@]+$/.test(a))) throw new DeviceError('Write --me as an email address')
+  const unknown = names.find((name) => !NAMES.includes(name))
+  if (unknown) throw new DeviceError(`Unknown source "${unknown}". There is ${NAMES.join(', ')}.`)
+
+  const takeout = openTakeout(folder)
+  const there: Record<string, boolean> = { gmail: takeout.mboxes.length > 0, 'google-contacts': takeout.contacts.length > 0, 'google-chat': takeout.chat.length > 0 }
+  const missing = names.find((name) => !there[name])
+  if (missing) throw new DeviceError(`There is nothing from ${LABELS[missing]} in this export.`)
+  const chosen = names.length ? NAMES.filter((name) => names.includes(name)) : NAMES.filter((name) => there[name])
+
+  const { since, country, groups, wide, answered, me } = values
+  const cards = readCards(takeout.contacts, country).contacts
+  const book = chosen.some((name) => name !== 'google-contacts') ? bothBooks(cards.filter((c) => c.name), bookOf({ home, dir, country })) : undefined
+  const written: string[] = []
+  const finish = (source: string, batch: DeviceBatch) => {
+    if (values.choose) {
+      if (!batch.chats.length) return
+      writePrivate(choicesPath(dir, source), chatList(batch.chats, leftOut(dir, source)))
+      return console.log(`Open ${relative(process.cwd(), choicesPath(dir, source))} and put a "-" in front of everybody you want to leave out.`)
+    }
+    report({ label: LABELS[source] }, batch)
+    if (values['dry-run']) return
+    writePrivate(join(dir, `${source}.jsonl`), toJsonl(batch))
+    if (batch.maybeSame.length) writePrivate(join(dir, `${source}-maybe-same.json`), JSON.stringify(batch.maybeSame, null, 2))
+    written.push(`data/device/${source}.jsonl`)
+  }
+
+  if (chosen.includes('google-contacts')) finish('google-contacts', readGoogleContacts(takeout.contacts, { country, wide }).batch)
+  const own = new Set(me?.map((a) => canonical(a.toLowerCase())))
+  if (chosen.includes('gmail')) {
+    const start = performance.now()
+    const box = await readGmail(takeout.mboxes, (share) => {
+      if (process.stderr.isTTY) process.stderr.write(`\rReading mail: ${Math.round(share * 100)}%`)
+    })
+    if (process.stderr.isTTY) process.stderr.write('\r\x1b[K')
+    for (const address of box.own(me)) own.add(address)
+    finish('gmail', box.toBatch('Gmail', 'gmail', { book, since, groups, wide, answered, me, without: leftOut(dir, 'gmail') }))
+    if (!values.choose) {
+      const files = Object.entries(box.attachments).sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${n(count)} ${kind}`)
+      console.log(`  read ${n(box.total)} mails in ${Math.round((performance.now() - start) / 1000)} seconds; ${n(box.own(me).size)} of the addresses are yours`)
+      if (files.length) console.log(`  attached files, not opened: ${files.join(', ')}`)
+      // So that "pnpm ingest:device apple-mail" can leave out what is in here. Only hashes.
+      if (!values['dry-run']) writePrivate(idsPath(dir), `${[...box.ids].join('\n')}\n`)
+    }
+  }
+  if (chosen.includes('google-chat')) finish('google-chat', readGoogleChat(takeout.chat, own, { home, dir, since, country, groups, book, without: leftOut(dir, 'google-chat') }))
+  if (written.length) howToImport(written)
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).catch((err) => {
+    // A stack trace or a value from a mail could show something private.
+    console.error(err instanceof DeviceError || (err as NodeJS.ErrnoException)?.code?.startsWith('ERR_PARSE_ARGS') ? err.message : `Something went wrong that this command doesn't know (${err instanceof Error ? err.name : 'error'}).`)
+    process.exitCode = 1
+  })
+}

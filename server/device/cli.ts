@@ -104,7 +104,7 @@ export function toJsonl(batch: DeviceBatch) {
   return lines.map((line) => JSON.stringify(line)).join('\n') + '\n'
 }
 
-const choicesPath = (dir: string, source: string) => join(dir, `${source}-chats.txt`)
+export const choicesPath = (dir: string, source: string) => join(dir, `${source}-chats.txt`)
 /** Chats marked with "-". They stay left out until you change the file. */
 export function leftOut(dir: string, source: string) {
   const path = choicesPath(dir, source)
@@ -130,7 +130,7 @@ export function rehearse(batch: DeviceBatch) {
   }
 }
 
-function report(source: DeviceSource, batch: DeviceBatch) {
+export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch) {
   const { people, messages, notes, llm, documents } = rehearse(batch)
   const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt)].sort()
   const mine = batch.messages.filter((m) => m.fromMe)
@@ -157,7 +157,7 @@ function clean(dir: string) {
 }
 
 /** Your address book makes names better, but the other sources also work without it. */
-function bookOf(options: ReadOptions): AddressBook | undefined {
+export function bookOf(options: ReadOptions): AddressBook | undefined {
   try {
     return addressBook(readContacts(options).contacts)
   } catch (err) {
@@ -212,6 +212,10 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     written.push(`data/device/${source.name}.jsonl`)
   }
   if (!written.length) return
+  howToImport(written)
+}
+
+export function howToImport(written: string[]) {
   console.log('\nExported. To import with Docker running, without sending anything to a model:')
   for (const path of written) console.log(`  docker compose run --rm ingest ${path} --no-llm`)
   console.log('Without Docker, use "pnpm ingest" instead of "docker compose run --rm ingest".\nAfterwards delete the exported files: pnpm ingest:device --clean')
