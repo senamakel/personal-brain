@@ -352,6 +352,7 @@ export class Mailbox {
       batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: [head, ends.get(m) ?? m.text].filter(Boolean).join('\n\n'), sentAt: m.sentAt.toISOString() })
     }
     batch.chats = [...totals].map(([id, messages]) => ({ id, name: nameFor(id), group: false, messages }))
+    batch.own = [...own]
     checkDates(app, batch.messages)
     return batch
   }

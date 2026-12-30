@@ -2,14 +2,15 @@ import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { bookOf, chatList, choicesPath, howToImport, leftOut, report, toJsonl, writePrivate } from '../device/cli.ts'
+import { bookOf, chatList, choicesPath, howToImport, leftOut, report, toJsonl } from '../device/cli.ts'
 import { addressBook, type AddressBook } from '../device/people.ts'
-import { DeviceError, deviceDir } from '../device/snapshot.ts'
+import { DeviceError, deviceDir, writePrivate } from '../device/snapshot.ts'
 import type { Contact, DeviceBatch } from '../device/types.ts'
 import { readGoogleChat } from './chat.ts'
 import { readCards, readGoogleContacts } from './contacts.ts'
 import { readGmail } from './gmail.ts'
 import { canonical } from '../mail/mailbox.ts'
+import { addMyAddresses, myAddresses } from '../mail/own.ts'
 import { openTakeout } from './takeout.ts'
 
 const LABELS: Record<string, string> = { gmail: 'Gmail', 'google-contacts': 'Google Contacts', 'google-chat': 'Google Chat' }
@@ -71,7 +72,8 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
   if (missing) throw new DeviceError(`There is nothing from ${LABELS[missing]} in this export.`)
   const chosen = names.length ? NAMES.filter((name) => names.includes(name)) : NAMES.filter((name) => there[name])
 
-  const { since, country, groups, wide, answered, me } = values
+  const { since, country, groups, wide, answered } = values
+  const me = [...(values.me ?? []), ...myAddresses(dir)]
   const cards = readCards(takeout.contacts, country).contacts
   const book = chosen.some((name) => name !== 'google-contacts') ? bothBooks(cards.filter((c) => c.name), bookOf({ home, dir, country })) : undefined
   const written: string[] = []
@@ -85,11 +87,12 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
     if (values['dry-run']) return
     writePrivate(join(dir, `${source}.jsonl`), toJsonl(batch))
     if (batch.maybeSame.length) writePrivate(join(dir, `${source}-maybe-same.json`), JSON.stringify(batch.maybeSame, null, 2))
+    if (batch.own) addMyAddresses(dir, batch.own)
     written.push(`data/device/${source}.jsonl`)
   }
 
   if (chosen.includes('google-contacts')) finish('google-contacts', readGoogleContacts(takeout.contacts, { country, wide }).batch)
-  const own = new Set(me?.map((a) => canonical(a.toLowerCase())))
+  const own = new Set(me.map((a) => canonical(a.toLowerCase())))
   if (chosen.includes('gmail')) {
     const start = performance.now()
     const box = await readGmail(takeout.mboxes, (share) => {

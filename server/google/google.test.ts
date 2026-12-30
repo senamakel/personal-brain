@@ -425,6 +425,14 @@ test('exports privately, imports, and running it again adds nothing', async () =
   expect(db.prepare("SELECT source, name, company FROM people WHERE email = 'ada@orbit.example' ORDER BY 1").all()).toEqual(['gmail', 'google-chat', 'google-contacts'].map((source) => ({ source, name: 'Ada Example', company: 'Orbit, Inc' })))
   db.close()
 })
+test('remembers your addresses from every account', async () => {
+  const [folder, out] = [takeout(), join(dir, 'device')]
+  mkdirSync(out)
+  writeFileSync(join(out, 'my-addresses.txt'), '# mine\nAda@orbit.example\n')
+  await main([folder, 'gmail'], dir, out)
+  expect(printed.join('\n')).toContain('left out 2: from you to yourself')
+  expect(readFileSync(join(out, 'my-addresses.txt'), 'utf8').split('\n')).toEqual(expect.arrayContaining(['ada@orbit.example', ME]))
+})
 test('respects the list of people to leave out', async () => {
   const [folder, out] = [takeout(), join(dir, 'device')]
   await main([folder, 'gmail', '--choose'], dir, out)

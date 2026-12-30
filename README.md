@@ -105,7 +105,9 @@ model call and a Usage page that adds up the cost.
 | LinkedIn | Ready |
 | Telegram | Ready |
 | Anything you can turn into JSONL | Ready |
-| WhatsApp, Google, Twitter / X | Planned |
+| Gmail, Google Contacts and Google Chat | Ready |
+| Contacts, WhatsApp, Messages, Mail and Apple Notes on a Mac | Ready |
+| Twitter / X | Planned |
 
 ## How it works
 

@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,8 +6,9 @@ import { parseArgs } from 'node:util'
 import { openDb } from '../db.ts'
 import { buildDocuments } from '../documents/build.ts'
 import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
+import { addMyAddresses } from '../mail/own.ts'
 import { addressBook, type AddressBook } from './people.ts'
-import { DeviceError, deviceDir, NoAccess, privateDir, removeOldCopies } from './snapshot.ts'
+import { DeviceError, deviceDir, NoAccess, removeOldCopies, writePrivate } from './snapshot.ts'
 import { readContacts } from './sources/contacts.ts'
 import { appleMail } from './sources/apple-mail.ts'
 import { deviceSources as SOURCES } from './sources/index.ts'
@@ -86,16 +87,6 @@ function list(options: ReadOptions) {
   const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => (i === 6 ? 0 : r[i].length))))
   for (const r of rows) console.log(r.map((cell, i) => (i === 1 || i === 2 || i === 3 ? cell.padStart(widths[i]) : cell.padEnd(widths[i]))).join('  ').trimEnd())
   if (denied) console.log(`\n${permissionHelp()}`)
-}
-
-/** Written next to the real name first, so that a half-written file is never imported. */
-export function writePrivate(path: string, content: string) {
-  privateDir(resolve(path, '..'))
-  const temporary = `${path}.writing`
-  rmSync(temporary, { force: true })
-  writeFileSync(temporary, content, { mode: 0o600, flag: 'wx' })
-  chmodSync(temporary, 0o600)
-  renameSync(temporary, path)
 }
 
 export function toJsonl(batch: DeviceBatch) {
@@ -212,6 +203,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     const path = join(dir, `${source.name}.jsonl`)
     writePrivate(path, toJsonl(batch))
     if (batch.maybeSame.length) writePrivate(join(dir, `${source.name}-maybe-same.json`), JSON.stringify(batch.maybeSame, null, 2))
+    if (batch.own && addMyAddresses(dir, batch.own)) console.log('  Found addresses of yours. If you also export Gmail, run "pnpm ingest:google" again, so that they are not taken for other people.')
     written.push(`data/device/${source.name}.jsonl`)
   }
   if (!written.length) return

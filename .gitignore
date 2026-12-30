@@ -69,3 +69,8 @@ Profile.csv
 *LinkedInDataExport*
 ChatExport_*
 DataExport_*
+*.mbox
+*.emlx
+*.vcf
+takeout-*.zip
+/Takeout/

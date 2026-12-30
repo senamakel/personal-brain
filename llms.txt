@@ -45,6 +45,10 @@ Ask which of these they want. Docker only sees files in `data/`, so exports go t
 | WhatsApp on this Mac | device export: `whatsapp` | `data/device/whatsapp.jsonl` |
 | Messages on this Mac | device export: `imessage` | `data/device/imessage.jsonl` |
 | Apple Notes on this Mac | device export: `apple-notes` (stays private, no model sees it) | `data/device/apple-notes.jsonl` |
+| Mail on this Mac | device export: `apple-mail`, after Gmail if they want both | `data/device/apple-mail.jsonl` |
+| Gmail | [Google Takeout](https://takeout.google.com), then `pnpm ingest:google <folder> gmail`, on the Mac like a device export | `data/device/gmail.jsonl` |
+| Google Contacts | the same with `google-contacts` | `data/device/google-contacts.jsonl` |
+| Google Chat | the same with `google-chat` | `data/device/google-chat.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | `data/<name>.jsonl` |
 
 **Device export:** the user runs `pnpm ingest:device` themselves, on the Mac, not in Docker. In Claude Code they can type `!` before a command.
@@ -110,4 +114,5 @@ docker compose run --rm --entrypoint node ingest -e "import('./server/db.ts').th
 
 - [Guide](https://raw.githubusercontent.com/senamakel/superbrain/main/docs/guide.md): importing, models, costs, privacy, stopping and starting
 - [Data on this Mac](https://raw.githubusercontent.com/senamakel/superbrain/main/docs/device.md): what the device export reads, and how to leave out chats
+- [Mail and Google](https://raw.githubusercontent.com/senamakel/superbrain/main/docs/google.md): what is read from Gmail, Google and Apple Mail, and what is left out
 - [AGENTS.md](https://raw.githubusercontent.com/senamakel/superbrain/main/AGENTS.md): how to work with the data afterwards

@@ -34,6 +34,8 @@ export type DeviceBatch = Batch & {
   chats: Chat[]
   /** Pairs with the same full name and nothing else in common. */
   maybeSame: { id: string; contact: string; name: string }[]
+  /** Mail: the addresses that are yours. */
+  own?: string[]
 }
 export const emptyDeviceBatch = (): DeviceBatch => ({ people: [], messages: [], notes: [], skipped: {}, chats: [], maybeSame: [] })
 

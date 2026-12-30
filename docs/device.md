@@ -28,6 +28,7 @@ You can switch it off again after the export.
 | `contacts` | `Application Support/AddressBook` and its `Sources` | name, company, role, phone numbers, emails | your own card, postal addresses, birthdays, notes, photos, relatives, links, groups |
 | `whatsapp` | `Group Containers/group.net.whatsapp.WhatsApp.shared`: `ChatStorage`, `ContactsV2`, `LID` | text and captions in direct chats | media, calls, reactions, deleted messages, channels, status, bots, hidden chats |
 | `imessage` | `Messages/chat.db` | text in direct chats | companies and short numbers, spam, unknown numbers you never answered, reactions, deleted messages |
+| `apple-mail` | `Mail`: the index and the mails | text of mails with people, see [Mail](google.md) | newsletters, notifications, spam, trash, attached files, what is in your Gmail export |
 | `apple-notes` | `Group Containers/group.com.apple.notes/NoteStore.sqlite` | text of your own notes | locked and deleted notes, notes shared with others, attachments, drawings, tables |
 
 Birthdays stay out because the only place for them, a person's properties, is sent to models.
@@ -37,7 +38,7 @@ None of these databases is encrypted, so no key is needed.
 Keychain, and macOS gives that one only to Telegram's own programs, without a question you could say yes to. Export from
 Telegram Desktop as JSON instead (see the [guide](guide.md)). The ids are the ones Telegram uses, so exports don't add duplicates.
 
-`--list` also counts Calendar, Reminders and Calls and shows if Mail, iCloud Drive, LINE and Signal are there. They are not imported.
+`--list` also counts Calendar, Reminders and Calls and shows if iCloud Drive, LINE and Signal are there. They are not imported.
 
 ## Options
 
