@@ -44,3 +44,7 @@ export function whereItGoes(destinations: Destination[]) {
     warning: hosts ? `Goes to ${hosts}: ${names(of('remote'))}. That is neither this computer nor OpenRouter, so nobody here can promise that it isn’t kept or trained on.` : null,
   }
 }
+
+/** Adds or takes off your tag "private". Taking it off also opens a note that only waits for the next import. */
+export const setNotePrivate = (id: string, on: boolean) =>
+  useBrain.getState().change('mutation ($id: ID!, $on: Boolean!) { setNotePrivate(id: $id, on: $on) { id } }', { id, on })

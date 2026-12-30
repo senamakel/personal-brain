@@ -4,7 +4,7 @@ export type Taggable = 'PERSON' | 'INSIGHT' | 'NOTE' | 'GROUP'
 export type Scope = { name: string; people: number }
 export type Note = { id: string; kind: string; title: string; body: string; done: boolean; props: Props }
 /** From another app. Always private, and only for the notes page. */
-export type ImportedNote = Note & { scope: string; createdAt: string; copyId: string | null }
+export type ImportedNote = Note & { scope: string; createdAt: string; copyId: string | null; aiReads: boolean; privateBecause: 'TAG' | 'APP' | 'UNCHECKED' | 'TEXT' | null }
 /** In a list, without the whole text */
 export type NoteExcerpt = Omit<ImportedNote, 'body'> & { excerpt: string }
 export type NameCount = { name: string; count: number }

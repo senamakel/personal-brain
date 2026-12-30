@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import {
-  Calendar, Cloud, ContactRound, Database, FileJson, FlaskConical, ListTodo, Mail, MessageCircle, NotebookText, PenLine, Phone, type LucideIcon,
+  Calendar, Cloud, ContactRound, Database, FileJson, FlaskConical, FolderOpen, Lightbulb, ListTodo, Mail, MessageCircle, NotebookText, PenLine, Phone, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -102,6 +102,9 @@ export const SOURCES: Record<string, { name: string; logo: ReactNode }> = {
   google: { name: 'Google', logo: google },
   'google-contacts': { name: 'Google Contacts', logo: google },
   'google-chat': { name: 'Google Chat', logo: google },
+  // Not their logos: Lucide icons in a matching colour.
+  'google-keep': { name: 'Google Keep', logo: icon(Lightbulb, '#fbbc04') },
+  'google-drive': { name: 'Google Drive', logo: icon(FolderOpen, '#1ea362') },
   'google-calendar': {
     name: 'Google Calendar',
     logo: (

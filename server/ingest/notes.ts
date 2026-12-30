@@ -10,7 +10,8 @@ const TAG_PROPERTY = /^- \*\*(?:tags?|labels?):\*\* (.*)$/gim
 
 /** What the app itself says: tagged #private there, not tagged, or nobody can tell. */
 function privateInApp(n: NoteIn): 'app' | 'unchecked' | null {
-  if (n.private || (n.source === 'notion' && [...n.body.matchAll(TAG_PROPERTY)].some(([, tags]) => tags.split(',').some(isPrivateTag)))) return 'app'
+  // Labels in Keep are in the path, also in a file from before the reader looked at them.
+  if (n.private || (n.source === 'google-keep' && n.path?.split(/ \/ |, /).some(isPrivateTag)) || (n.source === 'notion' && [...n.body.matchAll(TAG_PROPERTY)].some(([, tags]) => tags.split(',').some(isPrivateTag)))) return 'app'
   return n.private === undefined && TAGS_APART.includes(n.source) ? 'unchecked' : null
 }
 

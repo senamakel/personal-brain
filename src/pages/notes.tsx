@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, Check, Lock } from 'lucide-react'
 import { FilterInput, PAGE_SIZE, Pager, usePage } from '@/components/filters'
 import { Markdown } from '@/components/markdown'
@@ -6,7 +6,10 @@ import { Answer, CARD, Chip, LINK, Note, PageHeader, ROW } from '@/components/pa
 import { WebLink } from '@/components/linked-text'
 import { PersonLink } from '@/components/person'
 import { SourceIcon, SourceLabel, sourceName } from '@/components/source-icon'
+import { CANT_CALL_BACK } from '@/components/ai-access'
+import { Switch } from '@/components/switch'
 import { Button } from '@/components/ui/button'
+import { setNotePrivate } from '@/lib/ai'
 import type { ImportedNote, NameCount, NoteExcerpt } from '@/lib/api'
 import { dayName, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
@@ -15,12 +18,12 @@ import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
 type Data = { importedNotes: { total: number; sources: NameCount[]; notes: NoteExcerpt[] } }
-const QUERY = `query ($search: String, $scope: String, $offset: Int, $limit: Int) {
-  importedNotes(search: $search, scope: $scope, offset: $offset, limit: $limit) {
-    total sources { name count } notes { id scope kind title excerpt done createdAt copyId props }
+const QUERY = `query ($search: String, $scope: String, $private: Boolean, $offset: Int, $limit: Int) {
+  importedNotes(search: $search, scope: $scope, private: $private, offset: $offset, limit: $limit) {
+    total sources { name count } notes { id scope kind title excerpt done createdAt copyId props aiReads privateBecause }
   }
 }`
-const ONE = 'query ($id: ID!) { note(id: $id) { id scope kind title body done createdAt copyId props people { id name: displayName source } } }'
+const ONE = 'query ($id: ID!) { note(id: $id) { id scope kind title body done createdAt copyId props aiReads privateBecause people { id name: displayName source } } }'
 
 type OpenNote = ImportedNote & { people: { id: string; name: string; source: string }[] }
 const text = (note: NoteExcerpt | ImportedNote, key: string) => (typeof note.props[key] === 'string' ? (note.props[key] as string) : null)
@@ -42,7 +45,8 @@ export function Notes() {
   const search = params.get('q') ?? ''
   const source = params.get('source')
   const open = params.get('note')
-  const query = useQuery<Data>(QUERY, { search, scope: source, offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE })
+  const kept = params.get('private') === '1'
+  const query = useQuery<Data>(QUERY, { search, scope: source, private: kept || null, offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE })
   const sources = query.data?.importedNotes.sources ?? []
   const nothing = query.data && sources.length === 0
 
@@ -51,7 +55,8 @@ export function Notes() {
       {/* On a phone an open note has the page to itself. */}
       <div className={cn('flex flex-col gap-2', open && 'max-lg:hidden')}>
         <PageHeader title="Notes from other apps">
-          What you wrote elsewhere, to look things up. <Lock aria-hidden className="inline size-3 align-baseline" /> All of it is private: no agent, chat or model ever sees it. Copy what matters now to{' '}
+          What you wrote elsewhere, to look things up. AI reads it only from apps you switched on under{' '}
+          <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-white/25')}>Sources</a>, and never a note with a <Lock aria-label="lock" className="inline size-3 align-baseline" />. Copy what matters now to{' '}
           <a href={hrefTo('world')} className={cn(LINK, 'underline decoration-white/25')}>My world</a>.
         </PageHeader>
         {!nothing && (
@@ -67,6 +72,7 @@ export function Notes() {
                 ))}
               </>
             )}
+            <Chip on={kept} onClick={() => setParams({ private: kept ? null : '1', page: null, note: null })}><Lock aria-hidden className="size-3" /> Kept from AI</Chip>
             {query.data && <p role="status" className="ml-auto text-sm text-muted-foreground tabular-nums">{plural(query.data.importedNotes.total, 'note')}</p>}
           </div>
         )}
@@ -75,7 +81,7 @@ export function Notes() {
         <div className={cn(CARD, 'flex flex-col gap-1 p-5')}>
           <h2 className="text-sm font-semibold">No notes yet</h2>
           <Note>
-            Notion, Apple Notes and Reminders from this Mac show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>Sources</a>.
+            Notion, Apple Notes, Reminders, and Google Keep and Drive show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>Sources</a>.
           </Note>
         </div>
       ) : (
@@ -84,7 +90,7 @@ export function Notes() {
             <Answer query={query}>
               {({ importedNotes: { total, notes } }) => (
                 <>
-                  {total === 0 && <div className="p-5"><Note>No note has all of these words.</Note></div>}
+                  {total === 0 && <div className="p-5"><Note>{search ? 'No note has all of these words.' : 'There are none.'}</Note></div>}
                   <ul>
                     {notes.map((n) => (
                       <li key={n.id} className="border-t border-white/[0.05] first:border-t-0">
@@ -96,6 +102,7 @@ export function Notes() {
                               {[details(n), preview(n)].filter(Boolean).join(' · ')}
                             </span>
                           </span>
+                          {n.privateBecause && <Lock aria-label="Kept away from AI" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
                           {n.copyId && <Check aria-label="In My world" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
                         </a>
                       </li>
@@ -138,7 +145,6 @@ const Open = ({ note }: { note: OpenNote }) => (
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span><SourceLabel source={note.scope} /></span>
         <span className="first-letter:uppercase">{details(note)}</span>
-        <span className="flex items-center gap-1.5 text-foreground"><Lock aria-hidden className="size-3" /> Private, never sent to a model</span>
         {text(note, 'url')?.startsWith('https://') && <WebLink href={text(note, 'url')!}>Open in {sourceName(note.scope)}</WebLink>}
       </p>
       {note.people.length > 0 && (
@@ -149,9 +155,37 @@ const Open = ({ note }: { note: OpenNote }) => (
       {note.props.partial === true && <Note>Some of this page is missing here, because it could not be read. The rest is in {sourceName(note.scope)}.</Note>}
     </header>
     {note.body ? <Markdown>{note.body}</Markdown> : <Note>There is nothing more in it than the title.</Note>}
+    <NoteAccess note={note} />
     <CopyToWorld note={note} />
   </article>
 )
+
+const KEPT = {
+  TAG: 'No model reads this note.',
+  UNCHECKED: 'No model reads this note, because nobody can tell yet whether it is tagged #private in the app. The next import does. Switch this off to let AI read it before that.',
+  APP: 'It is tagged #private in the app, so no model reads it. Take the tag off there and import again.',
+  TEXT: 'It says #private in its text or title, or where it is, so no model reads it. Change that in the app and import again.',
+}
+/** The switch of one note, on top of the one its app has. */
+function NoteAccess({ note }: { note: ImportedNote }) {
+  const id = useId()
+  const why = note.privateBecause
+  return (
+    <section className="flex items-start gap-3 border border-white/[0.07] p-3">
+      <Switch id={id} checked={why !== null} disabled={why === 'APP' || why === 'TEXT'} onCheckedChange={(on) => void setNotePrivate(note.id, on)} className="mt-0.5" />
+      <div className="flex min-w-0 flex-col gap-1.5 text-xs text-pretty text-muted-foreground">
+        <label htmlFor={id} className="flex w-fit cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground">
+          {why && <Lock aria-hidden className="size-3" />} Keep away from AI
+        </label>
+        <p>
+          {why ? KEPT[why] : note.aiReads ? <>AI may read this note. {CANT_CALL_BACK}</> : (
+            <>No model reads it now, because <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-white/25')}>{sourceName(note.scope)}</a> is switched off. This keeps it private even if you turn that on.</>
+          )}
+        </p>
+      </div>
+    </section>
+  )
+}
 
 /** Asks what the copy is for, because an open note in My world goes to the models with every job. */
 function CopyToWorld({ note }: { note: ImportedNote }) {
@@ -173,7 +207,7 @@ function CopyToWorld({ note }: { note: ImportedNote }) {
     <div className="flex flex-col items-start gap-3 border-t border-white/[0.07] pt-4">
       {asking ? (
         <div role="group" aria-label="Copy to My world" className="flex flex-col gap-3">
-          <Note>May the agents read the copy? If so, its whole text is sent to a model each time they look for something. This note itself stays private either way.</Note>
+          <Note>May the agents read the copy? If so, its whole text is sent to a model each time they look for something. Whether AI reads this note itself doesn't change.</Note>
           <div className="flex flex-wrap gap-2">
             <Button autoFocus size="sm" disabled={busy} onClick={() => void copy(false)}><Lock /> No, keep it private</Button>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void copy(true)}>Yes, let them read it</Button>

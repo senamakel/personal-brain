@@ -321,10 +321,12 @@ test('the SQL tool reads safe columns and nothing else', async () => {
   const sql = (text: string) => runSql(db, text, signal)
   expect((await sql('SELECT count(*) AS n FROM people WHERE talked_to')).rows).toEqual([[1]])
   for (const bad of [
-    'DELETE FROM people', "UPDATE people SET name = 'x'", "ATTACH 'other.db' AS other", 'PRAGMA table_info(people)', 'SELECT body FROM messages', 'SELECT * FROM notes', 'SELECT * FROM chat_messages',
-    "SELECT load_extension('x')", "SELECT writefile('x', 'y')", 'SELECT * FROM brain.notes', 'SELECT * FROM main.notes', 'WITH people AS (SELECT * FROM notes) SELECT * FROM people',
+    'DELETE FROM people', "UPDATE people SET name = 'x'", "ATTACH 'other.db' AS other", 'PRAGMA table_info(people)', 'SELECT body FROM messages', 'SELECT body FROM notes', 'SELECT props FROM notes', 'SELECT * FROM chat_messages',
+    "SELECT load_extension('x')", "SELECT writefile('x', 'y')", 'SELECT * FROM brain.notes', 'SELECT body FROM main.notes', 'WITH people AS (SELECT body FROM notes) SELECT * FROM people',
     "SELECT value FROM facts WHERE kind = 'email' UNION SELECT body FROM notes",
   ]) await expect(sql(bad), bad).rejects.toThrow()
+  // No imported ones here, and never those of My world.
+  expect((await sql('SELECT * FROM notes')).rows).toEqual([])
   expect((await sql("SELECT count(*) FROM facts WHERE kind = 'email'")).rows).toEqual([[0]])
   expect(db.prepare('SELECT count(*) AS n FROM people').get()).toEqual({ n: 5 })
   await expect(runSql(db, 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n', signal, 300)).rejects.toThrow()

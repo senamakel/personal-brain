@@ -13,6 +13,7 @@ import { claim, countJobs, enqueueExisting, enqueueFor, finish } from '../agents
 import { problemWith } from '../agents/insights.ts'
 import { readInsights, readMessages as agentMessages, readPerson, scopeOf, searchByMeaning, searchFacts, searchMessages } from '../agents/read.ts'
 import { answer } from '../chat/agent.ts'
+import { findNotes } from '../chat/look.ts'
 import { propose } from '../chat/changes.ts'
 import { readMessages, saveAnswer, startAnswer } from '../chat/store.ts'
 import { openDb, transaction, type Db } from '../db.ts'
@@ -138,9 +139,9 @@ beforeEach(async () => {
     INSERT INTO notes (kind, title, body) VALUES ('goal', 'Find a designer', 'Ask Zoe Zebrafish first');
     -- The calendar is switched off below, the calls stay on.
     INSERT INTO events (id, source, external_id, uid, kind, title, starts_at, people, private) VALUES (1, 'calendar', 'okapi-1', 'okapi-1', 'meeting', 'Okapi lunch', '1999-07-06T10:00:00.000Z', 1, 0),
-      (2, 'calendar', 'okapi-2', 'okapi-2', 'meeting', 'Aardvark dinner', '2999-01-02T10:00:00.000Z', 1, 1), (3, 'calls', 'okapi-3', NULL, 'call', 'Okapi call', '1987-06-05T10:00:00.000Z', 1, 0), (4, 'calls', 'okapi-4', 'okapi-4', 'call', 'Quokka call', '${CALLED}T10:00:00.000Z', 1, 0);
+      (2, 'calendar', 'okapi-2', 'okapi-2', 'meeting', 'Aardvark dinner', '2999-01-02T10:00:00.000Z', 1, 1), (3, 'calls', 'okapi-3', NULL, 'call', 'Okapi call', '1987-06-05T10:00:00.000Z', 1, 0), (4, 'calls', 'okapi-4', 'okapi-4', 'call', 'Quokka call with Zoe Zebrafish', '${CALLED}T10:00:00.000Z', 1, 0);
     INSERT INTO event_people VALUES (1, 2, 1), (2, 2, 1), (3, 4, 1), (4, 2, 1);
-    INSERT INTO notes (id, scope, kind, title, body) VALUES (50, 'apple-notes', 'note', 'Capybara design', 'A capybara'), (51, 'reminders', 'task', 'Quokka design', 'Buy a quokka design with Zoe Zebrafish');
+    INSERT INTO notes (id, scope, kind, title, body) VALUES (50, 'apple-notes', 'note', 'Capybara design', 'A capybara'), (51, 'reminders', 'task', 'Quokka design for Zoe Zebrafish', 'Buy a quokka design with Zoe Zebrafish');
     INSERT INTO notes (id, scope, kind, title, body, props) VALUES (52, 'notion', 'note', 'Capybara plan', 'Capybara design with Ada Berg and Zoe Zebrafish', '{"imported_id":"capybara","url":"https://www.notion.so/capybara","path":"Capybaras"}');
     INSERT INTO notes (id, scope, kind, title, body, props) VALUES (53, 'notion', 'note', 'Pangolin design', 'Pangolin', '{"imported_id":"p","tags":["private"]}'), (54, 'apple-notes', 'note', 'Pangolin design', 'Pangolin, so #Private.', '{}'),
       (55, 'reminders', 'task', 'Pangolin design', 'Pangolin', '{"kept_private":"unchecked"}'), (56, 'reminders', 'note', 'Pangolin design', 'Pangolin', '{"kept_private":"app"}');
@@ -669,7 +670,7 @@ test('meetings and calls: no title of a private one, no event with only private 
   hide()
   expect(ids(ai, 'SELECT id FROM events ORDER BY id')).toEqual([4, 5])
   expect(ai.prepare('SELECT DISTINCT uid, external_id FROM events').all()).toEqual([{ uid: null, external_id: null }])
-  expect(ids(ai, 'SELECT title FROM events ORDER BY id')).toEqual(['Quokka call', 'x'])
+  expect(ids(ai, 'SELECT title FROM events ORDER BY id')).toEqual(['Quokka call with Zoe Zebrafish', 'x'])
   expect(ids(ai, 'SELECT DISTINCT person_id FROM event_people')).toEqual([ADA])
   expect(ids(ai, 'SELECT event_id FROM contacts ORDER BY 1')).toEqual([4, 5])
   // Two messages outside of groups and two calls. The meetings are left out.
@@ -721,6 +722,29 @@ test('the calendar, the calls and each app with notes have a switch of their own
   expect(count(documents)).toBe(1)
 })
 
+test.each(['google-keep', 'google-drive'])('notes from %s start switched off, are read once they are on, and never if they are private', async (source) => {
+  const note = (id: string, title: string, more = {}) => ({ source, id, title, body: `${title} for Ada Berg`, createdAt: '2026-01-01T00:00:00Z', ...more })
+  const secret = source === 'google-keep' ? note('l', 'Pangolin label', { path: 'Archive / Ideas, Private' }) : note('l', 'Pangolin text', { path: 'Work / #private' })
+  importBatch(db, { people: [], messages: [], skipped: {}, notes: [note('k', 'Wombat plan'), secret, note('t', 'Pangolin tag'), note('w', 'Pangolin #private')] })
+  setProps(db, 'NOTE', Number(db.prepare("SELECT id FROM notes WHERE title = 'Pangolin tag'").get()!.id), { tags: ['private'] })
+  const query = `{ importedNotes(scope: "${source}") { total notes { title body } } }`
+  const all = async () => {
+    sent = []
+    buildDocuments(db)
+    await embedDocuments(db, embedder(), {})
+    return JSON.stringify([await askApi(query), db.prepare('SELECT title, body FROM documents').all(), findNotes(forAi(db), {}, 30)]) + models()
+  }
+  expect(await all()).not.toMatch(/wombat|pangolin/i)
+  setSource(db, source, true)
+  const on = await all()
+  expect(models()).toMatch(/wombat plan for ada/i)
+  expect(on).not.toMatch(NEVER)
+  setSource(db, source, false)
+  expect(await all()).not.toMatch(/wombat|pangolin/i)
+  const res = await createYoga({ schema: buildSchema(db), logging: false }).fetch(`http://x/graphql?query=${encodeURIComponent(query)}`)
+  expect((await res.json()).data.importedNotes.total).toBe(4)
+})
+
 test('pages from Notion: models get what is open while it is switched on, and you see all of it', async () => {
   const query = '{ importedNotes(scope: "notion") { total sources { name } notes { title } } note(id: 52) { title people { name } } closed: note(id: 53) { title } people { name mentionedIn { title } } }'
   const mine = async () => {
@@ -733,13 +757,13 @@ test('pages from Notion: models get what is open while it is switched on, and yo
   const on = await read()
   expect(on.errors).toBeUndefined()
   expect(on.data).toMatchObject({ importedNotes: { total: 1, notes: [{ title: 'Capybara plan' }] }, note: { title: 'Capybara plan', people: [{ name: 'Ada Berg' }] }, closed: null })
-  expect(new Set(mentions(on.data, 'Ada Berg'))).toEqual(new Set(['Capybara plan', 'Quokka design']))
+  expect(new Set(mentions(on.data, 'Ada Berg'))).toEqual(new Set(['Capybara plan', 'Quokka design for [private]']))
   expect(count('ai_note_people')).toBe(2)
   setSource(db, 'notion', false)
   const off = await read()
   expect(off.errors).toBeUndefined()
   expect(off.data).toMatchObject({ importedNotes: { total: 0, notes: [] }, note: null, closed: null })
-  expect(mentions(off.data, 'Ada Berg')).toEqual(['Quokka design'])
+  expect(mentions(off.data, 'Ada Berg')).toEqual(['Quokka design for [private]'])
   const own = await mine()
   expect(own.note.people.map((p: any) => p.name)).toEqual(['Ada Berg', 'Zoe Zebrafish'])
   expect(own.closed.title).toBe('Pangolin design')
@@ -774,6 +798,24 @@ test('a note that you make private is gone at once, and stops what is under way'
   onRequest = () => void db.exec("UPDATE notes SET body = body || ' #private' WHERE id = 52")
   await embedDocuments(db, embedder(), { source: 'notion' })
   expect(count("vectors v JOIN documents d ON d.id = v.document_id WHERE d.scope = 'notion'")).toBe(0)
+})
+
+test('one note is kept away by hand and opened again, except what is private in its app', async () => {
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
+  const set = async (id: number, on: boolean) => (await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `mutation { setNotePrivate(id: ${id}, on: ${on}) { private privateBecause aiReads } }` }) })).json()).data?.setNotePrivate
+  const open = { private: false, privateBecause: null, aiReads: true }
+  expect(await set(52, true)).toEqual({ private: true, privateBecause: 'TAG', aiReads: false })
+  expect(count('documents WHERE note_id = 52')).toBe(0)
+  expect(await set(52, false)).toEqual(open)
+  expect(count('documents WHERE note_id = 52')).toBe(1)
+  // Waits for the next import, which you can decide earlier.
+  expect(await set(55, false)).toEqual(open)
+  expect(await set(56, false)).toEqual({ private: true, privateBecause: 'APP', aiReads: false })
+  expect(await set(54, false)).toEqual({ private: true, privateBecause: 'TEXT', aiReads: false })
+  // Notes in My world have their tags.
+  expect(await set(Number(db.prepare("SELECT id FROM notes WHERE scope = 'world'").get()!.id), false)).toBeUndefined()
+  expect(await askApi('mutation { setNotePrivate(id: 53, on: false) { id } }')).toContain('errors')
+  expect(count('notes WHERE id = 53 AND ai_private')).toBe(1)
 })
 
 test('notes from an app start switched off', () => {
@@ -930,6 +972,9 @@ test('the migration for notes runs on the live state, opens only what the import
     [12, 'world', 'Plan', '', '{"tags":["private"]}'], [13, 'world', 'Plan', '', '{}'], [14, 'journal', 'Plan', '', '{"tags":["private"]}'],
     // You had taken it off.
     [15, 'apple-notes', 'Plan', '', '{"tags":[],"imported_id":"i"}'],
+    // The labels of a note in Keep are in its path. A file in Drive has none, and the name of a folder is not a tag.
+    [16, 'google-keep', 'Plan', '', auto({ path: 'Archive / Travel, privately' })], [17, 'google-keep', 'Plan', '', auto({ path: 'Archive / Travel, Private' })], [18, 'google-keep', 'Plan', '', auto({ path: 'private/health' })],
+    [19, 'google-keep', 'Plan', '', '{"tags":["private","x"],"imported_id":"i"}'], [20, 'google-drive', 'Plan', '', auto({ path: 'Private / Plans' })], [21, 'google-drive', 'Plan', 'x #private', auto()],
   ]
   oldDb(path, (f) => f < '018', `
     INSERT INTO people (id, name, source, external_id, ai_private) VALUES (1, 'Me', 'manual', 'me', 0), (2, 'A', 'notion', 'a', 0), (3, 'B', 'gmail', 'b', 1);
@@ -955,18 +1000,18 @@ test('the migration for notes runs on the live state, opens only what the import
   expect(read()).toEqual(before)
   expect(live.prepare("SELECT count(*) AS n FROM migrations WHERE name = '018_ai_notes.sql'").get()).toEqual({ n: 1 })
   const ids = (sql: string) => live.prepare(sql).all().map((r) => Object.values(r)[0])
-  expect(ids('SELECT id FROM notes WHERE NOT ai_private ORDER BY id')).toEqual([1, 2, 13, 15])
+  expect(ids('SELECT id FROM notes WHERE NOT ai_private ORDER BY id')).toEqual([1, 2, 13, 15, 16, 20])
   expect(ids("SELECT id FROM notes WHERE props ->> '$.kept_private' = 'unchecked' ORDER BY id")).toEqual([9, 10, 11])
-  expect(ids("SELECT id FROM notes WHERE EXISTS (SELECT 1 FROM json_each(props, '$.tags') WHERE value = 'private') ORDER BY id")).toEqual([3, 4, 5, 6, 7, 8, 12, 14])
+  expect(ids("SELECT id FROM notes WHERE EXISTS (SELECT 1 FROM json_each(props, '$.tags') WHERE value = 'private') ORDER BY id")).toEqual([3, 4, 5, 6, 7, 8, 12, 14, 17, 18, 19, 21])
   expect(ids('SELECT props FROM notes WHERE id = 1')).toEqual(['{"imported_id":"i","edited":"2026-01-01","path":"Private"}'])
-  expect(withheld(live).filter((w) => w.notes).map((w) => [w.source, w.off, w.notes, w.privateNotes, w.uncheckedNotes])).toEqual([['apple-notes', true, 2, 1, 1], ['journal', true, 2, 2, 1], ['notion', true, 8, 6, 0], ['reminders', true, 1, 1, 1]])
+  expect(withheld(live).filter((w) => w.notes).map((w) => [w.source, w.off, w.notes, w.privateNotes, w.uncheckedNotes])).toEqual([['apple-notes', true, 2, 1, 1], ['google-drive', true, 2, 1, 0], ['google-keep', true, 4, 3, 0], ['journal', true, 2, 2, 1], ['notion', true, 8, 6, 0], ['reminders', true, 1, 1, 1]])
   // Nothing is open until you say so.
   expect(ids('SELECT id FROM ai_notes')).toEqual([13])
   expect(ids('SELECT key FROM ai_documents')).toEqual(['note:13'])
   expect(ids('SELECT * FROM ai_note_people')).toEqual([])
   expect(ids('SELECT title FROM ai_events')).toEqual([])
-  for (const source of ['notion', 'apple-notes', 'reminders', 'journal', 'calendar']) setSource(live, source, true)
-  expect(ids('SELECT id FROM ai_notes ORDER BY id')).toEqual([1, 2, 13, 15])
+  for (const source of ['notion', 'apple-notes', 'reminders', 'journal', 'calendar', 'google-keep', 'google-drive']) setSource(live, source, true)
+  expect(ids('SELECT id FROM ai_notes ORDER BY id')).toEqual([1, 2, 13, 15, 16, 20])
   expect(live.prepare('SELECT * FROM ai_note_people').all()).toEqual([{ note_id: 1, person_id: 2 }])
   expect(live.prepare('SELECT id, title FROM ai_events ORDER BY id').all()).toEqual([{ id: 1, title: 'Lunch' }, { id: 2, title: null }])
   expect(live.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })

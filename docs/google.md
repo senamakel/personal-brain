@@ -2,31 +2,32 @@
 
 Two commands read mail, and both only write a private file that `pnpm ingest` then imports:
 
-- `pnpm ingest:google` reads Gmail, Google Contacts and Google Chat from a [Google Takeout](https://takeout.google.com) export.
+- `pnpm ingest:google` reads Gmail, Google Contacts, Google Chat, Google Keep and Google Drive from a [Google Takeout](https://takeout.google.com) export.
 - `pnpm ingest:device apple-mail` reads Mail on this Mac, see also [Data on this Mac](device.md).
 
 They run on the Mac itself, not in Docker, use no network and never open your database.
 
-Gmail, Google Contacts, Google Chat and Apple Mail are four sources, and each one starts switched off for AI. No model reads anything of them until you
-[switch it on](guide.md#keep-people-and-sources-away-from-ai) under **Sources**. Passwords, keys and card numbers are cut out before anything is written to a file or stored.
+Gmail, Google Contacts, Google Chat, Google Keep, Google Drive and Apple Mail are six sources, and each one starts switched off for AI. No model reads anything of them until you
+[switch it on](guide.md#keep-people-and-sources-away-from-ai) under **Sources**.
+Passwords, keys and card numbers are cut out before anything is written to a file or stored.
 
 ## Google Takeout
 
-Choose Mail, Contacts and Google Chat, download all files and leave them as they are in one folder. Mail over 2 GB comes as a separate `.mbox` file.
+Choose Mail, Contacts, Google Chat, Keep and Drive, download all files and leave them as they are in one folder. Mail over 2 GB comes as a separate `.mbox` file.
 
 ```sh
 pnpm ingest:google path/to/folder --dry-run          # only count, write nothing
 pnpm ingest:google path/to/folder                    # write data/device/<source>.jsonl
-docker compose run --rm ingest data/device/gmail.jsonl --no-llm   # and the same for google-contacts and google-chat
+docker compose run --rm ingest data/device/gmail.jsonl --no-llm   # and the same for each other file
 pnpm ingest:device --clean                           # delete the exported files
 ```
 
 Name sources to read only those: `pnpm ingest:google path/to/folder gmail`. The zips are read in place and nothing is unpacked to the disk. Everything else in
-them (Drive, Photos, Fit, Chrome, Maps, My Activity and so on) is not opened. Takeout has no list of its files, so a missing one can't be noticed: compare with Google's download page.
+them is not opened, see [what else is in an export](#what-else-is-in-an-export). Takeout has no list of its files, so a missing one can't be noticed: compare with Google's download page.
 
 | Option | |
 | --- | --- |
-| `--since 2025-01-01` | leaves out older messages |
+| `--since 2025-01-01` | leaves out older messages, and notes and documents that were not edited since |
 | `--choose` | writes `data/device/gmail-chats.txt`: put a `-` in front of people to leave out |
 | `--answered` | only mail with people you wrote to yourself |
 | `--groups known` | also mail to more than ten people, what people you wrote to sent to mailing lists, and Google Chat groups with what people you know wrote there. `all` or a number of members takes more people from chat groups. The default is `none` |
@@ -61,6 +62,40 @@ Whoever you wrote to, and people who wrote to you personally. Being on copy is n
 People are looked up in Google Contacts and the contacts on this Mac by exactly the same address, and get the name from there. If only the full name is the same, the pair is written
 to `data/device/<source>-maybe-same.json` and nothing is linked. Every source stays a scope of its own, so somebody can be in several.
 
+## Notes and documents
+
+They show up under **Notes** in the dashboard, where you can keep single ones away from AI. Those with `#private` in the title or text stay away by themselves, and so do notes from Keep with a label "private".
+The name of a folder in Drive doesn't count, unless it has `#private` in it. Whoever in your brain has exactly an email address that is in one gets linked to it. Nobody is added as a person.
+
+**Google Keep** (`google-keep`): notes and lists with their labels, dates and links, archived ones too. What is in the trash stays out, and so do pictures, drawings and recordings.
+
+**Google Drive** (`google-drive`): the text of files you own, with their folder and the day they were last changed.
+
+| Read | What is kept |
+| --- | --- |
+| `.docx`, also your Google Docs | headings, paragraphs, lists, links and tables. No comments, footnotes, headers or pictures |
+| `.xlsx`, also your Google Sheets, `.csv`, `.tsv` | of each sheet the first 50 rows and 20 columns, up to about 12,000 characters, and how many rows are missing |
+| `.pptx`, also your Google Slides | the text on the slides, without speaker notes |
+| `.txt`, `.md`, `.html` | the text |
+
+A document of more than 200,000 characters is cut there. Everything else is left out and counted by reason: pictures, video and sound, PDFs (reading them would take a large extra package), archives,
+design files, databases and code, and other office formats. If you need one of those, save it as `.docx` or `.xlsx` in Drive first. The same text in two files is stored once.
+
+Files that keep passwords or keys are left out whole: those named like one (`.env`, `.pem`, `.kdbx`, "Passwords", "Recovery codes" and so on, or in a folder named like that, so "Password reset plan.docx" stays out
+too), and those with hardly anything else in them, such as a table with a column of passwords. In all others, single passwords and keys are replaced with `[secret]`.
+
+The export has no links to the files or notes, so there is nothing to open them with.
+
+## What else is in an export
+
+These are not opened, because there is no text about people or your work in them:
+
+- **Google Meet**: ids and times of calls, without who was in them. Recordings and transcripts are in Drive.
+- **Groups**: members and settings of groups you own, no conversations.
+- **Saved**: lists of links and places.
+- **NotebookLM**: mostly copies of the files you gave it.
+- Photos, YouTube, Maps, Fit, Chrome, My Activity, Pay, Wallet, Purchases, Play and the rest.
+
 ## Running it again
 
 Your own addresses are kept in `data/device/my-addresses.txt`, and you can add more there. With both Gmail and Apple Mail, run Google, then Apple Mail, then Google once more:
@@ -69,10 +104,15 @@ only then does each know your addresses in the other, and you don't become a con
 Every mail has an id made from its Message-ID, so importing again adds only what is new. `pnpm ingest:google` also writes `data/device/gmail-ids.txt`, with nothing but hashes,
 and `apple-mail` leaves out what is in it. So do Google first. `--clean` keeps that file.
 
+A note from Keep is known by when it was made, and a file from Drive by its folder and name. So importing a newer export updates their text, and what you changed about them here stays. A file you renamed or
+moved in Drive comes in a second time, and what you deleted there stays here.
+
 A mail that is already imported is never changed, also not when a newer version cleans it better.
 
 ## Limits
 
+- Dates of files from Drive have no time zone in the export and can be some hours off.
+- In an export in another language, Drive is only found if its folder is called "Drive" or "Google Drive".
 - The rules for sensitive mail know common wordings in a few languages and will miss some. Look at the people with `--choose` before you let a model read anything.
 - Google Chat exports have dates in the language of the account, and only English ones can be read.
 - Google's contacts file seems to stop at 1,000 entries. Those in a group, which are all that you saved, are still complete.

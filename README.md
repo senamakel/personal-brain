@@ -46,11 +46,12 @@ download, straight into one SQLite file on your computer. No cloud account, and 
 | **iMessage** and SMS | |
 | **Contacts** on your Mac and iCloud | |
 | **Gmail**, Google Contacts and Google Chat | |
+| **Google Keep** and the documents in **Google Drive** | |
 | **Apple Mail** | |
 | **Calendar** on your Mac, with the Google calendars synced to it | |
 | **Reminders** and **calls** on your Mac | |
-| **Apple Notes**, always private | |
-| **Notion**, always private | |
+| **Apple Notes** | |
+| **Notion** | |
 | **Slack**, with [a token of your own](docs/slack.md) | |
 | **LinkedIn** and **Telegram** exports | |
 | Anything you can turn into JSONL | |
@@ -124,7 +125,7 @@ Or run `pnpm stack` for everything in Docker, with a private [Langfuse](https://
 model call and a Usage page that adds up the cost.
 
 On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts, Mail, Calendar, Reminders, calls and Apple Notes directly. [How that works](docs/device.md)
-For Gmail, Google Contacts and Google Chat, `pnpm ingest:google` reads a Google Takeout export. [How that works](docs/google.md)
+For Gmail, Google Contacts, Google Chat, Google Keep and Google Drive, `pnpm ingest:google` reads a Google Takeout export. [How that works](docs/google.md)
 For Notion, `pnpm ingest:notion` reads its Mac app and, with a token of yours, the rest from its API. [How that works](docs/notion.md)
 
 ## How it works
@@ -156,7 +157,7 @@ under **My world**, and they use it to judge what is worth your time.
 - Cleaned messages do go to a model when you run the AI steps. On OpenRouter, only to hosts that don't keep them or
   train on them. Use a local model and they never leave your computer.
 - You decide what AI may read, per source and per person. A new source is off until you switch it on. [How it works](docs/guide.md#keep-people-and-sources-away-from-ai)
-- Notes tagged `#private` are never sent to a model.
+- Notes tagged `#private` are never sent to a model, and neither is the title of a meeting marked private in your calendar.
 - Nothing that costs money starts by itself.
 
 Passwords, API keys, private keys, wallet recovery phrases and card numbers are cut out before anything is stored. A password that looks like a normal word, and isn't called one, can still slip through.

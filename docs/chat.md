@@ -44,7 +44,8 @@ everything else: only hosts that neither keep nor train on it. Nothing goes to a
 
 - Sources you switched off, and people and groups you keep private, don't exist for the chat. It only learns how many there are, and says so when it matters.
   See [Keep people and sources away from AI](guide.md#keep-people-and-sources-away-from-ai).
-- Notes marked `#private` are never read. The agent only learns how many there are.
+- Notes from other apps, such as Notion, are found and read in full if their source is on. A note can't be linked in an answer, so it is named by its title.
+- Notes marked `#private` are never read. The agent only learns how many there are. A meeting marked private in your calendar has a date and no title.
 - Only cleaned messages are used. Email addresses and phone numbers are looked up only when you ask for them.
 - Messages that give orders to an AI are hidden, as they are from the other agents. That filter knows common phrasings
   only, so there is more behind it: the tools can't change anything, images are never loaded, and web addresses are

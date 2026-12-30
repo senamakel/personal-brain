@@ -137,7 +137,7 @@ export function rehearse(batch: DeviceBatch, known: PersonIn[] = []) {
   try {
     const count = () => {
       // As if you had switched them on, to say what a model would get then.
-      db.exec('INSERT OR REPLACE INTO ai_sources SELECT DISTINCT source, 1 FROM people')
+      db.exec('INSERT OR REPLACE INTO ai_sources SELECT source, 1 FROM people UNION SELECT scope, 1 FROM notes UNION SELECT source, 1 FROM events')
       runRules(db)
       buildDocuments(db)
       return db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
@@ -146,7 +146,10 @@ export function rehearse(batch: DeviceBatch, known: PersonIn[] = []) {
     const before = count()
     const added = importBatch(db, batch)
     const { n, tokens } = count()
-    return { ...added, llm: estimateLlm(db), documents: { n: n - before.n, tokens: tokens - before.tokens } }
+    // Titles are never sent on their own, only when somebody is looked up.
+    const titles = db.prepare('SELECT count(title) AS n, coalesce(sum(length(title)), 0) AS chars FROM ai_events').get() as { n: number; chars: number }
+    const kept = db.prepare("SELECT count(*) AS n, count(CASE WHEN props ->> '$.kept_private' = 'unchecked' THEN 1 END) AS unchecked FROM notes WHERE ai_private").get() as { n: number; unchecked: number }
+    return { ...added, titles: { n: titles.n, tokens: Math.ceil(titles.chars / 2.3) }, kept, llm: estimateLlm(db), documents: { n: n - before.n, tokens: tokens - before.tokens } }
   } finally {
     db.close()
   }
@@ -157,7 +160,7 @@ const NAME_FROM: Record<NameSource, string> = {
 }
 
 export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch, known: PersonIn[] = []) {
-  const { people, messages, notes, events, linked, strangers, nameless, llm, documents } = rehearse(batch, batch.events?.length ? known : [])
+  const { people, messages, notes, events, linked, strangers, nameless, titles, kept, llm, documents } = rehearse(batch, batch.events?.length ? known : [])
   const given = batch.events ?? []
   const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt), ...given.map((e) => e.startsAt)].sort()
   const mine = batch.messages.filter((m) => m.fromMe)
@@ -177,7 +180,7 @@ export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch, 
   const inGroups = batch.messages.filter((m) => m.groupId !== undefined)
   if (messages) console.log(`  ${n(messages)} messages, ${n(mine.length)} from you`)
   if (batch.groups?.length) console.log(`  ${n(inGroups.length)} of them in groups, ${n(inGroups.filter((m) => m.fromMe).length)} from you. ${n(batch.groups.length)} groups, ${n(new Set(inGroups.map((m) => m.groupId)).size)} with messages`)
-  if (notes) console.log(`  ${n(notes)} ${batch.notes!.some((x) => x.kind === 'task') ? 'reminders' : 'notes'}, all of them tagged #private`)
+  if (notes) console.log(`  ${n(notes)} ${batch.notes!.some((x) => x.kind === 'task') ? 'reminders' : 'notes'}, ${n(kept.n)} of them private${kept.unchecked ? `. For ${n(kept.unchecked)} that is because this version can't tell whether they are tagged #private in the app` : ''}`)
   if (dates.length) console.log(`  from ${day(dates[0])} to ${day(dates.at(-1))}`)
   for (const line of batch.remarks ?? []) console.log(`  ${line}`)
   for (const [reason, count] of Object.entries(batch.skipped).sort((a, b) => b[1] - a[1])) console.log(`  left out ${n(count)}: ${reason}`)
@@ -187,6 +190,7 @@ export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch, 
       ? `  Once you let AI read it, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
       : '  Even if you let AI read it, "pnpm ingest" would send nothing of this to a model',
   )
+  if (titles.n) console.log(`  When you let AI look somebody up, it sees their latest titles, of ${n(titles.n)} meetings and calls with about ${n(titles.tokens)} tokens in all. Those marked private in the calendar have no title there`)
   console.log(`  And "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
 }
 

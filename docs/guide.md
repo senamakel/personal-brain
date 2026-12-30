@@ -70,7 +70,7 @@ pnpm ingest path/to/export
 | LinkedIn | Settings, Data privacy, Get a copy of your data | the unzipped folder |
 | Telegram | Telegram Desktop, Settings, Advanced, Export Telegram data, JSON format | `result.json` |
 | Contacts, WhatsApp, Messages, Mail, Apple Notes, Calendar, Reminders and calls on this Mac | `pnpm ingest:device`, see [Data on this Mac](device.md) | `data/device/<source>.jsonl` |
-| Gmail, Google Contacts and Google Chat | `pnpm ingest:google path/to/takeout`, see [Mail and Google](google.md) | `data/device/<source>.jsonl` |
+| Gmail, Google Contacts, Google Chat, Google Keep and Google Drive | `pnpm ingest:google path/to/takeout`, see [Mail and Google](google.md) | `data/device/<source>.jsonl` |
 | Notion | `pnpm ingest:notion` or, without its API, `pnpm ingest:device notion`, see [Notion](notion.md) | `data/device/notion.jsonl` |
 | Slack | `pnpm ingest:slack`, with a small read-only Slack app you make yourself, see [Slack](slack.md) | `data/device/slack.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | a `.jsonl` file |
@@ -122,9 +122,12 @@ only if their source is switched on **and** you don't keep them private.
   shows everybody you marked, to undo it.
 - The panel of a person has the same switch, **Keep away from AI**. The tag `#private` on a person does the same.
 - A WhatsApp **group** tagged `#private` is kept away as a whole. What a private person wrote in any other group is left out of it.
-- **Meetings and calls** follow the switches of Calendar and Calls. If they are on, a model that looks somebody up gets dates and counts, never a title.
+- **Meetings and calls** follow the switches of Calendar and Calls. If they are on, a model that looks somebody up gets dates, counts and titles. A meeting marked private in your calendar has no title for it, on any of its dates.
   A meeting with only private people is left out, and one with others counts for the others.
-- **Imported notes and reminders** have no switch: no model ever reads them. To share one, copy it to My world.
+- **Notes and reminders** from other apps follow the switch of their app. If it is on, models can read all of them in full: `pnpm embed` sends the open ones, and the chat, the agents and `pnpm person` see those that mention somebody or fit a question.
+  Private ones stay out: tagged `#private` in the app or with that in their text, or kept away with the switch on a note on the **Notes** page. No facts about people are extracted from notes.
+- **Notes imported by an older version** were all tagged `#private`. That tag is gone where it is certain that only the import put it there. Notes from Apple Notes and Reminders stay private until
+  you import them once more, because the older version didn't look whether they are tagged in the app. **Sources** shows how many. Whatever has another tag next to it, or was tagged by you, stays private.
 
 What happens when you keep someone private, in one step, also while something is running:
 
@@ -157,7 +160,7 @@ pnpm embed             # everything new or changed, newest first within each sou
 
 Word search misses "looking for venture money" when somebody wrote "raising a seed round". This finds it, in other languages too.
 
-`pnpm ingest` writes your chats, people, insights and open world notes as short Markdown **documents**, on this computer.
+`pnpm ingest` writes your chats, people, insights, open world notes and open notes from other apps as short Markdown **documents**, on this computer.
 `pnpm embed` sends them to an embedding model and stores the numbers it returns. Every batch is saved as it arrives, so you can stop it
 and run it again. After that, the search bar, the `search` query and the agents find things by meaning as well as by words.
 `pnpm person Ada` prints one person as Markdown.
@@ -169,7 +172,7 @@ What leaves your computer:
   Tags and properties of people are included.
 - Nothing from a source that is switched off or about [somebody you keep private](#keep-people-and-sources-away-from-ai). `--source linkedin` sends only that source.
 - **What you type in the search bar**, once you have run `pnpm embed`. Before that, or without a key, search stays on this computer.
-- Never a note that is private, finished or outside the world scope. If a note becomes one of these, its document and vector are deleted at once.
+- Never a note that is private or finished, or from an app that is switched off. If a note becomes one of these, its document and vector are deleted at once.
 
 The default is `qwen/qwen3-embedding-8b`. Set `EMBED_MODEL` for another one from [OpenRouter's list](https://openrouter.ai/api/v1/embeddings/models);
 all documents are then embedded again, because vectors of different models can't be compared. If you set `LLM_BASE_URL`, documents go

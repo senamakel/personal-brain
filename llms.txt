@@ -45,15 +45,17 @@ Ask which of these they want. Docker only sees files in `data/`, so exports go t
 | Contacts on this Mac | device export: `contacts` | `data/device/contacts.jsonl` |
 | WhatsApp on this Mac | device export: `whatsapp` | `data/device/whatsapp.jsonl` |
 | Messages on this Mac | device export: `imessage` | `data/device/imessage.jsonl` |
-| Apple Notes on this Mac | device export: `apple-notes` (stays private, no model sees it) | `data/device/apple-notes.jsonl` |
+| Apple Notes on this Mac | device export: `apple-notes`. Notes tagged #private there stay private | `data/device/apple-notes.jsonl` |
 | Mail on this Mac | device export: `apple-mail`, after Gmail if they want both | `data/device/apple-mail.jsonl` |
 | Gmail | [Google Takeout](https://takeout.google.com), then `pnpm ingest:google <folder> gmail`, on the Mac like a device export | `data/device/gmail.jsonl` |
 | Google Contacts | the same with `google-contacts` | `data/device/google-contacts.jsonl` |
 | Google Chat | the same with `google-chat` | `data/device/google-chat.jsonl` |
+| Google Keep | the same with `google-keep`. Notes with a label "private" stay private | `data/device/google-keep.jsonl` |
+| Google Drive | the same with `google-drive`: text of documents, tables and slides | `data/device/google-drive.jsonl` |
 | Calendar on this Mac | device export: `calendar`. Who they met and when. Import it after the people above, because it is matched with them | `data/device/calendar.jsonl` |
-| Reminders on this Mac | device export: `reminders` (stays private, no model sees it) | `data/device/reminders.jsonl` |
+| Reminders on this Mac | device export: `reminders`. Those tagged #private there stay private | `data/device/reminders.jsonl` |
 | Calls on this Mac | device export: `calls`. Only calls with people who are already imported, so do it last | `data/device/calls.jsonl` |
-| Notion | device export: `notion`. The Mac app has only part of it: for the rest the user follows [Notion](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/notion.md) and runs `pnpm ingest:notion` instead (stays private, no model sees it) | `data/device/notion.jsonl` |
+| Notion | device export: `notion`. The Mac app has only part of it: for the rest the user follows [Notion](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/notion.md) and runs `pnpm ingest:notion` instead. Pages with #private in them stay private | `data/device/notion.jsonl` |
 | Slack | `pnpm ingest:slack --manifest` on the Mac, the user follows it and types the token into `.env`, then `--dry-run`, then without it. More: docs/slack.md | `data/device/slack.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | `data/<name>.jsonl` |
 
@@ -77,7 +79,8 @@ pnpm ingest:device --clean                       # after importing a device expo
 ## 3. Find things in it
 
 A new source is **off** for AI. Ask the user to open **Sources** in the dashboard, look at the numbers and switch on what a model may read. For chats,
-suggest that they first open **People**, sort by messages and keep private whom they want. Until then the commands below skip that source and say so.
+suggest that they first open **People**, sort by messages and keep private whom they want. For notes and reminders, suggest that they first look through **Notes** and keep private what no model should read: the switch opens all others,
+in full. For Calendar it opens the titles of meetings too, except of those marked private there. Until then the commands below skip that source and say so.
 
 Then estimate the fact extraction. This sends nothing, and prints the requests, messages and tokens, and what is skipped. Multiply the tokens by the input
 price of `LLM_MODEL`, by default https://openrouter.ai/openai/gpt-oss-20b. Answers cost extra, so the pilot gives a better number.

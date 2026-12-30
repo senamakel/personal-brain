@@ -110,7 +110,7 @@ source have it, neither is linked. After importing another source, import `calen
 ## Notes and reminders in the dashboard
 
 They have a page that My world and Sources link to. It is not in the menu, and nothing of it is in My world unless you copy it there.
-The copy is private too, unless you choose to let the agents read it. A reminder you finish in the app is finished here after the next import, never the other way round.
+The copy is private, unless you choose to let the agents read it. A reminder you finish in the app is finished here after the next import, never the other way round.
 
 ## Running it again
 
@@ -121,11 +121,10 @@ sign out and in again on this Mac.
 
 ## What never reaches a model
 
-- **Notes** are tagged `#private` as they are stored, in the scope `apple-notes`. The agents, the search documents and embeddings only use the
-  `world` scope, so these notes stay out even if you remove the tag. Reminders are the same, in the scope `reminders`, and Notion's pages in `notion`.
-- **Titles of meetings.** The agents, the chat and the person documents only get dates and counts, such as "3 meetings, last on 2026-05-04", and only after you
-  switched on Calendar or Calls on the Sources page. The names of people from
-  the calendar are like all other names: models can see them. The GraphQL query `events` at `/graphql` does return titles, and so do `importedNotes` and `note` the notes, so a coding agent that asks there gets them. At `/graphql/ai` there are no titles and no imported notes.
+- **What you switched off.** Notes, reminders, meetings and calls follow the switch of their source like everything else, and start off. See [Keep people and sources away from AI](guide.md#keep-people-and-sources-away-from-ai).
+- **Private notes and reminders**: those tagged `#private` in the app or with it in their text, and those you keep away from AI on the **Notes** page. A tag you take off in the app is gone here after the next import.
+  If a version of the app stores its tags in a way this command doesn't know, new notes stay private and the command says so.
+- **Titles of private meetings.** If Calendar is on, a model that looks somebody up sees the dates and titles of your latest meetings with them. Of an event you marked private in your calendar it only gets the date.
 - **One-time codes and automatic bank messages** are not exported. If they come in through another source, cleaning leaves them empty for everything that
   feeds a model. This knows common wordings in several languages and will miss some.
 - **Phone numbers and emails** are facts of kinds that the agents and documents skip. A message in which somebody writes a number is still a message.

@@ -349,13 +349,14 @@ test('one-time codes that came in through another reader are stored but never se
 
 // Notes
 
-test('notes: your own open ones, private from the first moment', () => {
+test('notes: your own open ones, which are read by nobody at first', () => {
   fixture.makeNotes(home)
   const batch = notes.read(options)
-  expect(batch.notes).toEqual([{ source: 'apple-notes', id: 'N10', title: 'Plan 10', body: `Ask the bank\nabout ${'it '.repeat(80)}`.trim(), createdAt: '2025-05-01T10:00:00.000Z' }])
+  expect(batch.notes).toEqual([{ source: 'apple-notes', id: 'N10', title: 'Plan 10', body: `Ask the bank\nabout ${'it '.repeat(80)}`.trim(), createdAt: '2025-05-01T10:00:00.000Z', private: false }])
   expect(batch.skipped).toEqual({ 'locked note': 1, 'deleted note': 2, 'note shared with other people': 2, 'note that is not on this Mac yet': 1 })
   expect(importBatch(db, batch)).toMatchObject({ notes: 1 })
-  expect(all('SELECT scope, props FROM notes')).toEqual([{ scope: 'apple-notes', props: '{"tags":["private"],"imported_id":"N10"}' }])
+  expect(all('SELECT scope, props FROM notes')).toEqual([{ scope: 'apple-notes', props: '{"imported_id":"N10"}' }])
+  expect(all('SELECT * FROM ai_notes')).toEqual([])
   expect(readWorld(db)).toEqual([])
 })
 
@@ -377,14 +378,41 @@ test('imported notes can never land in the world scope', () => {
   expect(all('SELECT * FROM notes')).toEqual([])
 })
 
-test('imported notes never become documents for embedding, with or without the tag', () => {
+test('notes: a tag #private in the app keeps a note private, and is followed when it changes there', () => {
+  const tagged = (...tags: Parameters<typeof fixture.noteTag>[]) => {
+    const tables = fixture.notesTables()
+    tables.ZICCLOUDSYNCINGOBJECT.push(...tags.map((t) => fixture.noteTag(...t)))
+    rmSync(fixture.notesPath(home), { force: true })
+    fixture.makeNotes(home, tables)
+    return notes.read(options)
+  }
+  const kept = () => all("SELECT props ->> '$.kept_private' AS kept, ai_private AS private FROM notes")
+  // A file from before the reader looked at tags can't tell.
+  const old = tagged()
+  importBatch(db, { ...old, notes: old.notes!.map(({ private: _, ...n }) => n) })
+  expect(kept()).toEqual([{ kept: 'unchecked', private: 1 }])
+  importBatch(db, tagged([30, 10, '#ideas'], [31, 10, '#private', { ZMARKEDFORDELETION: 1 }]))
+  expect(kept()).toEqual([{ kept: null, private: 0 }])
+  importBatch(db, tagged([30, 10, '#Private']))
+  expect(kept()).toEqual([{ kept: 'app', private: 1 }])
+  // An old file again changes nothing.
+  importBatch(db, { ...old, notes: old.notes!.map(({ private: _, ...n }) => n) })
+  expect(kept()).toEqual([{ kept: 'app', private: 1 }])
+  // One of which nobody knows the note: then none is known.
+  expect(tagged([30, null as never, '#private']).notes![0]).not.toHaveProperty('private')
+  expect(tagged([30, 12, '#private']).notes![0].private).toBe(false)
+})
+
+test('imported notes become documents only while their source is on', () => {
   fixture.makeNotes(home)
   load(notes)
-  buildDocuments(db)
-  expect(all('SELECT * FROM documents')).toEqual([])
-  setProps(db, 'NOTE', 1, { tags: null })
-  buildDocuments(db)
-  expect(all('SELECT * FROM documents')).toEqual([])
+  const documents = () => (buildDocuments(db), all('SELECT kind, scope, title FROM documents'))
+  expect(documents()).toEqual([])
+  switchOn(db, 'apple-notes')
+  expect(documents()).toEqual([{ kind: 'note', scope: 'apple-notes', title: 'My note from Apple Notes: Plan 10' }])
+  setProps(db, 'NOTE', 1, { tags: ['private'] })
+  expect(documents()).toEqual([])
+  // They are not your notes in My world.
   expect(readWorld(db)).toEqual([])
 })
 
@@ -427,7 +455,7 @@ test('a dry run writes nothing and prints no names, numbers or texts', () => {
   main(['--list'], home, dir)
   expect(readdirSync(dir)).toEqual([])
   const text = printed.join('\n')
-  expect(text).toContain('1 notes, all of them tagged #private')
+  expect(text).toContain('1 notes, 0 of them private')
   expect(text).not.toMatch(/Ada|Bo S|Sample|415|hiring|Plan|lid:/)
 })
 

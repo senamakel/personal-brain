@@ -8,12 +8,14 @@ import { DeviceError, deviceDir, writePrivate } from '../device/snapshot.ts'
 import type { Contact, DeviceBatch } from '../device/types.ts'
 import { readGoogleChat } from './chat.ts'
 import { readCards, readGoogleContacts } from './contacts.ts'
+import { readDrive } from './drive.ts'
 import { readGmail } from './gmail.ts'
+import { readKeep } from './keep.ts'
 import { canonical } from '../mail/mailbox.ts'
 import { addMyAddresses, myAddresses } from '../mail/own.ts'
 import { openTakeout } from './takeout.ts'
 
-const LABELS: Record<string, string> = { gmail: 'Gmail', 'google-contacts': 'Google Contacts', 'google-chat': 'Google Chat' }
+const LABELS: Record<string, string> = { gmail: 'Gmail', 'google-contacts': 'Google Contacts', 'google-chat': 'Google Chat', 'google-keep': 'Google Keep', 'google-drive': 'Google Drive' }
 export const NAMES = Object.keys(LABELS)
 
 const USAGE = `Usage: pnpm ingest:google <folder> [source...] [options]
@@ -24,7 +26,8 @@ imports. It never changes them, unpacks nothing to the disk, doesn't open your d
   folder          With the .zip and .mbox files, as they came from Google
   source          ${NAMES.join(', ')} (all if you name none)
   --dry-run       Only count: writes no file
-  --since <date>  Leave out messages before this day, such as 2025-01-01
+  --since <date>  Leave out messages before this day, such as 2025-01-01, and notes and documents
+                  not edited since
   --answered      Only mail with people you wrote to yourself
   --wide          Also shared addresses such as support@, mail that looks automatic but isn't marked as
                   such, and addresses Google saved by itself. Newsletters and mailing lists stay out
@@ -68,7 +71,7 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
   if (unknown) throw new DeviceError(`Unknown source "${unknown}". There is ${NAMES.join(', ')}.`)
 
   const takeout = openTakeout(folder)
-  const there: Record<string, boolean> = { gmail: takeout.mboxes.length > 0, 'google-contacts': takeout.contacts.length > 0, 'google-chat': takeout.chat.length > 0 }
+  const there: Record<string, boolean> = { gmail: takeout.mboxes.length > 0, 'google-contacts': takeout.contacts.length > 0, 'google-chat': takeout.chat.length > 0, 'google-keep': takeout.keep.length > 0, 'google-drive': takeout.drive.length > 0 }
   const missing = names.find((name) => !there[name])
   if (missing) throw new DeviceError(`There is nothing from ${LABELS[missing]} in this export.`)
   const chosen = names.length ? NAMES.filter((name) => names.includes(name)) : NAMES.filter((name) => there[name])
@@ -77,7 +80,7 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
   const groups = groupsOf(values.groups)
   const me = [...(values.me ?? []), ...myAddresses(dir)]
   const cards = readCards(takeout.contacts, country).contacts
-  const book = chosen.some((name) => name !== 'google-contacts') ? bothBooks(cards.filter((c) => c.name), bookOf({ home, dir, country })?.book) : undefined
+  const book = chosen.some((name) => name === 'gmail' || name === 'google-chat') ? bothBooks(cards.filter((c) => c.name), bookOf({ home, dir, country })?.book) : undefined
   const written: string[] = []
   const finish = (source: string, batch: DeviceBatch) => {
     if (values.choose) {
@@ -112,6 +115,9 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
     }
   }
   if (chosen.includes('google-chat')) finish('google-chat', readGoogleChat(takeout.chat, own, { home, dir, since, country, groups, book, without: leftOut(dir, 'google-chat') }))
+  // After the mail, which finds your own addresses.
+  if (chosen.includes('google-keep')) finish('google-keep', readKeep(takeout.keep, { since, own }))
+  if (chosen.includes('google-drive')) finish('google-drive', readDrive(takeout.drive, { since, own }))
   if (written.length) howToImport(written)
 }
 

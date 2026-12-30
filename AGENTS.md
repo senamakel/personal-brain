@@ -40,7 +40,7 @@ mutation { addNote(input: { kind: "goal", title: "Raise a seed round", body: "Be
 mutation { updateNote(id: 3, input: { done: true }) { id } }
 ```
 
-`importedNotes`, `note` and the titles in `events` are for the dashboard: they return private texts from other apps, so don't ask for them.
+Notes from other apps (`importedNotes`, `note`, `mentionedIn`) and the titles in `events` can be private, and `/graphql` returns those too. Ask for them only at `/graphql/ai`, see below, which has what the user lets models read.
 For when somebody was last met or called, use `lastContactAt`, `meetingCount` and `callCount` of a person.
 
 Only change them when asked. Notes tagged `private` must never reach a model. The built-in agents never see them, but
@@ -57,8 +57,9 @@ You are a model too. **Read from `http://127.0.0.1:4000/graphql/ai`**: the same 
 that are switched off, and with `[private]` in place of their names. It can't change anything, so write to `/graphql`. Don't look for who is missing.
 Never use `setAiPrivate` or `setAiSource`, and never remove a `private` tag: only the user decides that, in the dashboard.
 
-In code, whatever is made for a model reads the `ai_` views (`server/migrations/012_ai_privacy.sql` and `015_ai_groups.sql`) or uses `forAi(db)`, hides names with
+In code, whatever is made for a model reads the `ai_` views (`server/migrations/012_ai_privacy.sql`, `015_ai_groups.sql` and `018_ai_notes.sql`) or uses `forAi(db)`, hides names with
 `hideNames(db)`, and sends through `modelFetch`. A new table with texts or people in it needs a view of its own there, and a line in `server/ai/privacy.test.ts`.
+What makes a note private is written twice, in `isPrivate` (`server/props.ts`) and in the view `note_privacy`: change both. Importers never add a `private` tag, they set `private` on the note if the app says so.
 
 ## Finding insights
 
@@ -73,7 +74,7 @@ When asked to find something useful in the network:
 
 `pnpm worker --once` runs the built-in agents (`server/agents/`). It sends chats to a model and spends
 money, so only run it when asked. They follow the rules below, enforced in code where possible: only
-`clean_body` and open world notes that aren't private go to a model, tools only read and stay within one
+`clean_body`, open world notes and what `ai_notes` and `ai_events` have go to a model, tools only read and stay within one
 source, every proposal cites messages from the people involved, and nothing becomes an insight without the critic. Keep it that way when you change them.
 
 The chat (`server/chat/`, see `docs/chat.md`) answers the user's questions over all sources. Its tools only read. What it
@@ -85,7 +86,7 @@ their metadata, never names, and never send them to another computer. Tracing mu
 `pnpm embed` sends documents (`server/documents/`) to an embedding model and also costs money. Anything that goes into a document has to pass
 `server/documents/text.ts`, which hides contact details, credentials and planted orders. After changing `server/ingest/clean.ts`, raise `CLEAN_VERSION`.
 
-`pnpm ingest:device` reads apps on this Mac (`server/device/`, see `docs/device.md`), and `pnpm ingest:google` a Google Takeout export (`server/google/`, `docs/google.md`). Both use `server/mail/` for mail. `pnpm ingest:notion` adds what Notion's app doesn't have, through its API (`server/notion/`, `docs/notion.md`). `pnpm ingest:slack` reads the user's Slack (`server/slack/`, `docs/slack.md`), only with official methods that read and a token the user made, never the session of the Slack app. Only the user runs them. Their output and your own checks may show counts, never names
+`pnpm ingest:device` reads apps on this Mac (`server/device/`, see `docs/device.md`), and `pnpm ingest:google` a Google Takeout export (`server/google/`, `docs/google.md`): mail, contacts, chats, notes and documents. Both use `server/mail/` for mail. `pnpm ingest:notion` adds what Notion's app doesn't have, through its API (`server/notion/`, `docs/notion.md`). `pnpm ingest:slack` reads the user's Slack (`server/slack/`, `docs/slack.md`), only with official methods that read and a token the user made, never the session of the Slack app. Only the user runs them. Their output and your own checks may show counts, never names
 or texts, and it must never write to the apps' files.
 
 Every text that is imported goes through `hideSecrets` (`server/ingest/secrets.ts`) before it is stored: `importBatch` does it. A new way to store text has to do it too.

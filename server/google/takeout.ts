@@ -9,11 +9,14 @@ export type Takeout = {
   mboxes: Entry[]
   contacts: Entry[]
   chat: Entry[]
+  /** Notes from Keep, one JSON file each */
+  keep: Entry[]
+  drive: Entry[]
 }
 
 const PIECE = 8 * 1024 * 1024
 const onDisk = (name: string, path: string): Entry => ({
-  name, size: statSync(path).size, read: () => readFileSync(path), stream: () => createReadStream(path, { highWaterMark: PIECE }),
+  name, size: statSync(path).size, modified: statSync(path).mtime, read: () => readFileSync(path), stream: () => createReadStream(path, { highWaterMark: PIECE }),
 })
 
 /** Files of an unzipped export. Links are not followed: they could lead anywhere. */
@@ -26,8 +29,21 @@ function* filesIn(folder: string, prefix: string): Generator<Entry> {
   }
 }
 
+/** Keep's folder has another name in every language, but each note in it is there twice: as .html and as .json. */
+function keepFiles(entries: Entry[]) {
+  const names = new Set(entries.map((e) => e.name))
+  const folders = new Map<string, Entry[]>()
+  for (const e of entries) {
+    const [, folder] = /^Takeout\/([^/]+)\/[^/]+\.json$/i.exec(e.name) ?? []
+    if (folder) folders.set(folder, [...(folders.get(folder) ?? []), e])
+  }
+  return [...folders].flatMap(([folder, files]) => (folder === 'Keep' || files.filter((e) => names.has(e.name.replace(/json$/i, 'html'))).length > files.length / 2 ? files : []))
+}
+
+const FOLDERS = ['Mail', 'Contacts', 'Google Chat', 'Keep', 'Drive']
+
 /**
- * Finds the mail, contacts and chats in a folder with the files you downloaded from Google Takeout, zipped or not. Mail over 2 GB
+ * Finds the mail, contacts, chats, notes and documents in a folder with the files you downloaded from Google Takeout, zipped or not. Mail over 2 GB
  * comes as a file of its own next to the zips.
  */
 export function openTakeout(path: string): Takeout {
@@ -38,14 +54,16 @@ export function openTakeout(path: string): Takeout {
     if (/\.zip$/i.test(file)) entries.push(...readZip(file))
     else if (/\.mbox$/i.test(file) && lstatSync(file).isFile()) entries.push(onDisk('Takeout/Mail/loose.mbox', file))
   }
-  const folder = [join(path, 'Takeout'), path].find((p) => existsSync(join(p, 'Mail')) || existsSync(join(p, 'Contacts')) || existsSync(join(p, 'Google Chat')))
-  if (folder) for (const name of ['Mail', 'Contacts', 'Google Chat']) if (existsSync(join(folder, name))) entries.push(...filesIn(join(folder, name), `Takeout/${name}/`))
+  const folder = [join(path, 'Takeout'), path].find((p) => FOLDERS.some((name) => existsSync(join(p, name))))
+  if (folder) for (const name of FOLDERS) if (existsSync(join(folder, name))) entries.push(...filesIn(join(folder, name), `Takeout/${name}/`))
   const found = {
     // By what is in them, because Google translates the names of folders.
     mboxes: entries.filter((e) => /^Takeout\/[^/]+\/[^/]+\.mbox$/i.test(e.name)),
     contacts: entries.filter((e) => /^Takeout\/[^/]+\/[^/]+\/[^/]+\.vcf$/i.test(e.name)),
     chat: entries.filter((e) => /^Takeout\/Google Chat\/(?:Groups|Users)\/[^/]+\/(?:messages|group_info|user_info)\.json$/.test(e.name)),
+    keep: keepFiles(entries),
+    drive: entries.filter((e) => /^Takeout\/(?:Google )?Drive\/./.test(e.name)),
   }
-  if (!found.mboxes.length && !found.contacts.length && !found.chat.length) throw new DeviceError('No mail, contacts or chats from Google Takeout in there. Expected the folder with the .zip and .mbox files you downloaded.')
+  if (Object.values(found).every((list) => !list.length)) throw new DeviceError('No mail, contacts, chats, notes or documents from Google Takeout in there. Expected the folder with the .zip and .mbox files you downloaded.')
   return found
 }

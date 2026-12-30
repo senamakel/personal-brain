@@ -8,9 +8,10 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { graphql } from 'graphql'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { readWorld } from '../agents/read.ts'
-import { readNotes } from '../chat/look.ts'
+import { readPerson, readWorld } from '../agents/read.ts'
+import { findNotes, readNotes } from '../chat/look.ts'
 import { runSql } from '../chat/sql.ts'
+import { forAi } from '../ai/access.ts'
 import { switchOn } from '../ai/fixtures.ts'
 import { openDb, type Db } from '../db.ts'
 import { main as device } from '../device/cli.ts'
@@ -282,7 +283,7 @@ const stored = () => { const { body, props } = all('SELECT body, props FROM note
 test('importing again adds nothing, an edit replaces the text, and an older or shorter copy never does', () => {
   expect(store()).toBe(1)
   expect(store()).toBe(0)
-  expect(stored()).toEqual({ body: 'one', tags: ['private'], imported_id: 'n', edited: '2026-02-01T00:00:00.000Z', url: 'https://www.notion.so/n', path: 'A / B' })
+  expect(stored()).toEqual({ body: 'one', imported_id: 'n', edited: '2026-02-01T00:00:00.000Z', url: 'https://www.notion.so/n', path: 'A / B' })
   store({ body: 'two', editedAt: '2026-03-01T00:00:00.000Z', path: undefined })
   expect(stored()).toMatchObject({ body: 'two', edited: '2026-03-01T00:00:00.000Z' })
   expect(stored().path).toBeUndefined()
@@ -300,19 +301,26 @@ test('a file can not bring in a link that runs something', () => {
   expect(() => importFile(db, detectSource(path), path)).toThrow('https://')
 })
 
-test('no model path sees a page: documents, agents, chat, SQL and the text about a person', async () => {
+test('a page is in no model path while Notion is off, and in all of them when it is on', async () => {
   importBatch(db, { people: [{ source: 'linkedin', id: 'ada', name: 'Ada', emails: ['ada@orbit.example'] }], messages: [], skipped: {}, notes: [note({ title: 'ZEBRATITLE', body: 'ZEBRATEXT', path: 'ZEBRAPATH', mentions: ['ada@orbit.example'] })] })
-  // Not even without the tag, and with everything switched on.
-  switchOn(db, 'linkedin', 'notion')
-  db.exec("UPDATE notes SET props = json_remove(props, '$.tags')")
+  switchOn(db, 'linkedin')
   runRules(db)
-  buildDocuments(db)
   const { id } = all("SELECT id FROM people WHERE name = 'Ada'")[0]
-  const seen = JSON.stringify([all('SELECT * FROM documents'), readWorld(db), readNotes(db, true), personMarkdown(db, id)])
-  expect(seen).not.toMatch(/ZEBRA/)
-  expect(seen).toContain('Ada')
-  await expect(runSql(db, 'SELECT * FROM notes')).rejects.toThrow('no such table')
-  await expect(runSql(db, 'SELECT * FROM note_people')).rejects.toThrow('no such table')
+  const read = async () => {
+    buildDocuments(db)
+    const paths = [all('SELECT * FROM documents'), findNotes(forAi(db), {}), readPerson(db, new Date(), id), personMarkdown(db, id), (await runSql(db, 'SELECT * FROM notes JOIN note_people ON note_id = id')).rows]
+    // Never as something you wrote in My world.
+    expect(JSON.stringify([readWorld(db), readNotes(db, true)])).not.toMatch(/ZEBRA/)
+    return paths.map((p) => JSON.stringify(p))
+  }
+  for (const path of await read()) expect(path).not.toMatch(/ZEBRA/)
+  switchOn(db, 'notion')
+  for (const path of await read()) expect(path).toMatch(/ZEBRATITLE/)
+  // One in the text is enough, and a tag in a property of the page.
+  for (const body of ['ZEBRA #private', '- **Tags:** work, Private\n\nZEBRA']) {
+    store({ id: 'n', title: 'ZEBRA', body, editedAt: '2026-05-01T00:00:00.000Z' })
+    for (const path of await read()) expect(path).not.toMatch(/ZEBRA/)
+  }
 })
 
 test('dashboard: the latest edit first, found by words, with who is in it', async () => {
@@ -322,7 +330,7 @@ test('dashboard: the latest edit first, found by words, with who is in it', asyn
   })
   const { data, errors } = await graphql({ schema: buildSchema(db), source: '{ all: importedNotes { notes { title } } found: importedNotes(search: "BAKERY lisbon") { total notes { excerpt private people { name mentionedIn { title } } } } }' })
   expect(errors).toBeUndefined()
-  expect(data).toMatchObject({ all: { notes: [{ title: 'T' }, { title: 'Older' }] }, found: { total: 1, notes: [{ private: true, people: [{ name: 'Ada', mentionedIn: [{ title: 'T' }] }] }] } })
+  expect(data).toMatchObject({ all: { notes: [{ title: 'T' }, { title: 'Older' }] }, found: { total: 1, notes: [{ private: false, people: [{ name: 'Ada', mentionedIn: [{ title: 'T' }] }] }] } })
   expect((data as any).found.notes[0].excerpt).toHaveLength(400)
 })
 
@@ -333,7 +341,7 @@ test('the command prints counts only, never changes the app and writes a private
   device(['--list'], home, dir)
   expect(readdirSync(dir)).toEqual([])
   const out = printed.join('\n')
-  expect(out).toMatch(/2 notes, all of them tagged #private[^]*about \d+ tokens/)
+  expect(out).toMatch(/2 notes, 0 of them private[^]*about [\d,]+ tokens/)
   expect(out).not.toMatch(/Ada|Projects|Plan|Ask|orbit/)
   device(['notion'], home, dir)
   expect(statSync(join(dir, 'notion.jsonl')).mode & 0o777).toBe(0o600)

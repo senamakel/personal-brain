@@ -35,7 +35,7 @@ export type Choice = {
   contacts?: boolean
 }
 
-const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63})+/gu
+export const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63})+/gu
 export const isEmail = (text: string) => text.match(EMAIL)?.[0] === text
 
 const MANY = 50
@@ -70,7 +70,7 @@ export function findContacts(rows: { id: string; name: string; properties: (Prop
 }
 
 /** Longer than any page somebody wrote. */
-const MOST_CHARS = 200_000
+export const MOST_CHARS = 200_000
 const count = (text: string, part: string) => text.split(part).length - 1
 
 /** Decides which pages become notes, and says what was left out and why. `skipped` is what the reader already left out. */
@@ -116,7 +116,7 @@ export function toBatch(pages: Page[], choice: Choice, own: Set<string>, skipped
       `${n(hidden)} passwords, keys and codes replaced with ${HIDDEN_SECRET}`,
       `${n(linked.size)} email addresses in them. Whoever in your brain has exactly that address gets linked`,
       choice.contacts ? `${n(contacts.size)} contacts from lists. Those nobody in your brain has the address of become people` : `${n(contacts.size)} contacts are in lists with names and email addresses. They are not added as people, unless you use --people`,
-      `No model gets them. If one ever should: about ${n(tokens)} tokens`,
+      `All of their text is about ${n(tokens)} tokens`,
     ]
   } else if (shared) batch.remarks = ['None of the pages are yours. Use --shared for those of others']
   return batch

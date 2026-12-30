@@ -46,7 +46,7 @@ const QUERY = `{
   }
   strayImports { ${IMPORT} }
   scopes { name people messages }
-  aiSources { source on people messages privatePeople privateMessages events notes waiting }
+  aiSources { source on people messages privatePeople privateMessages events notes privateNotes uncheckedNotes waiting }
   aiDestinations { use model host kind }
 }`
 const REFRESH_MS = 15_000
@@ -139,7 +139,7 @@ function SourceCard({ source: s, inScope, ai, destinations }: { source: Source; 
         </Figure>
         {s.notes > 0 && (
           <Figure name={s.source === 'reminders' ? 'Reminders' : 'Notes'} value={<a href={hrefTo('notes', { source: s.source })} aria-label={`${plural(s.notes, 'note')} from ${s.label}`} className={cn(LINK, 'underline decoration-white/25 hover:decoration-current')}>{full(s.notes)}</a>}>
-            Private, no model reads them
+            {ai && ai.privateNotes > 0 && `${full(ai.privateNotes)} private`}
           </Figure>
         )}
         {s.events > 0 && <Figure name={s.source === 'calls' ? 'Calls' : 'Meetings'} value={full(s.events)}>{s.source === 'calls' ? 'With people you know' : 'A repeating one counts once'}</Figure>}

@@ -1,7 +1,8 @@
 # Notion
 
-Your pages become private notes that you can search and read in the dashboard, each with a link that opens it in Notion.
-No model reads them or learns whom they mention, and no switch changes that: `/graphql/ai`, the API for coding agents, doesn't have them either. To share one, copy it to My world.
+Your pages become notes that you can search and read in the dashboard, each with a link that opens it in Notion.
+Notion starts switched off for AI: no model reads a page or learns whom it mentions until you [switch it on](guide.md#keep-people-and-sources-away-from-ai) under **Sources**. Then models can read every page in full, except private ones:
+those with `#private` in the title or text, with "private" in a property called Tags or Labels, or that you keep away from AI on the **Notes** page. A page that is only for you in Notion, or in a section called Private, is not one of them.
 
 ```sh
 pnpm ingest:device notion --dry-run    # from the Notion app on this Mac. Only counts, no network
@@ -41,7 +42,7 @@ Left out: the trash, templates, pages with nothing but a title, comments, and th
 rows, and either nine in ten were made by an integration, or they came in dozens an hour with hardly any text. Formulas and sums only come through the API.
 
 `--people` also adds people from databases that are clearly lists of contacts: at least half of the rows have a name and a valid email address, and hardly any address is there twice.
-Only lists you worked on count, and nobody is added whose address is in your brain already. Without it you only see how many there would be. Models only see these people once you switch on Notion on the Sources page. The notes stay private even then.
+Only lists you worked on count, and nobody is added whose address is in your brain already. Without it you only see how many there would be. Models only see these people, like the pages, once you switch on Notion on the Sources page.
 
 ## Passwords and keys
 

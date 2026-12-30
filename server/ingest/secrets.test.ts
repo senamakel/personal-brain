@@ -80,7 +80,7 @@ test('a page from Notion: no secret is stored, scrubbing cuts out one that was, 
   expect(importIt().notes).toBe(1)
   const clean = all()
   expect(JSON.stringify(clean)).not.toContain('hunter2')
-  expect(JSON.parse((clean[1][0] as any).props)).toEqual({ tags: ['private'], imported_id: id, edited: '2026-01-02T00:00:00.000Z', url, path: 'Home / Wifi, password: [secret]' })
+  expect(JSON.parse((clean[1][0] as any).props)).toEqual({ imported_id: id, edited: '2026-01-02T00:00:00.000Z', url, path: 'Home / Wifi, password: [secret]' })
   expect(clean[3]).toHaveLength(1)
   // As if it had been stored before a rule for it existed.
   db.exec("UPDATE notes SET title = replace(title, '[secret]', 'hunter2'), body = replace(body, '[secret]', 'hunter2'), props = replace(props, '[secret]', 'hunter2')")

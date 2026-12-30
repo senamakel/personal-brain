@@ -1,14 +1,19 @@
 import { GraphQLError } from 'graphql'
 import { transaction, type Db } from './db.ts'
 import { rebuild } from './documents/build.ts'
-import { isPrivate, parseProps } from './props.ts'
+import { isPrivate, isPrivateTag, parseProps, setProps, tagsOf } from './props.ts'
 
-// Notes and reminders from other apps. They stay in their own scope, which no model reads. The one way out is copyNote.
+// Notes and reminders from other apps. They stay in their own scope, with a switch like every source. On /graphql/ai
+// `notes` has only what a model may see, see server/ai/access.ts.
 
 export const noteTypes = /* GraphQL */ `
   extend type Note {
-    "Whether it is kept from models: tagged private, or in a scope they never read"
+    "Whether you keep it from models: tagged private here or in its app, or with #private in its text. For whether they read it now, see aiReads."
     private: Boolean!
+    "Why it is private: TAG is yours, from here. APP is a tag in the other app. UNCHECKED is a note imported before anyone looked for such a tag, until the next import. TEXT is #private in the note. Null if it isn't."
+    privateBecause: PrivateBecause
+    "Whether a model may read it now: not private, and its source is switched on"
+    aiReads: Boolean!
     "The copy of it in My world, if there is one"
     copyId: ID
     "The start of its text, for a list"
@@ -16,8 +21,9 @@ export const noteTypes = /* GraphQL */ `
     "Whoever is mentioned in it, by exact email address"
     people: [Person!]!
   }
+  enum PrivateBecause { TAG APP UNCHECKED TEXT }
   extend type Person {
-    "Notes from other apps that mention them, latest first. For the dashboard: they are private, never give them to a model."
+    "Notes from other apps that mention them, latest first"
     mentionedIn(limit: Int = 20): [Note!]!
   }
   type NotesPage {
@@ -28,13 +34,15 @@ export const noteTypes = /* GraphQL */ `
     notes: [Note!]!
   }
   extend type Query {
-    "Notes and reminders from other apps, for the dashboard. They are private: never give them to a model. Open ones first, then the latest."
-    importedNotes(search: String, scope: String, offset: Int = 0, limit: Int = 50): NotesPage!
+    "Notes and reminders from other apps. Open ones first, then the latest. private: true lists only those kept away from AI."
+    importedNotes(search: String, scope: String, private: Boolean, offset: Int = 0, limit: Int = 50): NotesPage!
     note(id: ID!): Note
   }
   extend type Mutation {
     "Copies a note from another app to My world, where it stays private unless shared is true: then the agents read it."
     copyNote(id: ID!, shared: Boolean = false): Note!
+    "Keeps a note from another app away from AI, or takes your tag off again. That also opens one that is UNCHECKED, but not one with #private in its app or text."
+    setNotePrivate(id: ID!, on: Boolean!): Note!
   }
 `
 
@@ -48,10 +56,10 @@ export function noteResolvers(db: Db) {
   const byId = (id: unknown) => db.prepare(`${NOTES} WHERE id = ?`).get(id as string) as Row | undefined
   return {
     Query: {
-      importedNotes: (_: unknown, { search, scope, offset, limit }: Row) => {
+      importedNotes: (_: unknown, { search, scope, private: kept, offset, limit }: Row) => {
         // In JavaScript, because SQLite only knows the lower case of A to Z.
         const words = (search ?? '').toLowerCase().split(/\s+/).filter(Boolean) as string[]
-        const rows = db.prepare(`${NOTES} WHERE ${OWN} AND (?1 IS NULL OR scope = ?1) ORDER BY done, ${LATEST}`).all(scope ?? null) as Row[]
+        const rows = db.prepare(`${NOTES} WHERE ${OWN} AND (?1 IS NULL OR scope = ?1) AND (?2 IS NULL OR ai_private = ?2) ORDER BY done, ${LATEST}`).all(scope ?? null, typeof kept === 'boolean' ? Number(kept) : null) as Row[]
         const found = words.length ? rows.filter((n) => { const text = `${n.title}\n${n.body}`.toLowerCase(); return words.every((w) => text.includes(w)) }) : rows
         const from = Math.max(offset ?? 0, 0)
         return {
@@ -68,13 +76,31 @@ export function noteResolvers(db: Db) {
     Note: {
       excerpt: (n: Row) => n.body.slice(0, 400),
       people: (n: Row) => db.prepare('SELECT * FROM people WHERE id IN (SELECT person_id FROM note_people WHERE note_id = ?) ORDER BY name COLLATE NOCASE, id').all(n.id),
-      private: (n: Row) => n.scope !== 'world' || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }),
+      private: (n: Row) => isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }),
+      privateBecause: (n: Row) => {
+        const props = parseProps(n.props)
+        if (!isPrivate({ title: n.title, body: n.body, props })) return null
+        // What you can't undo here comes first.
+        if (isPrivate({ title: n.title, body: n.body, props: { path: props.path } })) return 'TEXT'
+        return props.kept_private === 'unchecked' ? 'UNCHECKED' : props.kept_private != null ? 'APP' : 'TAG'
+      },
+      aiReads: (n: Row) => db.prepare('SELECT 1 FROM ai_notes WHERE id = ?').get(n.id) !== undefined && !isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }),
       copyId: (n: Row) => {
         const { copy_id: id } = parseProps(n.props)
         return typeof id === 'number' && byId(id)?.scope === 'world' ? id : null
       },
     },
     Mutation: {
+      setNotePrivate: (_: unknown, { id, on }: Row) =>
+        transaction(db, () => {
+          const note = byId(id)
+          if (!note || note.scope === 'world') throw new GraphQLError(`No note from another app with id ${id}`)
+          const props = parseProps(note.props)
+          const tags = tagsOf(props).filter((t) => !isPrivateTag(t))
+          setProps(db, 'NOTE', id, { tags: on ? [...tags, 'private'] : tags.length ? tags : null, ...(!on && props.kept_private === 'unchecked' && { kept_private: null }) })
+          rebuild(db, 'NOTE', id)
+          return byId(id)
+        }),
       copyNote: (_: unknown, { id, shared }: Row) =>
         transaction(db, () => {
           const note = byId(id)

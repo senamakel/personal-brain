@@ -55,7 +55,7 @@ export function inline(spans: Span[]) {
   }).join('')
 }
 
-const bare = (text: string) => text.replace(/[*_`~]/g, '').trim()
+export const bare = (text: string) => text.replace(/[*_`~]/g, '').trim()
 const cell = (text: string) => text.replace(/\s*\n\s*/g, ' ').replaceAll('|', '\\|').trim()
 function table({ rows, header }: { rows: string[][]; header: boolean }) {
   const width = Math.max(0, ...rows.map((r) => r.length))
@@ -76,7 +76,7 @@ function table({ rows, header }: { rows: string[][]; header: boolean }) {
 
 /** Backup codes and the like: short lines without a real word. */
 const CODE_LIKE = /^(?=.*\d)[\w-]{4,24}(?:[ -][\w-]{4,24})?$|^[A-Z2-7]{8,}$/
-const CODES = /\b(?:back-?up|recovery|2fa|two-factor|one-time)\b[^\n]{0,20}\bcodes?\b/i
+export const CODES = /\b(?:back-?up|recovery|2fa|two-factor|one-time)\b[^\n]{0,20}\bcodes?\b/i
 
 const LIST = new Set<Block['kind']>(['bullet', 'number', 'todo', 'toggle'])
 const indent = (text: string) => text.replace(/^(?=.)/gm, '\t')

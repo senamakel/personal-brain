@@ -275,12 +275,12 @@ test('calls: only with people you know, and a missed one is no contact', () => {
   expect(JSON.stringify(['events', 'people', 'facts', 'imports'].map((t) => all(`SELECT * FROM ${t}`)))).not.toContain('5550999')
 })
 
-test('reminders: open ones become private tasks, and finishing one is noticed', () => {
+test('reminders: open ones become tasks, and finishing one is noticed', () => {
   fixture.makeReminders(home)
   const load = (more = {}) => importBatch(db, reminders.read(options(more)))
   expect(load()).toMatchObject({ notes: 2 })
   const rows = () => all("SELECT scope, kind, title, body, done, props ->> '$.tags' AS tags, props ->> '$.due' AS due FROM notes ORDER BY id")
-  const first = { scope: 'reminders', kind: 'task', title: 'Reminder 1', body: 'By the door', done: 0, tags: '["private"]', due: '2026-03-02' }
+  const first = { scope: 'reminders', kind: 'task', title: 'Reminder 1', body: 'By the door', done: 0, tags: null, due: '2026-03-02' }
   const second = { ...first, title: 'Reminder 2', body: '', due: '2026-03-01' }
   expect(rows()).toEqual([first, second])
   // Finished here: the app doesn't know, and must not open it again.
@@ -292,17 +292,27 @@ test('reminders: open ones become private tasks, and finishing one is noticed', 
   expect(reminders.read(options()).skipped).toEqual({ 'finished (see --completed)': 2, 'deleted reminder': 1, 'in a list shared with other people': 1, 'without a title': 1 })
 })
 
+test('reminders: a tag #private in the app keeps one private', () => {
+  fixture.makeReminders(home, [[1, 'Private'], [2, 'privately']])
+  importBatch(db, reminders.read(options()))
+  const kept = () => all("SELECT title, props ->> '$.kept_private' AS kept, ai_private AS private FROM notes ORDER BY id")
+  expect(kept()).toEqual([{ title: 'Reminder 1', kept: 'app', private: 1 }, { title: 'Reminder 2', kept: null, private: 0 }])
+  // A version that stores them in another way: nobody can tell, so a new one waits, and a known one stays as it is.
+  change(fixture.remindersPath(home), 'ALTER TABLE ZREMCDOBJECT RENAME COLUMN ZHASHTAGLABEL TO ZOTHER; DELETE FROM ZREMCDOBJECT')
+  db.exec('DELETE FROM notes WHERE id = 2')
+  importBatch(db, reminders.read(options()))
+  expect(kept()).toEqual([{ title: 'Reminder 1', kept: 'app', private: 1 }, { title: 'Reminder 2', kept: 'unchecked', private: 1 }])
+})
+
 // What others get to see
 
-test('models get dates and counts of meetings, and never a title, a note or a reminder', async () => {
+test('models get meetings, titles and reminders of what is switched on, and no title of a private meeting', async () => {
   importBatch(db, contacts.read(options()))
   twoMeetings()
   fixture.makeCalls(home)
   fixture.makeNotes(home)
   fixture.makeReminders(home)
   for (const source of [calendar, calls, reminders]) importBatch(db, source.read(options()))
-  // Even without the tag.
-  for (const { id } of all('SELECT id FROM notes')) setProps(db, 'NOTE', id, { tags: null })
   runRules(db)
   const [{ id }] = all("SELECT id FROM people WHERE name = 'Ada Example'")
   const today = new Date('2026-06-15T12:00:00Z')
@@ -311,6 +321,8 @@ test('models get dates and counts of meetings, and never a title, a note or a re
   switchOn(db, 'contacts')
   expect(readPerson(db, today, id)).not.toHaveProperty('meetings_and_calls')
   switchOn(db, 'calendar', 'calls', 'reminders', 'apple-notes')
+  // Whatever its title says, a private one has only a date.
+  db.exec("UPDATE events SET private = 1 WHERE title LIKE '%SECRET%'")
   buildDocuments(db)
   const agent = readPerson(db, today, id)
   expect(agent).toMatchObject({ meetings_and_calls: { meetings: 1, calls: 1, last_date: '2026-05-04', days_ago: 42 } })
@@ -320,8 +332,9 @@ test('models get dates and counts of meetings, and never a title, a note or a re
   const markdown = personMarkdown(db, id, 100)!
   expect(markdown).toContain('Besides messages: 1 meeting, 1 call, last on 2026-05-04')
   const seen = JSON.stringify([agent, chat, markdown, readWorld(db), readNotes(db, true), all('SELECT * FROM documents'), await runSql(db, 'SELECT * FROM people')])
-  expect(seen).not.toMatch(/SECRET|Reminder \d|By the door|Plan 10/)
-  for (const table of ['events', 'event_people', 'notes', 'contacts']) await expect(runSql(db, `SELECT * FROM ${table}`)).rejects.toThrow(table)
+  expect(seen).not.toMatch(/SECRET/)
+  expect(seen).toMatch(/Reminder \d[^]*By the door/)
+  for (const table of ['events', 'event_people', 'contacts']) await expect(runSql(db, `SELECT * FROM ${table}`)).rejects.toThrow(table)
   // Meetings alone are no reason to ask a model anything.
   expect(countJobs(db)).toMatchObject({ queued: 0 })
 })
@@ -354,7 +367,7 @@ test('the notes page lists what came from other apps, and a copy is private unle
   for (const source of [notes, reminders]) importBatch(db, source.read(options()))
   db.exec("INSERT INTO notes (kind, title) VALUES ('goal', 'Mine')")
   const list = async (args: string) => (await ask(`{ importedNotes(${args}) { total sources { name count } notes { id title private copyId } } }`)).importedNotes
-  expect(await list('limit: 1')).toMatchObject({ total: 3, sources: [{ name: 'reminders', count: 2 }, { name: 'apple-notes', count: 1 }], notes: [{ private: true, copyId: null }] })
+  expect(await list('limit: 1')).toMatchObject({ total: 3, sources: [{ name: 'reminders', count: 2 }, { name: 'apple-notes', count: 1 }], notes: [{ copyId: null }] })
   expect((await list('search: "BANK ask"')).notes).toMatchObject([{ title: 'Plan 10' }])
   expect((await list('scope: "reminders", search: "door"')).total).toBe(1)
 
@@ -363,15 +376,14 @@ test('the notes page lists what came from other apps, and a copy is private unle
   const { copyNote } = await ask(copy, { id })
   expect(copyNote).toMatchObject({ kind: 'task', title: 'Reminder 1', private: true, props: { tags: ['private'], due: '2026-03-02' } })
   expect(readWorld(db).map((n) => n.title)).toEqual(['Mine'])
-  expect((await ask('query ($id: ID!) { note(id: $id) { copyId private } }', { id })).note).toEqual({ copyId: copyNote.id, private: true })
+  expect((await ask('query ($id: ID!) { note(id: $id) { copyId private } }', { id })).note).toEqual({ copyId: copyNote.id, private: false })
   await expect(ask(copy, { id: copyNote.id })).rejects.toThrow('already in My world')
 
   const [plan] = (await list('search: "bank"')).notes
   expect((await ask(copy, { id: plan.id, shared: true })).copyNote.private).toBe(false)
   expect(readWorld(db).map((n) => n.title)).toContain('Plan 10')
-  // The original has not become readable by that, not even without its tag.
-  setProps(db, 'NOTE', plan.id, { tags: null })
-  expect((await ask('query ($id: ID!) { note(id: $id) { private } }', { id: plan.id })).note.private).toBe(true)
+  // The original has not become readable by that: its source is off.
+  expect((await ask('query ($id: ID!) { note(id: $id) { private aiReads } }', { id: plan.id })).note).toEqual({ private: false, aiReads: false })
   buildDocuments(db)
   expect(all("SELECT count(*) AS n FROM documents WHERE body LIKE '%door%'")).toEqual([{ n: 0 }])
 })

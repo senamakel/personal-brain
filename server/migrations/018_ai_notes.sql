@@ -14,11 +14,13 @@ CREATE VIEW note_privacy AS SELECT id, props ->> '$.kept_private' IS NOT NULL
 
 -- The tag that the importer added goes, and only that one. It wrote "tags" first and "imported_id" right after it, with nothing
 -- else in the list. With another tag next to it, or put there later, it can be yours and stays. So does one on a note that says
--- #private itself, or has it in a property for tags in Notion. What an app calls a tag was not imported from Apple Notes and Reminders (nor
+-- #private itself, or has it in a property for tags in Notion or as a label in Keep. What an app calls a tag was not imported from Apple Notes and Reminders (nor
 -- can it be known of any other source), so those wait, still private, until the next import says whether there is one.
-UPDATE notes SET props = CASE scope WHEN 'notion' THEN json_remove(props, '$.tags') ELSE json_set(json_remove(props, '$.tags'), '$.kept_private', 'unchecked') END
+UPDATE notes SET props = CASE WHEN scope IN ('notion', 'google-keep', 'google-drive') THEN json_remove(props, '$.tags') ELSE json_set(json_remove(props, '$.tags'), '$.kept_private', 'unchecked') END
   WHERE scope NOT IN ('world', 'manual') AND instr(props, '{"tags":["private"],"imported_id":') = 1
     AND lower(title || char(10) || body || char(10) || coalesce(props ->> '$.path', '')) NOT LIKE '%#private%'
+    -- "Archive / Travel, Private"
+    AND NOT (scope = 'google-keep' AND ',' || replace(replace(lower(coalesce(props ->> '$.path', '')), ' / ', ','), ', ', ',') || ',' GLOB '*,private[^a-z0-9_-]*')
     AND NOT (scope = 'notion' AND EXISTS (
       SELECT 1 FROM (SELECT substr(lower(body), instr(lower(body), start) + length(start)) AS rest
         FROM (SELECT '- **' || value || ':** ' AS start FROM json_each('["tag","tags","label","labels"]')) WHERE instr(lower(body), start))
