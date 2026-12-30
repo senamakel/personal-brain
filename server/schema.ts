@@ -1,0 +1,192 @@
+import { createSchema } from 'graphql-yoga'
+import type { Db } from './db.ts'
+
+const typeDefs = /* GraphQL */ `
+  type Person {
+    id: ID!
+    name: String!
+    company: String
+    role: String
+    email: String
+    source: String!
+    notes: String
+    messages(limit: Int = 50): [Message!]!
+    insights: [Insight!]!
+  }
+  type Connection {
+    id: ID!
+    source: ID!
+    target: ID!
+    kind: String!
+    strength: Float!
+  }
+  type Message {
+    id: ID!
+    person: Person!
+    channel: String!
+    fromMe: Boolean!
+    body: String!
+    sentAt: String!
+  }
+  type Insight {
+    id: ID!
+    person: Person
+    messageId: ID
+    title: String!
+    body: String!
+    "0 to 1: how valuable this looks"
+    score: Float!
+    createdBy: String!
+    createdAt: String!
+  }
+  type Graph {
+    people: [Person!]!
+    connections: [Connection!]!
+  }
+
+  type Query {
+    graph: Graph!
+    people(search: String): [Person!]!
+    person(id: ID!): Person
+    "Full-text search; every word must match"
+    searchMessages(query: String!, limit: Int = 50): [Message!]!
+    insights(limit: Int = 50): [Insight!]!
+  }
+
+  input PersonInput {
+    name: String!
+    company: String
+    role: String
+    email: String
+    source: String = "manual"
+    notes: String
+  }
+  input ConnectionInput {
+    source: ID!
+    target: ID!
+    kind: String = "knows"
+    strength: Float = 1
+  }
+  input MessageInput {
+    personId: ID!
+    channel: String!
+    fromMe: Boolean = false
+    body: String!
+    "ISO 8601"
+    sentAt: String!
+  }
+  input InsightInput {
+    personId: ID
+    messageId: ID
+    title: String!
+    body: String!
+    score: Float = 0.5
+    createdBy: String = "agent"
+  }
+
+  type Mutation {
+    addPerson(input: PersonInput!): Person!
+    connect(input: ConnectionInput!): Connection!
+    addMessages(input: [MessageInput!]!): Int!
+    addInsight(input: InsightInput!): Insight!
+  }
+`
+
+type Row = Record<string, any>
+
+const PEOPLE = 'SELECT * FROM people'
+const CONNECTIONS = 'SELECT id, source_id AS source, target_id AS target, kind, strength FROM connections'
+const MESSAGES = 'SELECT m.id, m.person_id AS personId, m.channel, m.from_me AS fromMe, m.body, m.sent_at AS sentAt FROM messages m'
+const INSIGHTS = `SELECT id, person_id AS personId, message_id AS messageId, title, body, score,
+  created_by AS createdBy, created_at AS createdAt FROM insights`
+
+/** Quotes each word so user input can't be parsed as FTS5 query syntax. */
+const toFtsQuery = (q: string) =>
+  q.split(/\s+/).filter(Boolean).map((w) => `"${w.replaceAll('"', '""')}"`).join(' ')
+
+const clamp = (n: number) => Math.min(Math.max(n, 0), 500)
+
+export function buildSchema(db: Db) {
+  const all = (sql: string, ...args: any[]) => db.prepare(sql).all(...args) as Row[]
+  const get = (sql: string, ...args: any[]) => db.prepare(sql).get(...args) as Row | undefined
+  const run = (sql: string, ...args: any[]) => db.prepare(sql).run(...args)
+  const personById = (id: unknown) => get(`${PEOPLE} WHERE id = ?`, id)
+
+  return createSchema({
+    typeDefs,
+    resolvers: {
+      Query: {
+        graph: () => ({ people: all(PEOPLE), connections: all(CONNECTIONS) }),
+        people: (_: unknown, { search }: Row) =>
+          search
+            ? all(
+                `${PEOPLE} WHERE instr(lower(concat_ws(' ', name, company, role, notes)), lower(?)) > 0 ORDER BY name`,
+                search,
+              )
+            : all(`${PEOPLE} ORDER BY name`),
+        person: (_: unknown, { id }: Row) => personById(id),
+        searchMessages: (_: unknown, { query, limit }: Row) => {
+          const fts = toFtsQuery(query)
+          if (!fts) return []
+          return all(
+            `${MESSAGES} JOIN messages_fts f ON f.rowid = m.id WHERE messages_fts MATCH ? ORDER BY f.rank LIMIT ?`,
+            fts,
+            clamp(limit),
+          )
+        },
+        insights: (_: unknown, { limit }: Row) =>
+          all(`${INSIGHTS} ORDER BY score DESC, id DESC LIMIT ?`, clamp(limit)),
+      },
+      Person: {
+        messages: (p: Row, { limit }: Row) =>
+          all(`${MESSAGES} WHERE m.person_id = ? ORDER BY m.sent_at DESC LIMIT ?`, p.id, clamp(limit)),
+        insights: (p: Row) => all(`${INSIGHTS} WHERE person_id = ? ORDER BY score DESC`, p.id),
+      },
+      Message: {
+        person: (m: Row) => personById(m.personId),
+        fromMe: (m: Row) => Boolean(m.fromMe),
+      },
+      Insight: {
+        person: (i: Row) => (i.personId == null ? null : personById(i.personId)),
+      },
+      Mutation: {
+        addPerson: (_: unknown, { input: i }: Row) => {
+          const { lastInsertRowid } = run(
+            'INSERT INTO people (name, company, role, email, source, notes) VALUES (?, ?, ?, ?, ?, ?)',
+            i.name, i.company ?? null, i.role ?? null, i.email ?? null, i.source, i.notes ?? null,
+          )
+          return personById(lastInsertRowid)
+        },
+        connect: (_: unknown, { input: i }: Row) =>
+          get(
+            `INSERT INTO connections (source_id, target_id, kind, strength) VALUES (?, ?, ?, ?)
+             ON CONFLICT (source_id, target_id, kind) DO UPDATE SET strength = excluded.strength
+             RETURNING id, source_id AS source, target_id AS target, kind, strength`,
+            i.source, i.target, i.kind, i.strength,
+          ),
+        addMessages: (_: unknown, { input }: Row) => {
+          db.exec('BEGIN')
+          try {
+            for (const m of input)
+              run(
+                'INSERT INTO messages (person_id, channel, from_me, body, sent_at) VALUES (?, ?, ?, ?, ?)',
+                m.personId, m.channel, m.fromMe ? 1 : 0, m.body, m.sentAt,
+              )
+            db.exec('COMMIT')
+          } catch (err) {
+            db.exec('ROLLBACK')
+            throw err
+          }
+          return input.length
+        },
+        addInsight: (_: unknown, { input: i }: Row) => {
+          const { lastInsertRowid } = run(
+            'INSERT INTO insights (person_id, message_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+            i.personId ?? null, i.messageId ?? null, i.title, i.body, i.score, i.createdBy,
+          )
+          return get(`${INSIGHTS} WHERE id = ?`, lastInsertRowid)
+        },
+      },
+    },
+  })
+}
