@@ -82,11 +82,13 @@ test('usage does not count as traced when Langfuse turns it down', async () => {
 test('an answer that cannot be used is traced as an error, with what it cost', async () => {
   startTracing({}, env)
   answer = { choices: [{ message: { content: '{"facts": "none"}' } }], usage: { prompt_tokens: 40, completion_tokens: 2, cost: 0.001 } }
-  vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true, advanceTimeDelta: 2000 })
+  // No waiting between the tries.
+  const { setTimeout } = globalThis
+  vi.stubGlobal('setTimeout', (fn: () => void) => setTimeout(fn, 0))
   const trace = startTrace('fact-extractor', { stage: 'extract', source: 'linkedin', personId: 7 })
   await expect(createExtractor(env)!.extract([{ fromMe: false, sentAt: '2026-01-01', text: 'Hi' }], trace)).rejects.toThrow('no "facts"')
   trace.end()
-  vi.useRealTimers()
+  vi.unstubAllGlobals()
   await flushTraces()
   const calls = spans.filter(isCall)
   // Every try was paid for.
