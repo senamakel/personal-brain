@@ -72,7 +72,7 @@ function isCard(text: string) {
 
 /** Stricter, for mail. Whole subjects of life end up there, so when in doubt a mail stays out. */
 export function isSensitiveMail(original: string) {
-  // Without Markdown, or "**Password:** x" would not be seen.
+  // Without Markdown, or "Door code: **4821**" would not be seen.
   const text = original.replace(/[*_`]+/g, '')
   return isSensitive(original) || isSensitive(text) || (BANK_WORD.test(text) && LONG_NUMBER.test(text))
     || MAIL.some((p) => p.test(text)) || (text.match(IBAN) ?? []).some(isIban) || (text.match(CARD) ?? []).some(isCard)

@@ -42,7 +42,7 @@ test.each([
   'We moved from passwords to passkeys last year', 'I will be at the airport, passport control takes long', 'Call me on +49 30 5550123', 'Our raise is $2,500,000 at a cap of 20,000,000', 'The statement you made on stage was great',
 ])('normal mail: %s', (text) => expect(isSensitiveMail(text)).toBe(false))
 test('chats are judged as before', () => expect(isSensitive('Here is my payslip, my doctor and my passport number')).toBe(false))
-test('sees a password in a mail through its Markdown', () => {
-  expect(isSensitiveMail('Here you go\n**Password:** correcthorse7')).toBe(true)
-  expect(isSensitiveMail('Here you go\n**Password**: `correcthorse7`')).toBe(true)
+test('sees a code in a mail through its Markdown', () => {
+  expect(isSensitiveMail('See you at the flat.\nDoor code: **4821**')).toBe(true)
+  expect(isSensitiveMail('See you at the flat, number **4821**')).toBe(false)
 })
