@@ -279,7 +279,7 @@ test('each reader leaves private people out by itself', async () => {
   buildDocuments(db)
   await embedDocuments(db, embedder())
   sent = []
-  await searchByMeaning(db, TODAY, embedder(), { query: 'Zoe Zebrafish', scope: 't' })
+  await searchByMeaning(db, TODAY, embedder(), { query: 'friends of Zoe Zebrafish', scope: 't' })
   expect(sent).toHaveLength(1)
   expect(models()).toContain('[private]')
   // A question that can only be about what no model may read is not sent at all.
