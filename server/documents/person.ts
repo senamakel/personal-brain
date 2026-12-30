@@ -1,3 +1,4 @@
+import { hideNames } from '../ai/access.ts'
 import type { Db } from '../db.ts'
 import { day, NOT_ME, profiles, READABLE, sourceLabel } from './build.ts'
 import { label, line, quote, safe } from './text.ts'
@@ -8,7 +9,8 @@ type InsightRow = { title: string; body: string }
 
 /**
  * Everything about one person as Markdown: who they are, what was found, and the latest messages with
- * their ids, oldest first. It is made for models, so it is null for anyone they may not read about, as if there were no such person. Contact details stay out, as in every document.
+ * their ids, oldest first. Contact details stay out, as in every document. It is made for models, so it is null for anyone
+ * they may not read about, as if there were no such person.
  */
 export function personMarkdown(db: Db, id: number | string, messages = 100) {
   const person = db.prepare(`SELECT id, name, source FROM ai_people p WHERE id = ? AND ${NOT_ME}`).get(id) as PersonRow | undefined
@@ -27,7 +29,7 @@ export function personMarkdown(db: Db, id: number | string, messages = 100) {
     .prepare(`SELECT m.id, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text ${from} ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`)
     .all(person.id, Math.max(messages, 0)) as MessageRow[]
 
-  return [
+  const text = [
     `# ${name}`,
     `Person ${person.id}, from ${sourceLabel(person.source)}`,
     ...(profile ? [profile.text] : []),
@@ -35,11 +37,13 @@ export function personMarkdown(db: Db, id: number | string, messages = 100) {
     ...(latest.length ? [`## Messages (${latest.length < total ? `latest ${latest.length} of ${total}` : total})`] : []),
     ...latest.reverse().map((m) => `**${m.fromMe ? 'Me' : name}** ${day(m.sentAt)}, message ${m.id}\n${quote(safe(m.text))}`),
   ].join('\n\n')
+  // Someone you keep private can be mentioned in what others write.
+  return hideNames(db)(text)
 }
 
-/** Finds people by id or part of their name. */
+/** Finds people a model may read about, by id or part of their name. */
 export const findPeople = (db: Db, who: string) =>
   db
-    .prepare(`SELECT id, name, source FROM people p WHERE ${NOT_ME} AND (CAST(id AS TEXT) = ?1 OR instr(lower(name), lower(?1)) > 0) ORDER BY CAST(id AS TEXT) = ?1 DESC, name LIMIT 20`)
+    .prepare(`SELECT id, name, source FROM ai_people p WHERE ${NOT_ME} AND (CAST(id AS TEXT) = ?1 OR instr(lower(name), lower(?1)) > 0) ORDER BY CAST(id AS TEXT) = ?1 DESC, name LIMIT 20`)
     .all(who) as PersonRow[]
 

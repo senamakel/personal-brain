@@ -1,3 +1,4 @@
+import { setSource } from './ai/access.ts'
 import { openDb, transaction } from './db.ts'
 
 // Fictional demo data. Refuses to touch a database that already has people in it.
@@ -67,6 +68,8 @@ const insertInsight = db.prepare('INSERT INTO insights (person_id, title, body, 
 const linkPerson = db.prepare('INSERT INTO insight_people VALUES (?, ?)')
 
 transaction(db, () => {
+  // Nobody real, so the demo shows what it looks like when AI may read everything.
+  for (const source of CHANNELS) setSource(db, source, true)
   const me = insertPerson.run('Me', null, null, 'manual', 'me').lastInsertRowid
   const ids = NAMES.map((name, i) => {
     const company = COMPANIES[(i * 3 + (i >> 3)) % COMPANIES.length]
