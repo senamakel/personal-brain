@@ -6,11 +6,11 @@ import { createSchema } from 'graphql-yoga'
 import { countJobs } from './agents/queue.ts'
 import { inheritPrivate } from './ai/access.ts'
 import { aiResolvers, aiTypes } from './ai/schema.ts'
-import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, peopleArgs, toFlag, toOffset } from './dashboard.ts'
+import { clamp, dashboardResolvers, dashboardTypes, INSIGHT_IN_SCOPE, PEOPLE_FILTER, PEOPLE_WITH_CONTACT, peopleArgs, toFlag, toOffset } from './dashboard.ts'
 import { chatResolvers, chatTypes } from './chat/schema.ts'
 import { topics } from './topics.ts'
 import { transaction, type Db } from './db.ts'
-import { eventResolvers, eventTypes, MET } from './events.ts'
+import { eventResolvers, eventTypes } from './events.ts'
 import { mcpResolvers, mcpTypes } from './mcp/schema.ts'
 import { noteResolvers, noteTypes } from './notes.ts'
 import { rebuild } from './documents/build.ts'
@@ -294,7 +294,11 @@ export function buildSchema(db: Db, { dashboard = false } = {}) {
           all(`${NOTES} WHERE scope = ? ORDER BY done, id`, scope ?? 'world').filter(
             (n) => wanted == null || isPrivate({ title: n.title, body: n.body, props: parseProps(n.props) }) === wanted,
           ),
-        graph: () => ({ people: all(`SELECT people.*, coalesce(meetingCount, 0) AS meetingCount, coalesce(callCount, 0) AS callCount, lastMetAt FROM people LEFT JOIN ${MET}`), connections: all(CONNECTIONS), topics: () => topics(db) }),
+        graph: () => ({
+          get people() { return all(PEOPLE_WITH_CONTACT) },
+          get connections() { return all(CONNECTIONS) },
+          topics: () => topics(db),
+        }),
         people: (_: unknown, args: Row) => all(`${PEOPLE} WHERE ${PEOPLE_FILTER} ORDER BY name`, ...peopleArgs(args)),
         person: (_: unknown, { id }: Row) => personById(id),
         searchMessages: (_: unknown, { query, scope, limit }: Row) => {

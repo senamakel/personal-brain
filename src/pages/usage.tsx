@@ -48,7 +48,7 @@ export function Usage() {
   const { params } = useRoute()
   const wanted = params.get('range')
   const range = isRange(wanted) ? wanted : 'MONTH'
-  const query = useQuery<{ usage: UsageData }>(USAGE, { range, scope }, REFRESH_MS)
+  const query = useQuery<{ usage: UsageData }>(USAGE, { range, scope }, REFRESH_MS, true)
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">

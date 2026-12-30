@@ -46,10 +46,10 @@ const person = (id: string, source: string, isMe = false): GraphPerson => ({
 const people = [person('me', 'manual', true), person('ada', 'linkedin'), person('bo', 'telegram')]
 
 test('a source keeps its own people, their links and me', () => {
-  const link = (source: string, target: string) => ({ id: source + target, source, target, strength: 1 })
+  const link = (source: string, target: string) => ({ source, target })
   const shown = fromSource({ people, connections: [link('me', 'ada'), link('me', 'bo'), link('ada', 'bo')] }, 'linkedin')
   expect(shown.people.map((p) => p.id)).toEqual(['me', 'ada'])
-  expect(shown.connections.map((c) => c.id)).toEqual(['meada'])
+  expect(shown.connections).toEqual([link('me', 'ada')])
 })
 
 test('#tag finds people whatever the case, and only by the whole tag', () => {

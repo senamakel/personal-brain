@@ -7,7 +7,7 @@ import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/com
 import { PersonLink } from '@/components/person'
 import { SourceLabel } from '@/components/source-icon'
 import { When } from '@/components/when'
-import { FACT, INSIGHT, type BrainEvent, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
+import { FACT, INSIGHT, type BrainEvent, type FactWithPerson, type PersonRef, type Insight, type Stats } from '@/lib/api'
 import { plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo, useRoute } from '@/lib/router'
@@ -17,12 +17,14 @@ import { useBrain } from '@/store'
 
 const Galaxy = lazy(() => import('@/components/galaxy'))
 
-type Data = { stats: Stats; insights: Insight[]; leads: FactWithPerson[]; matches: Pick<Insight, 'people'>[]; events: BrainEvent[] }
+/** Only what is shown, because there are hundreds of them. */
+export type Lead = Pick<FactWithPerson, 'id' | 'kind' | 'value' | 'saidAt'> & { person: PersonRef }
+type Data = { stats: Stats; insights: Insight[]; leads: Lead[]; matches: { people: { id: string }[] }[]; events: BrainEvent[] }
 const QUERY = `query ($scope: String) {
   stats(scope: $scope) { people talkedTo messages facts insights activity { month sent received } factKinds { name count } }
   insights(scope: $scope, status: "open", limit: 5) { ${INSIGHT} }
-  leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { ${FACT} }
-  matches: insights(scope: $scope, status: "open", limit: 500) { people { id name: displayName } }
+  leads: facts(scope: $scope, kinds: ["need", "offer", "plan"], talkedTo: true, limit: 500) { id kind value saidAt person { id name: displayName } }
+  matches: insights(scope: $scope, status: "open", limit: 500) { people { id } }
   events(scope: $scope, upcoming: true, limit: 5) { ${EVENT} }
 }`
 
@@ -36,7 +38,7 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 
-const NO_LEADS: FactWithPerson[] = []
+const NO_LEADS: Lead[] = []
 
 const More = ({ to, params, children }: { to: string; params?: Record<string, string>; children: string }) => (
   <a href={hrefTo(to, params)} className={cn(LINK, 'text-xs hover:text-foreground')}>
@@ -185,7 +187,7 @@ const Tile = ({ label, value, children }: { label: string; value: number; childr
   </div>
 )
 
-function Leads({ kind, leads }: { kind: (typeof SIGNAL_KINDS)[number]; leads: FactWithPerson[] }) {
+function Leads({ kind, leads }: { kind: (typeof SIGNAL_KINDS)[number]; leads: Lead[] }) {
   return (
     <section className="min-w-0">
       <h3 className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">

@@ -24,7 +24,8 @@ const port = Number(process.env.PORT ?? 4000)
 // No CORS: the UI goes through the Vite proxy, and other websites must not be
 // able to read this data from your browser.
 const db = open()
-const yoga = createYoga({ schema: buildSchema(db, { dashboard: true }), cors: false })
+// The dashboard sends everything a page asks for as one request, see gql in src/lib/api.ts.
+const yoga = createYoga({ schema: buildSchema(db, { dashboard: true }), cors: false, batching: { limit: 50 } })
 // The same questions for coding agents, whose answers go to a model: only what it may see, and nothing can be changed.
 const hidden: Plugin = {
   onExecute: () => ({

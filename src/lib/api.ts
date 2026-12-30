@@ -21,7 +21,7 @@ export type Person = {
 export type PersonRef = Pick<Person, 'id' | 'name'>
 /** Opens their profile or your chat, in the app they are from */
 export type OpenIn = { app: string; label: string; url: string }
-export type Connection = { id: string; source: string; target: string; strength: number }
+export type Connection = { source: string; target: string }
 export type Message = { id: string; channel: string; fromMe: boolean; body: string; sentAt: string }
 /** Whoever wrote it, and where if it was in a group */
 export type MessageHit = Message & { person: PersonRef & Pick<Person, 'isMe'>; group: Pick<Group, 'id' | 'name'> | null }
@@ -99,14 +99,56 @@ export type Stats = {
 export const INSIGHT = 'id title body score createdBy createdAt evidenceAt messageIds props people { id name: displayName source openIn { app label url } }'
 export const FACT = 'id kind value origin saidAt stale weight person { id name: displayName company role source openIn { app label url } }'
 
-export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
-  const res = await fetch('/graphql', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query, variables }),
-  })
+type Asked = { query: string; variables?: Record<string, unknown>; alone: boolean; resolve: (answer: Answer) => void; reject: (err: Error) => void }
+type Answer = { data: unknown; errors?: { message: string }[] }
+/** As in server/index.ts */
+const MAX_BATCH = 50
+let waiting = new Map<string, { asked: Asked; answer: Promise<Answer> }>()
+
+async function post(body: unknown) {
+  const res = await fetch('/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   if (!res.ok) throw new Error(`API unavailable (HTTP ${res.status})`)
-  const { data, errors } = await res.json()
+  return res.json()
+}
+
+const send = (group: Asked[]) => {
+  const [first] = group
+  const bodies = group.map(({ query, variables }) => ({ query, variables }))
+  post(group.length === 1 ? bodies[0] : bodies).then(
+    (answers) => (group.length === 1 ? first.resolve(answers) : group.forEach((a, i) => a.resolve(answers[i]))),
+    (err) => group.forEach((a) => a.reject(err)),
+  )
+}
+
+function flush() {
+  const all = [...waiting.values()].map((w) => w.asked)
+  waiting = new Map()
+  const together = all.filter((a) => !a.alone)
+  for (let i = 0; i < together.length; i += MAX_BATCH) send(together.slice(i, i + MAX_BATCH))
+  // After the others, because the server answers one at a time.
+  for (const asked of all) if (asked.alone) send([asked])
+}
+
+/**
+ * Everything a page asks for at the same moment goes out as one request, and the same question only once. `alone` is for
+ * what takes much longer, which the rest would have to wait for.
+ */
+export async function gql<T>(query: string, variables?: Record<string, unknown>, alone = false): Promise<T> {
+  let answer: Promise<Answer>
+  // Every change counts, so two that look the same are two.
+  if (/^\s*mutation\b/.test(query)) answer = post({ query, variables })
+  else {
+    const key = JSON.stringify([query, variables])
+    let same = waiting.get(key)
+    if (!same) {
+      if (!waiting.size) queueMicrotask(flush)
+      const asked = { query, variables, alone } as Asked
+      same = { asked, answer: new Promise((resolve, reject) => Object.assign(asked, { resolve, reject })) }
+      waiting.set(key, same)
+    }
+    answer = same.answer
+  }
+  const { data, errors } = await answer
   if (errors?.length) throw new Error(errors[0].message)
-  return data
+  return data as T
 }

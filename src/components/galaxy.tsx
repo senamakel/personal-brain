@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { Color } from 'three'
 import { createScene, type Intro } from '@/components/galaxy-scene'
-import type { FactWithPerson } from '@/lib/api'
+import type { Lead } from '@/pages/overview'
 import { ago } from '@/lib/format'
 import { inTouch, layOut, type Star } from '@/lib/galaxy'
 import { openPerson, useRoute } from '@/lib/router'
@@ -16,7 +17,7 @@ type Spot = { x: number; y: number; z: number }
 /** Earlier ones win when two would overlap. */
 type Tag = { key: string; at: Spot; lift: number; content: ReactNode }
 
-export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; intros: Intro[] }) {
+export default function Galaxy({ leads, intros }: { leads: Lead[]; intros: Intro[] }) {
   const network = useNetwork()
   const { people, connections } = network
   const topics = useBrain((s) => s.topics)
@@ -63,13 +64,16 @@ export default function Galaxy({ leads, intros }: { leads: FactWithPerson[]; int
   useEffect(() => {
     // A handful of stars can be bigger than thousands.
     const scale = people.length < 400 ? 1.5 : 1
+    const hues = new Map(galaxy.constellations.map((c) => [c.name, new Color(c.color)]))
+    // Fainter for those you never answered. Needs, offers and plans are bigger, so they still stand out.
+    const tint = (topic: string, strength: number) => `#${hues.get(topic)!.clone().multiplyScalar(strength).getHexString()}`
     scene.current?.setGalaxy(galaxy, (s) => {
       if (s.place === 'me') return { color: '#ffffff', size: 19 }
       const signal = signalOf.get(s.id)
-      if (s.place === 'quiet') return { color: '#6a6a6a', size: 0.95 * scale }
+      if (s.place === 'quiet') return { color: s.topic ? tint(s.topic, 0.5) : '#6a6a6a', size: 0.95 * scale }
       const talk = Math.min(Math.log2(1 + people[s.index].messageCount), 6)
       const size = (s.place === 'heard' ? 1.7 : 2.2 + 0.75 * talk) * scale
-      return signal ? { color: SIGNALS[signal].color, size: size + 1.6 } : { color: s.place === 'heard' ? '#7c7c7c' : s.topic ? '#d6d6d6' : '#929292', size }
+      return signal ? { color: SIGNALS[signal].color, size: size + 1.6 } : { color: s.topic ? tint(s.topic, s.place === 'heard' ? 0.6 : 1) : s.place === 'heard' ? '#7c7c7c' : '#a8a8a8', size }
     })
   }, [galaxy, signalOf, people])
 

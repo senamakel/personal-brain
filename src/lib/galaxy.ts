@@ -8,7 +8,7 @@ import { toDate } from '@/lib/format'
  * form the halo. Everyone in a topic shares one spiral arm, which is their constellation.
  */
 export type Star = { id: string; index: number; x: number; y: number; z: number; place: 'me' | 'talked' | 'heard' | 'quiet'; topic: string | null }
-export type Constellation = { name: string; people: string[]; lines: [Star, Star][]; label: Point }
+export type Constellation = { name: string; people: string[]; lines: [Star, Star][]; label: Point; color: string }
 export type Ring = { radius: number; label: string }
 export type Galaxy = { stars: Star[]; byId: Map<string, Star>; constellations: Constellation[]; rings: Ring[] }
 type Point = { x: number; y: number; z: number }
@@ -21,6 +21,10 @@ const HALO = [104, 160]
 const BRIGHTEST = 11
 const DAY = 86_400_000
 const RINGS: [number, string][] = [[30, '1 month ago'], [182, '6 months ago'], [365, '1 year ago'], [3 * 365, '3 years ago'], [6 * 365, '6 years ago']]
+
+/** The colour of the people in each constellation. None is close to the orange, green and pink of needs, offers and plans. */
+const HUES = ['#3d9bff', '#b45cff', '#22d3ee', '#f08cff', '#6366ff', '#e8e05a', '#8ad4ff', '#d0a8ff', '#1fa2c4']
+export const armColor = (i: number) => HUES[i % HUES.length]
 
 /** Between 0 and 1, always the same for the same person, so nobody jumps around between visits. */
 export function chance(id: string, salt: number) {
@@ -99,7 +103,7 @@ export function layOut(people: GraphPerson[], topics: Topic[], now = Date.now())
     const members = t.people.map((id) => byId.get(id)!).filter((s) => s.place === 'talked')
     members.sort((a, b) => people[b.index].messageCount - people[a.index].messageCount)
     for (const s of members) if (picked.length < BRIGHTEST && picked.every((o) => distance(o, s) > 8)) picked.push(s)
-    return { ...t, lines: join(picked), label: at(EDGE * 0.88, angles[i] + twist(EDGE * 0.88), 5) }
+    return { ...t, color: armColor(i), lines: join(picked), label: at(EDGE * 0.88, angles[i] + twist(EDGE * 0.88), 5) }
   })
 
   const rings: Ring[] = []

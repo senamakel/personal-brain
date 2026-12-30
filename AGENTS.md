@@ -118,5 +118,6 @@ It never pushes; that is still up to you.
 - Surfaces, borders and text are black, grey and white, using the theme's tokens. Icons are colourful: each page and stage has
   its own colour, and actions use `text-remove` (red: delete, dismiss), `text-confirm` (green: done, add), `text-edit` (blue),
   `text-again` (orange: retry, undo) and `text-agent` (violet). Closing a panel stays grey. Colour never says something alone.
-  Otherwise saturated colour is only for data that means something: needs, offers, plans, errors and chart series (`src/lib/signals.ts`, `src/components/charts.tsx`).
+  Otherwise saturated colour is only for data that means something: needs, offers, plans, errors, chart series and the people in the galaxy
+  (`src/lib/signals.ts`, `src/components/charts.tsx`, `HUES` in `src/lib/galaxy.ts`).
 - Brand colours are used for source logos. Show a source with `src/components/source-icon.tsx`.
