@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import type { JobKind } from './queue.ts'
 
 /** What the agents may read. Always clean_body, never the raw body, and never contact details. */
 const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
@@ -106,12 +107,15 @@ export function readPerson(db: Db, today: Date, id: number, maxMessages = PROFIL
   }
 }
 
-/** Insights that already exist for any of these people. */
-export const readInsights = (db: Db, personIds: number[]) =>
+/**
+ * Insights that already exist for any of these people. Leaves out the other agent's: "tell Bo if you
+ * hear of a tenant" must not make an actual tenant for Bo look like old news.
+ */
+export const readInsights = (db: Db, personIds: number[], agent: JobKind) =>
   db
     .prepare(
-      `SELECT title, body, created_at AS created FROM insights WHERE id IN
+      `SELECT title, body, substr(created_at, 1, 10) AS created FROM insights WHERE id IN
          (SELECT insight_id FROM insight_people WHERE person_id IN (SELECT value FROM json_each(?)))
-       ORDER BY id DESC LIMIT 20`,
+         AND created_by <> ? ORDER BY id DESC LIMIT 20`,
     )
-    .all(JSON.stringify(personIds))
+    .all(JSON.stringify(personIds), agent === 'matchmaker' ? 'follow-up' : 'matchmaker')

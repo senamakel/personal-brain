@@ -46,6 +46,12 @@ message_ids: the messages in which each of them says so, at least one from each.
 
 ${RULES}`
 
+// Small models take every friendly "will do" for a promise unless shown the difference.
+const PROMISE_EXAMPLES = `Telling promises from goodwill:
+- "I'll send you the deck tomorrow", and no later message shows it was sent: a promise, still open.
+- "If you hear of anyone who needs a desk, send them over." "Will do!": goodwill. Nothing is due until someone turns up.
+- "Do you know a good plumber?" "Not right now, I'll ask around": goodwill, and already answered.`
+
 const FOLLOW_UP = `You find the one loose end most worth acting on in the user's chat with one person.
 
 Look for, best first:
@@ -60,6 +66,8 @@ Not a loose end:
 - vague goodwill, such as "I'll keep my ears open", "I'll let you know if I hear of someone" or "let's have coffee some time"
 - someone looking for or offering a service, a person or a place: another agent handles introductions
 - sales pitches, mass messages, small talk and thanks
+${PROMISE_EXAMPLES}
+
 If there is a loose end, call propose_insight once. Most chats have none: then reply "none" without proposing.
 
 title: under 80 characters, the next step, like "Send Ada the pricing notes you promised".
@@ -106,7 +114,7 @@ const criticPrompt = (agent: JobKind) => `You check a proposed insight before th
 
 Read the cited messages and what came after them. Then call decide once with the finding that describes the situation best. If one of the later ones in this list applies, choose that.
 ${Object.entries({ ...FINDINGS[agent].good, ...FINDINGS[agent].bad, ...ALWAYS_BAD }).map(([k, v]) => `- ${k}: ${v}`).join('\n')}
-
+${agent === 'follow-up' ? `\n${PROMISE_EXAMPLES}\n` : ''}
 reason: first, one short sentence with the decisive words from the messages and who wrote them.
 score: how much the user gains by acting now. 0.9 if a deadline is within weeks or a lot is at stake, 0.7 if clearly useful, 0.5 if nice to know.
 
@@ -188,7 +196,7 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
   const input = {
     person,
     possible_matches: searchFacts(db, now, { words: wanted.map((f) => f.value).join(' '), kinds: ['need', 'offer'], not: id }),
-    existing_insights: readInsights(db, [id]),
+    existing_insights: readInsights(db, [id], 'matchmaker'),
   }
   await run(ctx, MATCHMAKER, LIMITS.agentCalls, input, [
     makeTool(
@@ -224,7 +232,7 @@ async function followUp(ctx: Context, id: number): Promise<Proposal[]> {
   if (!person) return []
   const { accepted, propose } = proposals(ctx, 1)
   // It only gets this one chat, so nobody's message can pull in someone else's.
-  await run(ctx, FOLLOW_UP, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id]) }, [
+  await run(ctx, FOLLOW_UP, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id], 'follow-up') }, [
     makeTool(
       'search_messages',
       'Search the whole chat with this person, including messages older than the ones you were given.',
@@ -251,7 +259,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
     proposed_insight: { kind: agent === 'matchmaker' ? 'introduction' : 'follow-up', title, body },
     cited_messages: readMessages(db, now, messageIds),
     people: personIds.map((id) => readPerson(db, now, id)),
-    existing_insights: readInsights(db, personIds),
+    existing_insights: readInsights(db, personIds, agent),
   }
   const good = Object.keys(FINDINGS[agent].good)
   let verdict: Verdict | undefined
@@ -270,16 +278,11 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
       'Say what you found. Call this exactly once.',
       {
         reason: z.string().max(400),
-        must_find_someone_first: z
-          .boolean()
-          .describe('Follow-ups only: true if the user would first have to find a person, company, place or lead'),
         finding: z.enum([...good, ...Object.keys(FINDINGS[agent].bad), ...Object.keys(ALWAYS_BAD)]),
         score: z.number().min(0).max(1),
       },
-      ({ reason, must_find_someone_first, finding, score }) => {
-        // "I'll tell you if I hear of someone" is not a loose end, though small models insist it is.
-        const waiting = agent === 'follow-up' && must_find_someone_first
-        verdict ??= { approve: good.includes(finding) && !waiting, reason: `${waiting ? 'must_find_someone_first' : finding}: ${reason}`, score }
+      ({ reason, finding, score }) => {
+        verdict ??= { approve: good.includes(finding), reason: `${finding}: ${reason}`, score }
         return 'Done.'
       },
       true,
