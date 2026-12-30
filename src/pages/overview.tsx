@@ -4,7 +4,7 @@ import { People, Score } from '@/components/insight'
 import { Answer, CARD, Command, Dot, LINK, Meter, Note, Panel, ROW } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { FACT, INSIGHT, type FactWithPerson, type Insight, type Stats } from '@/lib/api'
-import { plural, short, sourceName } from '@/lib/format'
+import { plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo, useRoute } from '@/lib/router'
 import { SIGNAL_KINDS, SIGNALS } from '@/lib/signals'
@@ -63,7 +63,7 @@ export function Overview() {
             {data && !empty && (
               <p className="flex items-baseline gap-2.5 text-sm text-muted-foreground">
                 <span className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">{data.stats.people.toLocaleString('en')}</span>
-                people{scope ? ` from ${sourceName(scope)}` : ' in your network'}
+                people{scope ? <> from <SourceLabel source={scope} /></> : ' in your network'}
               </p>
             )}
           </div>
@@ -119,6 +119,7 @@ export function Overview() {
                         <p className="font-medium text-pretty break-words">{i.title}</p>
                         <p className="mt-0.5 line-clamp-2 text-pretty break-words text-muted-foreground">{i.body}</p>
                         <p className="mt-1 text-xs text-muted-foreground">
+                          {i.people[0] && <SourceIcon source={i.people[0].source} alone className="mr-1.5" />}
                           <People people={i.people} />
                         </p>
                       </div>
@@ -176,7 +177,7 @@ function Leads({ kind, leads }: { kind: (typeof SIGNAL_KINDS)[number]; leads: Fa
   return (
     <section className="min-w-0">
       <h3 className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        <Dot kind={kind} />
+        <KindIcon kind={kind} />
         {SIGNALS[kind].label}
         <a href={hrefTo('signals', { kind })} className={cn(LINK, 'ml-auto font-normal hover:text-foreground')}>
           All<span className="sr-only"> {SIGNALS[kind].label.toLowerCase()}</span>

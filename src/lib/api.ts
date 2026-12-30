@@ -28,7 +28,7 @@ export type Insight = {
   messageIds: string[]
   props: Props
   /** Everyone involved, the main person first */
-  people: PersonRef[]
+  people: (PersonRef & Pick<Person, 'source'>)[]
 }
 export type Fact = { id: string; kind: string; value: string }
 export type FactWithPerson = Fact & { origin: string; person: PersonRef & Pick<Person, 'company' | 'role' | 'source'> }
@@ -47,7 +47,7 @@ export type Stats = {
   factKinds: NameCount[]
 }
 
-export const INSIGHT = 'id title body score createdBy createdAt messageIds props people { id name }'
+export const INSIGHT = 'id title body score createdBy createdAt messageIds props people { id name source }'
 export const FACT = 'id kind value origin person { id name company role source }'
 
 export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {

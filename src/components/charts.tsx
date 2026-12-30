@@ -217,8 +217,8 @@ export function KindBars({ kinds }: { kinds: NameCount[] }) {
     <ul className="-mx-2 flex flex-col">
       {kinds.map(({ name, count }) => (
         <li key={name}>
-          <a href={hrefTo('signals', { kind: name, all: 1 })} className={cn(ROW, 'grid grid-cols-[6.5rem_1fr_3rem] items-center gap-2 px-2 py-1.5 text-sm')}>
-            <span className="truncate">{kindName(name)}</span>
+          <a href={hrefTo('signals', { kind: name, all: 1 })} className={cn(ROW, 'grid grid-cols-[8rem_1fr_3rem] items-center gap-2 px-2 py-1.5 text-sm')}>
+            <span className="flex min-w-0 items-center gap-2"><KindIcon kind={name} /><span className="truncate">{kindName(name)}</span></span>
             <span className="h-2 " style={{ width: `${(count / most) * 100}%`, minWidth: 2, background: kindColor(name) }} />
             <span className="text-right text-muted-foreground tabular-nums">{short(count)}</span>
           </a>

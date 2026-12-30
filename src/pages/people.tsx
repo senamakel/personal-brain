@@ -2,9 +2,10 @@ import { ArrowDown } from 'lucide-react'
 import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
 import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
 import { Initials, PersonLink } from '@/components/person'
+import { SourceIcon, SourceLabel } from '@/components/source-icon'
 import type { Contact, NameCount, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
-import { ago, jobOf, plural, sourceName, toDate } from '@/lib/format'
+import { ago, jobOf, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -104,7 +105,7 @@ export function People() {
                             <Initials name={p.name} className="max-sm:hidden" />
                             <span className="min-w-0">
                               <span className="block truncate font-medium">{p.name}</span>
-                              <span className="block h-4 truncate text-xs text-muted-foreground">{jobOf(p)}</span>
+                              <span className="block h-4 truncate text-xs text-muted-foreground"><SourceIcon source={p.source} alone className="mr-1.5 md:hidden" />{jobOf(p)}</span>
                             </span>
                           </PersonLink>
                         </td>
@@ -126,7 +127,7 @@ export function People() {
                           )}
                           {!p.talkedTo && <span className="block text-xs text-muted-foreground">{p.messageCount ? 'You never replied' : 'No messages'}</span>}
                         </td>
-                        <td className="hidden truncate px-2 text-muted-foreground md:table-cell">{sourceName(p.source)}</td>
+                        <td className="hidden truncate px-2 text-muted-foreground md:table-cell"><SourceLabel source={p.source} /></td>
                       </tr>
                     ))}
                   </tbody>

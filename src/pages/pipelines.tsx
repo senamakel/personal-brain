@@ -3,8 +3,9 @@ import { Check, CircleAlert, Download, FileSearch, Sparkles, WandSparkles, X, ty
 import { CopyCommand } from '@/components/copy-command'
 import { Answer, CARD, LINK, Note, PageHeader, Total } from '@/components/panel'
 import { PersonLink } from '@/components/person'
+import { SourceLabel } from '@/components/source-icon'
 import type { PersonRef } from '@/lib/api'
-import { ago, dollars, plural, short, sourceName } from '@/lib/format'
+import { ago, dollars, plural, short } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -94,7 +95,7 @@ function Lanes({ pipelines }: { pipelines: Pipeline[] }) {
             {planned.map((p) => (
               <li key={p.source} className="flex flex-col gap-2 border border-dashed border-white/10 px-5 py-4 text-muted-foreground">
                 <p className="flex items-baseline justify-between text-sm">
-                  {p.label} <span className="text-xs">Planned</span>
+                  <span><SourceLabel source={p.source} name={p.label} /></span> <span className="text-xs">Planned</span>
                 </p>
                 <p className="flex flex-wrap items-center gap-2 text-xs opacity-70">
                   {p.stages.map((s, i) => (
@@ -122,7 +123,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
       <div className="flex flex-col gap-4 p-4 md:p-5 xl:flex-row xl:items-center xl:gap-6">
         <header className="xl:w-52 xl:shrink-0">
           <div className="flex items-center gap-2.5">
-            <h2 className="text-lg font-semibold tracking-tight">{label}</h2>
+            <h2 className="text-lg font-semibold tracking-tight"><SourceLabel source={source} name={label} /></h2>
             <span className={cn(' px-2 py-0.5 text-xs', active ? 'bg-foreground/15 text-foreground' : 'bg-white/[0.07] text-muted-foreground')}>
               {active ? 'Active' : 'Ready'}
             </span>
@@ -293,7 +294,7 @@ function Jobs({ source }: { source: string }) {
   return (
     <section>
       <div className="mb-2 flex items-center justify-between gap-3">
-        <h4 className="text-xs font-medium text-muted-foreground">Latest jobs for {sourceName(source)}</h4>
+        <h4 className="text-xs font-medium text-muted-foreground">Latest jobs for <SourceLabel source={source} /></h4>
         <button type="button" aria-pressed={onlyFailed} onClick={() => setOnlyFailed(!onlyFailed)} className={cn(LINK, 'text-xs text-muted-foreground')}>
           {onlyFailed ? 'Show all' : 'Only failed'}
         </button>

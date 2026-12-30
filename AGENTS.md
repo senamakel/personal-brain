@@ -81,3 +81,4 @@ It never pushes; that is still up to you.
 - Compact and minimal. Spacing comes from Tailwind's scale, which `src/index.css` tightens on wide screens.
 - The interface is black, grey and white, using the theme's tokens. Saturated colour is only for data that
   means something: needs, offers, plans, errors and chart series (`src/lib/signals.ts`, `src/components/charts.tsx`).
+- Brand colours are used for source logos, and nowhere else. Show a source with `src/components/source-icon.tsx`.

@@ -1,8 +1,10 @@
 import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
-import { Answer, CARD, Chip, Dot, Note, PageHeader } from '@/components/panel'
+import { KindIcon } from '@/components/kind-icon'
+import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
 import { PersonLink } from '@/components/person'
+import { SourceIcon, SourceLabel } from '@/components/source-icon'
 import { FACT, type FactWithPerson } from '@/lib/api'
-import { jobOf, plural, sourceName } from '@/lib/format'
+import { jobOf, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { kindName, OTHER_KINDS, SIGNAL_KINDS } from '@/lib/signals'
@@ -45,7 +47,7 @@ export function Signals() {
           </Chip>
           {SIGNAL_KINDS.map((k) => (
             <Chip key={k} on={kind === k} onClick={() => show(k)}>
-              <Dot kind={k} />
+              <KindIcon kind={k} />
               {kindName(k)}
               {query.data && <span className="font-normal tabular-nums">{query.data[k].toLocaleString('en')}</span>}
             </Chip>
@@ -93,7 +95,7 @@ export function Signals() {
                       <tr key={f.id} className="relative border-t border-white/[0.05] align-top transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
                         <td className="py-2.5 pr-2 pl-4 md:pl-5">
                           <span className="flex items-center gap-2 text-muted-foreground capitalize">
-                            <Dot kind={f.kind} />
+                            <KindIcon kind={f.kind} />
                             <span className="truncate">{f.kind}</span>
                           </span>
                         </td>
@@ -102,9 +104,9 @@ export function Signals() {
                           <PersonLink id={f.person.id} className="after:absolute after:inset-0">
                             <span className="block truncate font-medium">{f.person.name}</span>
                           </PersonLink>
-                          <span className="block truncate text-xs text-muted-foreground">{jobOf(f.person)}</span>
+                          <span className="block truncate text-xs text-muted-foreground"><SourceIcon source={f.person.source} alone className="mr-1.5 lg:hidden" />{jobOf(f.person)}</span>
                         </td>
-                        <td className="hidden truncate px-2 py-2.5 text-muted-foreground lg:table-cell">{sourceName(f.person.source)}</td>
+                        <td className="hidden truncate px-2 py-2.5 text-muted-foreground lg:table-cell"><SourceLabel source={f.person.source} /></td>
                         <td className="hidden truncate px-2 py-2.5 text-muted-foreground xl:table-cell">{f.origin === 'rule' ? 'A rule' : f.origin}</td>
                       </tr>
                     ))}

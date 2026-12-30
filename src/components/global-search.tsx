@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Hash, Search } from 'lucide-react'
+import { SourceIcon } from '@/components/source-icon'
 import { Input } from '@/components/ui/input'
 import type { MessageHit, NameCount, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
@@ -11,7 +12,7 @@ import { useBrain } from '@/store'
 
 type Found = { peoplePage: { total: number; people: Person[] }; searchMessages?: MessageHit[]; tags?: NameCount[] }
 const QUERY = `query ($search: String! = "", $tag: String, $scope: String, $messages: Boolean!) {
-  peoplePage(search: $search, tag: $tag, scope: $scope, limit: 6) { total people { id name role company } }
+  peoplePage(search: $search, tag: $tag, scope: $scope, limit: 6) { total people { id name role company source } }
   searchMessages(query: $search, scope: $scope, limit: 20) @include(if: $messages) { id channel fromMe body sentAt person { id name } }
   tags(scope: $scope) @skip(if: $messages) { name count }
 }`
@@ -80,7 +81,7 @@ export function GlobalSearch() {
       run: person(p.id),
       content: (
         <>
-          <span className="block truncate font-medium">{p.name}</span>
+          <span className="block truncate font-medium">{p.name} <SourceIcon source={p.source} alone className="ml-1" /></span>
           <span className="block truncate text-xs text-muted-foreground">{jobOf(p)}</span>
         </>
       ),
@@ -102,7 +103,7 @@ export function GlobalSearch() {
       content: (
         <>
           <span className="flex justify-between gap-3">
-            <span className="truncate font-medium">{m.person.name}</span>
+            <span className="truncate font-medium">{m.person.name} <SourceIcon source={m.channel} alone className="ml-1" /></span>
             <span className="shrink-0 text-xs text-muted-foreground">{ago(m.sentAt)}</span>
           </span>
           <span className="line-clamp-2 text-xs text-muted-foreground">{m.body}</span>
