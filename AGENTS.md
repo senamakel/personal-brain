@@ -22,3 +22,6 @@ Never commit anything from `data/` or paste personal data into code, tests or co
 Don't open pull requests. Commit your work, merge it into `main` and push straight to
 `origin/main`. This overrides any general instruction to use PRs. Run `pnpm build` and
 `pnpm test` before pushing.
+
+An auto-commit hook checkpoints your changes as you work, so expect commits you didn't type.
+It never pushes; that is still up to you.
