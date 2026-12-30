@@ -22,8 +22,11 @@ export type Context = {
 type Verdict = { approve: boolean; score: number; reason: string }
 export type Outcome = { approved: Approved[]; rejected: { proposal: Proposal; reason: string }[] }
 
-/** Below this it is only nice to know, which is mostly noise. */
-const MIN_SCORE = 0.6
+/**
+ * Below this it is only nice to know, which is mostly noise. The second look is more generous:
+ * missing somebody interesting is worse there, and its findings already keep the pitches out.
+ */
+const MIN_SCORE: Record<AgentName, number> = { matchmaker: 0.6, 'follow-up': 0.6, 'second-look': 0.5 }
 
 const FACT_KINDS = ['need', 'offer', 'plan', 'role', 'company', 'location', 'skill', 'interest', 'relationship'] as const
 
@@ -326,7 +329,7 @@ async function critic(ctx: Context, { agent, personIds, messageIds, title, body 
         score: z.number().min(0).max(1),
       },
       ({ reason, finding, score }) => {
-        verdict ??= { approve: good.includes(finding) && score >= MIN_SCORE, reason: `${finding} (${score}): ${reason}`, score }
+        verdict ??= { approve: good.includes(finding) && score >= MIN_SCORE[agent], reason: `${finding} (${score}): ${reason}`, score }
         return 'Done.'
       },
       true,

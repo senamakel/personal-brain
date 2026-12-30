@@ -143,12 +143,13 @@ test('someone I never answered gets a second look, and can be matched only if th
   expect(searchMessages(db, TODAY, { words: 'design', person: BEN })).toHaveLength(1)
 
   const propose = { name: 'propose_insight', args: { message_ids: [2], title: 'Second look: Ben', body: 'He designs.' } }
-  const look = (finding: string) => {
-    const model = fakeModel().respondWithTools([propose]).respondWithTools([decide(finding)])
+  const look = (finding: string, score = 0.8) => {
+    const model = fakeModel().respondWithTools([propose]).respondWithTools([decide(finding, score)])
     return runJob(ctx(model), { kind: 'follow-up', personId: BEN })
   }
   expect((await look('selling')).approved).toEqual([])
-  const { approved } = await look('personal_and_specific')
+  expect((await look('personal_and_specific', 0.4)).approved).toEqual([])
+  const { approved } = await look('personal_and_specific', 0.5)
   expect(approved).toMatchObject([{ agent: 'second-look', personIds: [BEN] }])
   saveInsight(db, approved[0])
   expect(problemWith(db, match)).toBeNull()
