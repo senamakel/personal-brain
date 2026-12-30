@@ -21,6 +21,14 @@ Then it tells you who is worth talking to this week, and why.
 <img src="docs/assets/logos/apple-reminders.svg" alt="Apple Reminders" title="Apple Reminders" width="34" height="34" />&nbsp;&nbsp;
 <img src="docs/assets/logos/calls.svg" alt="Calls" title="Calls" width="34" height="34" />&nbsp;&nbsp;
 
+<p align="center">
+ <img src="https://img.shields.io/badge/status-early%20beta-orange" alt="Early Beta" />
+ <a href="https://github.com/tinyhumansai/superbrain/releases/latest"><img src="https://img.shields.io/github/v/release/tinyhumansai/superbrain?label=latest" alt="Latest Release" /></a>
+ <a href="https://github.com/tinyhumansai/superbrain/actions/workflows/ci.yml"><img src="https://github.com/tinyhumansai/superbrain/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+ <a href="https://github.com/tinyhumansai/superbrain/stargazers"><img src="https://img.shields.io/github/stars/tinyhumansai/superbrain?style=flat" alt="GitHub Stars" /></a>
+ <a href="./LICENSE"><img src="https://img.shields.io/github/license/tinyhumansai/superbrain" alt="License" /></a>
+</p>
+
 [See it](#see-it) · [Get started](#get-started) · [Your privacy](#your-data-stays-yours) · [How it works](docs/how-it-works.md) · [Roadmap](ROADMAP.md)
 
 <br />
@@ -28,9 +36,6 @@ Then it tells you who is worth talking to this week, and why.
 <img src="docs/assets/galaxy.webp" alt="A turning spiral galaxy where every star is a person. The logos of LinkedIn, WhatsApp, Gmail, Slack, Telegram, Notion and more go around the middle. Named constellations such as Investors and AI light up one after the other." width="940" />
 
 <sub>Every star is someone you know, and you are the one in the middle. Everybody in these pictures is made up.</sub>
-
-[![CI](https://github.com/tinyhumansai/superbrain/actions/workflows/ci.yml/badge.svg)](https://github.com/tinyhumansai/superbrain/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/tinyhumansai/superbrain)](https://github.com/tinyhumansai/superbrain/releases)
 
 </div>
 
@@ -122,5 +127,27 @@ Small AI models make mistakes, so expect a few weak finds among the good ones.
 
 Superbrain is free and open source under the [GPL-3.0](LICENSE). Use it, change it and share it. If you pass on a changed version, that one has to stay open too.
 If it finds you something good, [give it a star](https://github.com/tinyhumansai/superbrain).
+
+## Contributing
+
+Found something broken, or missing an app you use? [Open an issue](https://github.com/tinyhumansai/superbrain/issues). [AGENTS.md](AGENTS.md) explains the code, to you and to your coding agent. Never put real messages or names into an issue.
+
+## Star history
+
+<p align="center">
+ <a href="https://www.star-history.com/#tinyhumansai/superbrain&type=date&legend=top-left">
+ <picture>
+ <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tinyhumansai/superbrain&type=date&theme=dark&legend=top-left" />
+ <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=tinyhumansai/superbrain&type=date&legend=top-left" />
+ <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=tinyhumansai/superbrain&type=date&legend=top-left" />
+ </picture>
+ </a>
+</p>
+
+## Contributors
+
+<a href="https://github.com/tinyhumansai/superbrain/graphs/contributors">
+ <img src="https://contrib.rocks/image?repo=tinyhumansai/superbrain" alt="Superbrain contributors" />
+</a>
 
 <sub>The logos belong to their owners and only show where your data can come from. None of these companies has anything to do with Superbrain.</sub>
