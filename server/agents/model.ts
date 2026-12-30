@@ -1,5 +1,6 @@
 import './no-tracing.ts'
 import { ChatOpenAI } from '@langchain/openai'
+import { modelFetch } from '../ai/model-fetch.ts'
 import { llmConfig } from '../llm-config.ts'
 
 const MAX_OUTPUT_TOKENS = 3_000
@@ -21,7 +22,7 @@ export function createModel(env = process.env, use: 'AGENT' | 'CHAT' = 'AGENT') 
     configuration: {
       baseURL: baseUrl,
       // Replaces the SDK's own headers, which describe your machine and OpenAI account.
-      fetch: (url, init) => fetch(url, { ...init, headers }),
+      fetch: (url, init) => modelFetch(url, { ...init, headers }),
     },
   })
 }

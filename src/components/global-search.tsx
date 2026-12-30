@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Hash, Search } from 'lucide-react'
+import { EVENT, eventIcon, eventName, when } from '@/components/events'
 import { SourceIcon } from '@/components/source-icon'
 import { Input } from '@/components/ui/input'
-import type { DocumentHit, Group, MessageHit, NameCount, Person } from '@/lib/api'
+import type { BrainEvent, DocumentHit, Group, MessageHit, NameCount, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
 import { ago, jobOf, plural } from '@/lib/format'
 import { useQuery, useSettled } from '@/lib/query'
@@ -10,11 +11,12 @@ import { hrefTo, openGroup, openPerson } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type Found = { peoplePage: { total: number; people: Person[] }; searchMessages?: MessageHit[]; groups?: { groups: Group[] }; tags?: NameCount[] }
+type Found = { peoplePage: { total: number; people: Person[] }; searchMessages?: MessageHit[]; groups?: { groups: Group[] }; tags?: NameCount[]; events?: BrainEvent[] }
 const QUERY = `query ($search: String! = "", $tag: String, $scope: String, $messages: Boolean!) {
   peoplePage(search: $search, tag: $tag, scope: $scope, limit: 6) { total people { id name: displayName role company source } }
   searchMessages(query: $search, scope: $scope, limit: 20) @include(if: $messages) { id channel fromMe body sentAt person { id name: displayName isMe } group { id name } }
   groups(search: $search, scope: $scope, limit: 4) @include(if: $messages) { groups { id name source memberCount } }
+  events(search: $search, scope: $scope, limit: 4) @include(if: $messages) { ${EVENT} }
   tags(scope: $scope) @skip(if: $messages) { name count }
 }`
 
@@ -140,6 +142,21 @@ export function GlobalSearch() {
         </>
       ),
     })),
+    // Those with somebody to open. A title says little about the rest.
+    ...(data?.events ?? []).filter((e) => e.people.length).map((e) => {
+      const Icon = eventIcon(e)
+      return {
+        key: `e${e.id}`,
+        group: 'Meetings',
+        run: person(e.people[0].id),
+        content: (
+          <>
+            <span className="flex items-center gap-2"><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate font-medium">{eventName(e)}</span></span>
+            <span className="block truncate text-xs text-muted-foreground">{when(e)}, {[...new Set(e.people.map((p) => p.name))].join(', ')}</span>
+          </>
+        ),
+      }
+    }),
     // Last, so that nothing moves when they arrive.
     ...related.map((d) => ({
       key: `d${d.id}`,

@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { bookOf, chatList, choicesPath, groupsOf, howToImport, leftOut, report, toJsonl } from '../device/cli.ts'
+import { bookOf, chatList, choicesPath, groupsOf, howToImport, leftOut, maybeSameJson, report, toJsonl } from '../device/cli.ts'
 import { addressBook, type AddressBook } from '../device/people.ts'
 import { DeviceError, deviceDir, writePrivate } from '../device/snapshot.ts'
 import type { Contact, DeviceBatch } from '../device/types.ts'
@@ -77,7 +77,7 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
   const groups = groupsOf(values.groups)
   const me = [...(values.me ?? []), ...myAddresses(dir)]
   const cards = readCards(takeout.contacts, country).contacts
-  const book = chosen.some((name) => name !== 'google-contacts') ? bothBooks(cards.filter((c) => c.name), bookOf({ home, dir, country })) : undefined
+  const book = chosen.some((name) => name !== 'google-contacts') ? bothBooks(cards.filter((c) => c.name), bookOf({ home, dir, country })?.book) : undefined
   const written: string[] = []
   const finish = (source: string, batch: DeviceBatch) => {
     if (values.choose) {
@@ -88,7 +88,7 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
     report({ label: LABELS[source] }, batch)
     if (values['dry-run']) return
     writePrivate(join(dir, `${source}.jsonl`), toJsonl(batch))
-    if (batch.maybeSame.length) writePrivate(join(dir, `${source}-maybe-same.json`), JSON.stringify(batch.maybeSame, null, 2))
+    if (batch.maybeSame.length) writePrivate(join(dir, `${source}-maybe-same.json`), maybeSameJson(batch))
     if (batch.own) addMyAddresses(dir, batch.own)
     written.push(`data/device/${source}.jsonl`)
   }

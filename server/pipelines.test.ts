@@ -2,6 +2,7 @@
 import { createYoga } from 'graphql-yoga'
 import { beforeEach, expect, test } from 'vitest'
 import { openDb, type Db } from './db.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { SOURCES } from './ingest/catalog.ts'
 import { NAMES as googleSources } from './google/cli.ts'
 import { deviceSources } from './device/sources/index.ts'
@@ -10,12 +11,12 @@ import { pipelines } from './pipelines.ts'
 import { buildSchema } from './schema.ts'
 
 let db: Db
-beforeEach(() => void (db = openDb(':memory:')))
+beforeEach(() => void (db = switchOn(openDb(':memory:'))))
 const order = () => pipelines(db).map((p) => [p.source, p.status])
 
 test('without data, sources with a reader are ready and the others planned', () => {
   db.exec("INSERT INTO people (name, source, external_id) VALUES ('Me', 'manual', 'me')")
-  expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-mail', 'ready'], ['apple-notes', 'ready'], ['gmail', 'ready'], ['google-contacts', 'ready'], ['google-chat', 'ready'], ['twitter', 'planned']])
+  expect(order()).toEqual([['linkedin', 'ready'], ['telegram', 'ready'], ['whatsapp', 'ready'], ['imessage', 'ready'], ['contacts', 'ready'], ['apple-mail', 'ready'], ['apple-notes', 'ready'], ['calendar', 'ready'], ['reminders', 'ready'], ['calls', 'ready'], ['gmail', 'ready'], ['google-contacts', 'ready'], ['google-chat', 'ready'], ['twitter', 'planned']])
   const [linkedin, , whatsapp] = pipelines(db)
   const twitter = pipelines(db).find((p) => p.source === 'twitter')
   expect(linkedin).toMatchObject({ label: 'LinkedIn', command: 'pnpm ingest path/to/linkedin-export', people: 0, lastImportAt: null })

@@ -1,3 +1,4 @@
+import { setPrivate } from '../ai/access.ts'
 import type { Db } from '../db.ts'
 import { parseProps, tagsOf } from '../props.ts'
 import type { NameSource, PersonIn } from './sources/types.ts'
@@ -49,10 +50,15 @@ export function mergePeople(db: Db, from: number, into: number) {
   const [a, b] = [person(from), person(into)]
   if (!a || !b || from === into || a.source !== b.source) throw new Error('Only two people from the same source can be merged')
 
+  // Before anything moves: one of them private makes both private, and what a model wrote about the other is gone too.
+  if (a.ai_private || b.ai_private) setPrivate(db, [from, into], true)
+
   // Their ties to each other would become ties to themselves.
   db.prepare('DELETE FROM connections WHERE (source_id = ?1 AND target_id = ?2) OR (source_id = ?2 AND target_id = ?1)').run(from, into)
   db.prepare(`UPDATE connections AS c SET strength = max(strength, coalesce((SELECT max(strength) FROM connections o WHERE o.kind = c.kind
     AND ((o.source_id = ?1 AND o.target_id = c.target_id) OR (o.target_id = ?1 AND o.source_id = c.source_id))), 0)) WHERE ?2 IN (source_id, target_id)`).run(from, into)
+  // If both were at a meeting, it was contact if it was for either of them.
+  db.prepare('UPDATE event_people AS e SET counts = 1 WHERE person_id = ?2 AND EXISTS (SELECT 1 FROM event_people o WHERE o.event_id = e.event_id AND o.person_id = ?1 AND o.counts)').run(from, into)
   // A job that still waits, or that is running with half of the messages, has to run for both.
   const waiting = db.prepare("SELECT kind FROM jobs WHERE person_id = ? AND status IN ('queued', 'running')").all(from) as { kind: string }[]
   // These are made again from the messages.

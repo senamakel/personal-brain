@@ -2,7 +2,8 @@ import type { GraphPerson, Topic } from '@/lib/api'
 import { toDate } from '@/lib/format'
 
 /**
- * Where everyone goes. The order of distance from you is the order in which you last talked.
+ * Where everyone goes. The order of distance from you is the order in which you last talked, in messages, on the
+ * phone or in a meeting.
  * People you never answered are further out than anyone you did, and those without any messages
  * form the halo. Everyone in a topic shares one spiral arm, which is their constellation.
  */
@@ -49,6 +50,9 @@ function join(stars: Star[]) {
   return lines
 }
 
+/** Both sides took part: you wrote to them, met them or spoke on the phone. */
+export const inTouch = (p: GraphPerson) => p.talkedTo || p.meetingCount + p.callCount > 0
+
 export function layOut(people: GraphPerson[], topics: Topic[], now = Date.now()): Galaxy {
   const ids = new Set(people.map((p) => p.id))
   const shown = topics.map((t) => ({ name: t.name, people: t.people.filter((id) => ids.has(id)) })).filter((t) => t.people.length)
@@ -65,18 +69,18 @@ export function layOut(people: GraphPerson[], topics: Topic[], now = Date.now())
     from += width
   })
 
-  const time = (p: GraphPerson) => (p.lastMessageAt ? toDate(p.lastMessageAt).getTime() : 0)
+  const time = (p: GraphPerson) => (p.lastContactAt ? toDate(p.lastContactAt).getTime() : 0)
   const newest = (a: GraphPerson, b: GraphPerson) => time(b) - time(a)
   const others = people.filter((p) => !p.isMe)
-  const talked = others.filter((p) => p.talkedTo).sort(newest)
-  const heard = others.filter((p) => !p.talkedTo && p.lastMessageAt).sort(newest)
+  const talked = others.filter(inTouch).sort(newest)
+  const heard = others.filter((p) => !inTouch(p) && p.lastMessageAt).sort(newest)
   const rank = new Map([...talked.entries(), ...heard.entries()].map(([i, p]) => [p.id, i]))
   // The square root keeps the crowd equally dense everywhere.
   const spread = ([min, max]: number[], part: number) => min + (max - min) * Math.sqrt(part)
 
   const stars = people.map((p, index): Star => {
     if (p.isMe) return { id: p.id, index, x: 0, y: 0, z: 0, place: 'me', topic: null }
-    const place = p.talkedTo ? 'talked' : p.lastMessageAt ? 'heard' : 'quiet'
+    const place = inTouch(p) ? 'talked' : p.lastMessageAt ? 'heard' : 'quiet'
     const radius =
       place === 'talked' ? spread(TALKED, (rank.get(p.id)! + 0.5) / talked.length)
       : place === 'heard' ? spread(HEARD, (rank.get(p.id)! + 0.5) / heard.length)

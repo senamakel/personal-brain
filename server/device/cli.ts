@@ -4,12 +4,15 @@ import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { openDb } from '../db.ts'
+import { hideSecrets } from '../ingest/secrets.ts'
 import { buildDocuments } from '../documents/build.ts'
-import { estimateLlm, importBatch, runRules } from '../ingest/pipeline.ts'
+import { estimateLlm, importBatch, runRules, withoutSecrets } from '../ingest/pipeline.ts'
 import { addMyAddresses } from '../mail/own.ts'
-import type { NameSource } from '../ingest/sources/types.ts'
+import type { NameSource, PersonIn } from '../ingest/sources/types.ts'
 import { addressBook, type AddressBook } from './people.ts'
 import { DeviceError, deviceDir, NoAccess, removeOldCopies, writePrivate } from './snapshot.ts'
+import { calendar } from './sources/calendar.ts'
+import { calls } from './sources/calls.ts'
 import { readContacts } from './sources/contacts.ts'
 import { appleMail } from './sources/apple-mail.ts'
 import { deviceSources as SOURCES } from './sources/index.ts'
@@ -38,6 +41,7 @@ changes the apps' own data, opens your database, or uses the network.
   --answered      Mail: only with people you wrote to yourself
   --wide          Mail: also shared addresses such as support@, and what looks automatic
   --country <XX>  Where phone numbers without a country code are from, such as DE
+  --completed     Also finished reminders
   --choose        Write a list of your chats, to mark the ones you want to leave out
   --clean         Delete the exported files. Lists made with --choose stay`
 
@@ -87,21 +91,27 @@ function list(options: ReadOptions) {
     }
   }
   for (const s of SOURCES) add(s.label, s.paths[0], () => s.survey(options))
-  for (const s of NOT_IMPORTED) add(`${s.label} (not imported)`, s.path, s.survey && (() => s.survey!(join(options.home, s.path), options)))
+  for (const s of NOT_IMPORTED) add(`${s.label} (not imported)`, s.path)
   const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => (i === 6 ? 0 : r[i].length))))
   for (const r of rows) console.log(r.map((cell, i) => (i === 1 || i === 2 || i === 3 ? cell.padStart(widths[i]) : cell.padEnd(widths[i]))).join('  ').trimEnd())
   if (denied) console.log(`\n${permissionHelp()}`)
 }
 
-export function toJsonl(batch: DeviceBatch) {
+export function toJsonl(original: DeviceBatch) {
+  const batch = withoutSecrets(original)
   const lines = [
     ...batch.people.map((p) => ({ type: 'person', ...p })),
     ...(batch.groups ?? []).map((g) => ({ type: 'group', ...g })),
     ...batch.messages.map((m) => ({ type: 'message', ...m })),
     ...(batch.notes ?? []).map((note) => ({ type: 'note', ...note })),
+    ...(batch.events ?? []).map((event) => ({ type: 'event', ...event })),
+    ...(batch.finished ?? []).map((task) => ({ type: 'finished', ...task })),
+    ...(batch.complete ?? []).map((c) => ({ type: 'complete', ...c })),
   ]
   return lines.map((line) => JSON.stringify(line)).join('\n') + '\n'
 }
+
+export const maybeSameJson = (batch: DeviceBatch) => JSON.stringify(batch.maybeSame.map((m) => ({ ...m, name: hideSecrets(m.name) })), null, 2)
 
 export const choicesPath = (dir: string, source: string) => join(dir, `${source}-chats.txt`)
 /** Chats marked with "-". They stay left out until you change the file. */
@@ -111,19 +121,29 @@ export function leftOut(dir: string, source: string) {
   return new Set(readFileSync(path, 'utf8').split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1).trim().split('\t')[0]))
 }
 export function chatList(chats: Chat[], out: Set<string>) {
-  const line = (c: Chat) => `${out.has(c.id) ? '-' : ' '}${c.id}\t${c.messages}\t${c.group ? 'group' : 'chat'}\t${c.name.replace(/\s+/g, ' ')}`
+  const line = (c: Chat) => `${out.has(c.id) ? '-' : ' '}${c.id}\t${c.messages}\t${c.group ? 'group' : 'chat'}\t${hideSecrets(c.name).replace(/\s+/g, ' ')}`
   return `# Put a "-" in front of a chat to leave it out. Columns: id, messages with text, kind, name.\n${[...chats].sort((a, b) => b.messages - a.messages).map(line).join('\n')}\n`
 }
 
-/** Runs the real import and cleaning on an empty database in memory, so the numbers are the ones you will get. */
-export function rehearse(batch: DeviceBatch) {
+/**
+ * Runs the real import and cleaning on an empty database in memory, so the numbers are the ones you will get.
+ * Calls and meetings are matched with people who are already there, so those can be put in first.
+ */
+export function rehearse(batch: DeviceBatch, known: PersonIn[] = []) {
   const db = openDb(':memory:')
   try {
+    const count = () => {
+      // As if you had switched them on, to say what a model would get then.
+      db.exec('INSERT OR REPLACE INTO ai_sources SELECT DISTINCT source, 1 FROM people')
+      runRules(db)
+      buildDocuments(db)
+      return db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
+    }
+    importBatch(db, { people: known, messages: [], skipped: {} })
+    const before = count()
     const added = importBatch(db, batch)
-    runRules(db)
-    buildDocuments(db)
-    const documents = db.prepare('SELECT count(*) AS n, coalesce(sum(tokens), 0) AS tokens FROM documents').get() as { n: number; tokens: number }
-    return { ...added, people: added.people - 1, llm: estimateLlm(db), documents } // not counting you
+    const { n, tokens } = count()
+    return { ...added, llm: estimateLlm(db), documents: { n: n - before.n, tokens: tokens - before.tokens } }
   } finally {
     db.close()
   }
@@ -133,28 +153,37 @@ const NAME_FROM: Record<NameSource, string> = {
   contacts: 'from your contacts', 'whatsapp-contacts': "from WhatsApp's contacts", business: 'of businesses', profile: 'from their profile', card: 'from a contact card', none: 'unknown',
 }
 
-export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch) {
-  const { people, messages, notes, llm, documents } = rehearse(batch)
-  const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt)].sort()
+export function report(source: Pick<DeviceSource, 'label'>, batch: DeviceBatch, known: PersonIn[] = []) {
+  const { people, messages, notes, events, linked, strangers, nameless, llm, documents } = rehearse(batch, batch.events?.length ? known : [])
+  const given = batch.events ?? []
+  const dates = [...batch.messages.map((m) => m.sentAt), ...(batch.notes ?? []).map((x) => x.createdAt), ...given.map((e) => e.startsAt)].sort()
   const mine = batch.messages.filter((m) => m.fromMe)
   const wroteTo = new Set(mine.filter((m) => m.groupId === undefined).map((m) => m.personId)).size
   console.log(`\n${source.label}`)
+  if (given.some((e) => e.kind === 'meeting')) {
+    console.log(`  ${n(events)} meetings, ${n(given.filter((e) => e.repeats).length)} of them repeating (stored once) and ${n(given.filter((e) => (e.nextAt ?? e.startsAt) > new Date().toISOString()).length)} coming up`)
+    console.log(`  ${n(people)} new people you met, and ${n(linked)} who are in your contacts. ${n(nameless)} more you met once are left out, because the invitation has no name`)
+  }
+  if (given.some((e) => e.kind === 'call')) {
+    console.log(`  ${n(given.length)} calls, ${n(given.filter((e) => e.missed).length)} of them missed or not answered, with ${n(new Set(given.flatMap((e) => e.people.map((p) => p.handle))).size)} numbers`)
+    console.log(`  ${n(events)} calls are with your contacts. ${n(strangers)} are not, and are only stored if somebody else in your brain has that number`)
+  }
   if (batch.people.length) console.log(`  ${n(people)} people${messages ? `, ${n(wroteTo)} of them you wrote to` : ''}`)
   const names = Object.entries(NAME_FROM).map(([source, label]) => [batch.people.filter((p) => p.nameSource === source).length, label] as const).filter(([count]) => count)
   if (names.length) console.log(`  names: ${names.map(([count, label]) => `${n(count)} ${label}`).join(', ')}`)
   const inGroups = batch.messages.filter((m) => m.groupId !== undefined)
   if (messages) console.log(`  ${n(messages)} messages, ${n(mine.length)} from you`)
   if (batch.groups?.length) console.log(`  ${n(inGroups.length)} of them in groups, ${n(inGroups.filter((m) => m.fromMe).length)} from you. ${n(batch.groups.length)} groups, ${n(new Set(inGroups.map((m) => m.groupId)).size)} with messages`)
-  if (notes) console.log(`  ${n(notes)} notes, all of them tagged #private`)
+  if (notes) console.log(`  ${n(notes)} ${batch.notes!.some((x) => x.kind === 'task') ? 'reminders' : 'notes'}, all of them tagged #private`)
   if (dates.length) console.log(`  from ${day(dates[0])} to ${day(dates.at(-1))}`)
   for (const [reason, count] of Object.entries(batch.skipped).sort((a, b) => b[1] - a[1])) console.log(`  left out ${n(count)}: ${reason}`)
   if (batch.maybeSame.length) console.log(`  ${n(batch.maybeSame.length)} may be one of your contacts: same full name, but no phone number or email in common. Not linked`)
   console.log(
     llm.requests
-      ? `  Later, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
-      : '  Later, "pnpm ingest" would send nothing of this to a model',
+      ? `  Once you let AI read it, "pnpm ingest" would send ${n(llm.messages)} messages to a model: ${n(llm.requests)} requests, about ${n(llm.tokens)} tokens`
+      : '  Even if you let AI read it, "pnpm ingest" would send nothing of this to a model',
   )
-  console.log(`  Later, "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
+  console.log(`  And "pnpm embed" would send ${documents.n ? `${n(documents.n)} documents, about ${n(documents.tokens)} tokens` : 'nothing of this'}`)
 }
 
 function clean(dir: string) {
@@ -165,9 +194,10 @@ function clean(dir: string) {
 }
 
 /** Your address book makes names better, but the other sources also work without it. */
-export function bookOf(options: ReadOptions): AddressBook | undefined {
+export function bookOf(options: ReadOptions): { book: AddressBook; people: PersonIn[] } | undefined {
   try {
-    return addressBook(readContacts(options).contacts)
+    const { contacts } = readContacts(options)
+    return { book: addressBook(contacts), people: contacts.map((c) => ({ source: 'contacts', ...c })) }
   } catch (err) {
     if (!(err instanceof DeviceError)) throw err
     console.log(`Contacts could not be read, so names come from the app only. ${err.message}`)
@@ -195,7 +225,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     args,
     allowPositionals: true,
     options: {
-      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'string' }, answered: { type: 'boolean' }, wide: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' },
+      list: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, groups: { type: 'string' }, answered: { type: 'boolean' }, wide: { type: 'boolean' }, choose: { type: 'boolean' }, clean: { type: 'boolean' }, completed: { type: 'boolean' },
       since: { type: 'string' }, country: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   })
@@ -203,7 +233,7 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
   if (values.help || (!values.list && positionals.length === 0)) return console.log(USAGE)
   if (values.since && !(/^\d{4}-\d\d-\d\d$/.test(values.since) && !Number.isNaN(Date.parse(values.since)))) throw new DeviceError('Write --since as a date, such as 2025-01-01')
   if (values.country && !/^[A-Z]{2}$/.test(values.country)) throw new DeviceError('Write --country as two capital letters, such as DE')
-  const options: ReadOptions = { home, dir, since: values.since, groups: groupsOf(values.groups), answered: values.answered, wide: values.wide, country: values.country }
+  const options: ReadOptions = { home, dir, since: values.since, groups: groupsOf(values.groups), answered: values.answered, wide: values.wide, country: values.country, completed: values.completed }
   removeOldCopies(dir)
   if (values.list) return list(options)
 
@@ -217,7 +247,8 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     if (state === 'missing') throw new DeviceError(`${s.label} is not on this Mac.`)
     if (state === 'denied') throw new NoAccess(`${s.label} can't be read.`)
   }
-  options.book = chosen.some((s) => s === whatsapp || s === imessage || s === appleMail) ? bookOf(options) : undefined
+  const known = chosen.some((s) => [whatsapp, imessage, appleMail, calendar, calls].includes(s)) ? bookOf(options) : undefined
+  options.book = known?.book
   options.names = chosen.includes(imessage) ? namesOf(options) : undefined
   const written: string[] = []
   for (const source of chosen) {
@@ -229,11 +260,11 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
       console.log(`Open ${relative(process.cwd(), choicesPath(dir, source.name))} and put a "-" in front of every chat you want to leave out.`)
       continue
     }
-    report(source, batch)
+    report(source, batch, known?.people ?? [])
     if (values['dry-run']) continue
     const path = join(dir, `${source.name}.jsonl`)
     writePrivate(path, toJsonl(batch))
-    if (batch.maybeSame.length) writePrivate(join(dir, `${source.name}-maybe-same.json`), JSON.stringify(batch.maybeSame, null, 2))
+    if (batch.maybeSame.length) writePrivate(join(dir, `${source.name}-maybe-same.json`), maybeSameJson(batch))
     if (batch.own && addMyAddresses(dir, batch.own)) console.log('  Found addresses of yours. If you also export Gmail, run "pnpm ingest:google" again, so that they are not taken for other people.')
     written.push(`data/device/${source.name}.jsonl`)
   }

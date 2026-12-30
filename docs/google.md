@@ -7,6 +7,9 @@ Two commands read mail, and both only write a private file that `pnpm ingest` th
 
 They run on the Mac itself, not in Docker, use no network and never open your database.
 
+Gmail, Google Contacts, Google Chat and Apple Mail are four sources, and each one starts switched off for AI. No model reads anything of them until you
+[switch it on](guide.md#keep-people-and-sources-away-from-ai) under **Sources**. Passwords, keys and card numbers are cut out before anything is written to a file or stored.
+
 ## Google Takeout
 
 Choose Mail, Contacts and Google Chat, download all files and leave them as they are in one folder. Mail over 2 GB comes as a separate `.mbox` file.

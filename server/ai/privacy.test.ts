@@ -1,0 +1,770 @@
+// @vitest-environment node
+import { createYoga } from 'graphql-yoga'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { runJob } from '../agents/agents.ts'
+import { createModel } from '../agents/model.ts'
+import { claim, countJobs, enqueueExisting, enqueueFor, finish } from '../agents/queue.ts'
+import { problemWith } from '../agents/insights.ts'
+import { readInsights, readMessages as agentMessages, readPerson, scopeOf, searchByMeaning, searchFacts, searchMessages } from '../agents/read.ts'
+import { answer } from '../chat/agent.ts'
+import { propose } from '../chat/changes.ts'
+import { readMessages, saveAnswer, startAnswer } from '../chat/store.ts'
+import { openDb, transaction, type Db } from '../db.ts'
+import { openGroup } from '../groups.ts'
+import { contactDetails, readPerson as readForChat } from '../chat/look.ts'
+import { mergePeople } from '../ingest/people.ts'
+import { buildDocuments, profiles } from '../documents/build.ts'
+import { createEmbedder } from '../documents/client.ts'
+import { embedConfig } from '../documents/config.ts'
+import { embedDocuments } from '../documents/embed.ts'
+import { personMarkdown } from '../documents/person.ts'
+import { search } from '../documents/search.ts'
+import { createExtractor } from '../ingest/llm.ts'
+import { estimateLlm, importBatch, runLlm, runRules } from '../ingest/pipeline.ts'
+import { setProps } from '../props.ts'
+import { buildSchema } from '../schema.ts'
+import { flushTraces, startTrace, startTracing } from '../tracing.ts'
+import { forAi, hideNames, restrictions, sameElsewhere, setPrivate, setSource, skippedLines, withheld } from './access.ts'
+import { estimateSource } from './estimate.ts'
+import { switchOn } from './fixtures.ts'
+import { KeptPrivate } from './model-fetch.ts'
+
+const TODAY = new Date('2026-03-01T12:00:00Z')
+const [ADA, BEN, ZOE, WALTER] = [2, 3, 4, 5]
+/** In everything about Zoe, who is kept private, about Walter, whose source is switched off, and in a group that is private. */
+const MARKERS = /zebrafish|walrus|narwhal|1987-06-05|1999-07-06|2999-01-02|3\.14159/i
+/** In the title of a meeting, and in notes and reminders from other apps: not for any model, whatever is switched on. */
+const NEVER = /okapi|capybara/i
+/** When Ada was last called, and that stays visible. */
+const CALLED = '1989-08-07'
+/** OpenRouter's own addresses, so that its privacy settings are tested too. Nothing leaves: fetch is replaced below. */
+const ENV = { OPENROUTER_API_KEY: 'k', EMBED_DIMENSIONS: '3' }
+
+let dir: string
+let db: Db
+let langfuse: Server
+/** Everything any model was sent, and every trace. */
+let sent: { url: string; body: string }[]
+let traced: string
+/** Runs while the request is on its way. An answer from it is used instead of the usual one. */
+let onRequest: (n: number) => Response | void
+
+const models = () => sent.map((r) => r.body).join('\n')
+const usage = { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10, cost: 0.001 }
+
+/** What each tool is asked. All of it would also find something about Zoe or Walter. */
+const ARGS: Record<string, object> = {
+  search_facts: { words: 'designer design', about: 'design' },
+  search_messages: { words: 'designer design', any_of: ['designer', 'design'] },
+  search_by_meaning: { query: 'somebody who designs' },
+  read_person: { person_id: ZOE },
+  search_people: { about: 'design' },
+  search_groups: { words: 'design' },
+  list_insights: { status: 'any' },
+  read_world_notes: {},
+  statistics: {},
+  query_database: { sql: "SELECT (SELECT group_concat(name) FROM people), (SELECT group_concat(value) FROM facts), (SELECT group_concat(tag) FROM tags), (SELECT group_concat(title || body) FROM insights), (SELECT group_concat(topic) FROM people), (SELECT group_concat(source) FROM messages), (SELECT group_concat(group_name) FROM group_messages), (SELECT group_concat(at) FROM meetings_and_calls), (SELECT group_concat(strength) FROM connections)", purpose: 'x' },
+  pipeline_status: {},
+  usage_and_cost: { range: 'ALL' },
+  contact_details: { person_ids: [ADA, ZOE, WALTER] },
+  suggest_insight_status: { insight_id: 1, status: 'done' },
+}
+
+function toolCalls({ messages, tools = [] }: any) {
+  const did = new Set(messages.flatMap((m: any) => (m.tool_calls ?? []).map((c: any) => c.function.name)))
+  const has = (name: string) => tools.some((t: any) => t.function.name === name)
+  const next = tools.map((t: any) => t.function.name).filter((name: string) => ARGS[name] && !did.has(name)).map((name: string) => [name, ARGS[name]])
+  if (next.length) {
+    // Also what the tables hold in total, under another name.
+    if (next.some(([name]: [string]) => name === 'read_person')) next.push(['read_person', { person_id: WALTER }], ['read_person', { person_id: BEN }], ['read_person', { person_id: ADA }])
+    return next
+  }
+  if (has('decide') && !did.has('decide')) return [['decide', { reason: 'because', finding: 'open_need_meets_open_offer', score: 0.8 }]]
+  if (has('propose_insight') && has('read_person') && !did.has('propose_insight')) return [['propose_insight', { other_person_id: BEN, message_ids: [1, 2], title: 'Introduce Ada to Ben', body: 'She needs one.' }]]
+  return []
+}
+
+function reply(url: string, body: any): Response {
+  if (url.endsWith('/embeddings')) return Response.json({ data: body.input.map((_: string, index: number) => ({ index, embedding: [1, index % 7, 1] })), usage })
+  if (body.response_format) return Response.json({ choices: [{ message: { content: '{"facts":[{"kind":"need","value":"a new fact","line":1}]}' } }], usage })
+  const tool_calls = toolCalls(body).map(([name, args]: [string, object], index: number) => ({ index, id: `c${sent.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }))
+  const message = { role: 'assistant', content: tool_calls.length ? '' : 'Nothing more.', ...(tool_calls.length && { tool_calls }) }
+  const finish_reason = tool_calls.length ? 'tool_calls' : 'stop'
+  if (!body.stream) return Response.json({ choices: [{ index: 0, message, finish_reason }], usage })
+  const lines = [{ choices: [{ index: 0, delta: message, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason }] }, { choices: [], usage }]
+  return new Response([...lines.map((l) => JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: 'm', ...l })), '[DONE]'].map((l) => `data: ${l}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'brain-ai-'))
+  db = switchOn(openDb(join(dir, 'brain.db')), 't', 'walrus-app', 'calendar', 'calls', 'reminders', 'apple-notes')
+  db.exec(`
+    INSERT INTO people (id, name, source, external_id, role, company, email) VALUES (1, 'Me', 'manual', 'me', NULL, NULL, NULL), (2, 'Ada Berg', 't', 'a', NULL, NULL, 'ada@x.example'), (3, 'Ben Okoye', 't', 'b', NULL, NULL, NULL),
+      (4, 'Zoe Zebrafish', 't', 'z', 'Designer of zebrafish tanks', 'Zebrafish Ltd', 'zoe@zebrafish.example'), (5, 'Walter Walrus', 'walrus-app', 'w', 'Walrus designer', NULL, NULL);
+    INSERT INTO messages (id, person_id, channel, from_me, body, clean_body, sent_at) VALUES
+      (1, 2, 't', 0, 'x', 'I need a designer, maybe ZOE  zebrafish can help me out here', '2026-02-20T10:00:00Z'),
+      (2, 3, 't', 0, 'x', 'I have time for design work and I know Zoe Zebrafish well', '2026-02-21T10:00:00Z'),
+      (3, 3, 't', 1, 'x', 'Good to know that you do design', '2026-02-22T10:00:00Z'),
+      (4, 4, 't', 0, 'x', 'I need a designer for my zebrafish tanks at home', '2026-02-23T10:00:00Z'),
+      (5, 4, 't', 1, 'x', 'I love your zebrafish design, more of that please', '2026-02-23T11:00:00Z'),
+      (6, 5, 'walrus-app', 0, 'x', 'My walrus offers design work for everybody', '2026-02-24T10:00:00Z'),
+      (7, 5, 'walrus-app', 1, 'x', 'I would like to see the walrus design', '2026-02-24T11:00:00Z'),
+      (8, 2, 't', 1, 'x', 'Hello there, how have you been lately', '2026-02-19T10:00:00Z');
+    INSERT INTO groups (id, source, external_id, name, members) VALUES (1, 't', 'g1', 'Design club of Zoe Zebrafish', 9), (2, 't', 'g2', 'Narwhal family', 4);
+    INSERT INTO group_members VALUES (1, 2), (1, 4), (2, 2);
+    INSERT INTO messages (id, person_id, channel, from_me, group_id, body, clean_body, sent_at) VALUES
+      (9, 4, 't', 0, 1, 'x', 'I told the whole group that my zebrafish design is ready', '2026-02-10T10:00:00Z'),
+      (10, 2, 't', 0, 1, 'x', 'Does anybody in the club know good books about design', '2026-02-10T11:00:00Z'),
+      (11, 2, 't', 0, 2, 'x', 'The narwhal design for the family is a secret between us', '2026-02-11T10:00:00Z');
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 1, 'need', 'a designer like Zoe Zebrafish', 'm'), (3, 2, 'offer', 'design work', 'm'),
+      (4, 4, 'offer', 'zebrafish design', 'm'), (4, 4, 'offer', 'design with zebrafish, found by a rule', 'rule'), (4, NULL, 'email', 'zoe@zebrafish.example', 'rule'), (5, 6, 'offer', 'walrus design', 'm'), (2, 11, 'need', 'a narwhal design', 'm'), (4, 9, 'offer', 'zebrafish design in a group', 'm');
+    INSERT INTO insights (id, person_id, title, body, score, created_by) VALUES (1, 2, 'Introduce Ada to a zebrafish designer', 'zebrafish', 0.9, 'matchmaker'), (2, 3, 'About Ben', 'He cites a zebrafish message', 0.8, 'matchmaker'),
+      (3, 5, 'Ask Walter', 'walrus', 0.8, 'follow-up'), (4, 2, 'About Ada', 'She met Zoe Zebrafish', 0.7, 'matchmaker');
+    INSERT INTO insight_people VALUES (1, 4);
+    INSERT INTO insight_messages VALUES (2, 4);
+    INSERT INTO connections (source_id, target_id, strength) VALUES (2, 4, 1), (1, 2, 3.14159);
+    INSERT INTO notes (kind, title, body) VALUES ('goal', 'Find a designer', 'Ask Zoe Zebrafish first');
+    -- The calendar is switched off below, the calls stay on.
+    INSERT INTO events (id, source, external_id, uid, kind, title, starts_at, people, private) VALUES (1, 'calendar', 'okapi-1', 'okapi-1', 'meeting', 'Okapi lunch', '1999-07-06T10:00:00.000Z', 1, 0),
+      (2, 'calendar', 'okapi-2', 'okapi-2', 'meeting', 'Okapi dinner', '2999-01-02T10:00:00.000Z', 1, 1), (3, 'calls', 'okapi-3', NULL, 'call', 'Okapi call', '1987-06-05T10:00:00.000Z', 1, 0), (4, 'calls', 'okapi-4', 'okapi-4', 'call', 'Okapi call', '${CALLED}T10:00:00.000Z', 1, 0);
+    INSERT INTO event_people VALUES (1, 2, 1), (2, 2, 1), (3, 4, 1), (4, 2, 1);
+    INSERT INTO notes (id, scope, kind, title, body) VALUES (50, 'apple-notes', 'note', 'Capybara design', 'A capybara'), (51, 'reminders', 'task', 'Capybara design', 'Buy a capybara');`)
+  db.exec('UPDATE messages SET body = clean_body')
+  setProps(db, 'PERSON', ZOE, { tags: ['zebrafish-friends'], hobby: 'zebrafish' })
+  setProps(db, 'PERSON', WALTER, { tags: ['walrus-friends'] })
+  sent = []
+  traced = ''
+  onRequest = () => {}
+  langfuse = createServer(async (req, res) => {
+    for await (const chunk of req) traced += chunk
+    res.end('{}')
+  })
+  await new Promise<void>((resolve) => langfuse.listen(0, '127.0.0.1', resolve))
+  startTracing({}, { BRAIN_LANGFUSE_PUBLIC_KEY: 'pk', BRAIN_LANGFUSE_SECRET_KEY: 'sk', BRAIN_LANGFUSE_URL: `http://127.0.0.1:${(langfuse.address() as AddressInfo).port}` })
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    init.signal?.throwIfAborted()
+    sent.push({ url: String(url), body: String(init.body) })
+    return onRequest(sent.length) ?? reply(String(url), JSON.parse(String(init.body)))
+  })
+})
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await flushTraces(100)
+  langfuse.closeAllConnections()
+  langfuse.close()
+  forAi(db).close()
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const embedder = () => createEmbedder(embedConfig(ENV)!)
+const hide = () => transaction(db, () => (setPrivate(db, [ZOE], true), setSource(db, 'walrus-app', false), setSource(db, 'calendar', false), setProps(db, 'GROUP', 2, { tags: ['private'] })))
+const count = (sql: string) => (db.prepare(`SELECT count(*) AS n FROM ${sql}`).get() as { n: number }).n
+
+async function ask(text: string, chatId: number | null = null) {
+  const history = chatId === null ? [] : readMessages(db, chatId)
+  const ids = startAnswer(db, { chatId, text, replaceFrom: null, model: 'm' })
+  const trace = startTrace('chat', { stage: 'chat', source: 'all' })
+  const result = await answer({ db, model: createModel(ENV, 'CHAT')!, text, history, source: null, answerId: ids.answerId, signal: new AbortController().signal, emit: () => {}, trace, today: TODAY })
+  trace.end()
+  saveAnswer(db, ids, result)
+  return { ...result, ...ids }
+}
+const work = (kind: 'matchmaker' | 'follow-up', personId: number, trace = startTrace(kind, { stage: 'agents', source: 't' })) =>
+  runJob({ db, model: createModel(ENV)!, today: TODAY, usage: { tokens: 0, cost: 0 }, embedder: embedder(), trace }, { kind, personId }).finally(() => trace.end())
+
+const EVERYTHING = `{ people { name role company email notes tags props facts { value } messages { body } insights { title body } } facts { value person { name } } insights { title body people { name } messageIds }
+  scopes { name } searchMessages(query: "zebrafish") { body } more: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
+  stats { people } chats { title } groups { groups { name messageCount members { name } messages { body } } } p: people { displayName groups { name } groupMessages { body } groupMessageCount meetingCount callCount lastContactAt nextMeetingAt events { title at people { name } } }
+  events { id title at source invited people { name } } importedNotes { total sources { name count } notes { title body } } n: note(id: 50) { title body } r: note(id: 51) { title } graph { connections { strength } people { lastContactAt meetingCount } } }`
+async function askApi(query: string) {
+  const yoga = createYoga({ schema: buildSchema(forAi(db)), logging: false })
+  const body = await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) })).json()
+  return hideNames(db)(JSON.stringify(body))
+}
+
+/** The ways that tell when you met or called somebody. */
+const MET = ['matchmaker', 'follow-up', 'second look', 'chat', 'the API for coding agents', 'pnpm person']
+
+/** Every way to a model. Each returns what went out in another way than by a request. */
+const PATHS: Record<string, () => Promise<string | void>> = {
+  'fact extraction': async () => void (await runLlm(db, createExtractor(ENV)!)),
+  'embedding documents': async () => {
+    buildDocuments(db)
+    await embedDocuments(db, embedder())
+  },
+  'embedding a question': async () => void (await search(db, { query: 'who is like Zoe Zebrafish' }, embedder())),
+  matchmaker: async () => {
+    expect((await work('matchmaker', ADA)).approved).toHaveLength(1)
+  },
+  'follow-up': async () => void (await work('follow-up', ADA)),
+  'second look': async () => {
+    db.exec('DELETE FROM messages WHERE id = 8')
+    await work('follow-up', ADA)
+  },
+  chat: async () => {
+    const { chatId } = await ask('Is Zoe Zebrafish a designer?')
+    await ask('And who else?', chatId)
+  },
+  'the API for coding agents': () => askApi(EVERYTHING),
+  'pnpm person': async () => [ADA, ZOE, WALTER].map((id) => personMarkdown(db, id)).join('\n'),
+}
+
+for (const [path, run] of Object.entries(PATHS)) {
+  // Without this, the next test could pass because nothing was asked for.
+  test(`${path}: would show Zoe and Walter if the user allowed it`, async () => {
+    buildDocuments(db)
+    await embedDocuments(db, embedder())
+    if (path === 'embedding documents') db.exec('DELETE FROM documents')
+    sent = []
+    const out = (await run()) ?? models()
+    expect(out).toMatch(/zebrafish/i)
+    // These three are about Ada, and see only her source.
+    if (!['embedding a question', 'matchmaker', 'follow-up', 'second look'].includes(path)) expect(out).toMatch(/walrus/i)
+    // The others never read when you met somebody.
+    if (MET.includes(path)) expect(out).toMatch(/1999-07-06[^]*2999-01-02|2999-01-02[^]*1999-07-06/)
+    if (['chat', 'the API for coding agents'].includes(path)) expect(out).toMatch(/1987-06-05[^]*3\.14159|3\.14159[^]*1987-06-05/)
+    expect(out).not.toMatch(NEVER)
+  })
+
+  test(`${path}: nothing of a private person, or of a source that is off`, async () => {
+    buildDocuments(db)
+    await embedDocuments(db, embedder())
+    hide()
+    await flushTraces()
+    if (path === 'embedding documents') db.exec('DELETE FROM documents')
+    sent = []
+    traced = ''
+    startTracing({}, { BRAIN_LANGFUSE_PUBLIC_KEY: 'pk', BRAIN_LANGFUSE_SECRET_KEY: 'sk', BRAIN_LANGFUSE_URL: `http://127.0.0.1:${(langfuse.address() as AddressInfo).port}` })
+    const out = await run()
+    await flushTraces()
+    if (out === undefined) {
+      expect(sent.length).toBeGreaterThan(0)
+      expect(traced).toContain('langfuse')
+    } else expect(sent).toEqual([])
+    expect((out ?? '') + models()).toMatch(/design|who is like/i)
+    expect((out ?? '') + models()).toContain('[private]')
+    // The name of a source is not a person, and the chat may say that it is off, but only if it is a well-known one.
+    expect(models()).not.toMatch(MARKERS)
+    expect(out ?? '').not.toMatch(MARKERS)
+    expect(traced).not.toMatch(MARKERS)
+    expect((out ?? '') + models() + traced).not.toMatch(NEVER)
+    if (MET.includes(path)) expect((out ?? '') + models()).toContain(CALLED)
+    // Zero data retention, on every single request.
+    for (const { url, body } of sent) {
+      expect(url).toMatch(/^https:\/\/openrouter\.ai\//)
+      expect(JSON.parse(body).provider).toMatchObject({ zdr: true, data_collection: 'deny' })
+    }
+  })
+}
+
+test('marking takes effect at once: documents, vectors, jobs and what a model wrote are gone, what the rules found stays', async () => {
+  buildDocuments(db)
+  await embedDocuments(db, embedder())
+  enqueueExisting(db)
+  db.exec("UPDATE messages SET extracted_at = '2026-02-25'")
+  db.exec(`UPDATE jobs SET status = 'failed', tokens = 5 WHERE person_id = ${ZOE} AND kind = 'follow-up'`)
+  expect(count(`documents WHERE person_id = ${ZOE}`)).toBeGreaterThan(0)
+  expect(() => transaction(db, () => { hide(); throw new Error('no') })).toThrow()
+  setPrivate(db, [ZOE], true)
+  expect(count(`documents WHERE person_id = ${ZOE} OR insight_id IN (1, 2)`)).toBe(0)
+  setSource(db, 'walrus-app', false)
+  const gone = `documents WHERE person_id IN (${ZOE}, ${WALTER}) OR insight_id IN (1, 2, 3)`
+  expect(count(gone)).toBe(0)
+  buildDocuments(db)
+  expect(count(gone)).toBe(0)
+  expect(count('vectors WHERE document_id NOT IN (SELECT id FROM documents)')).toBe(0)
+  expect(count('documents WHERE insight_id = 4')).toBe(1)
+  expect(db.prepare('SELECT kind, status, tokens FROM jobs WHERE person_id = ?').all(ZOE)).toEqual([{ kind: 'follow-up', status: 'done', tokens: 5 }])
+  expect(count(`jobs WHERE person_id = ${WALTER}`)).toBe(0)
+  expect(db.prepare('SELECT DISTINCT origin FROM facts WHERE person_id = ?').all(ZOE)).toEqual([{ origin: 'rule' }])
+  expect(count(`facts WHERE person_id = ${WALTER}`)).toBe(1)
+  expect(count(`messages WHERE person_id = ${ZOE}`)).toBe(3)
+  // The user still finds them.
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
+  const res = await yoga.fetch('http://x/graphql?query={searchMessages(query:"zebrafish"){body} people{name}}')
+  expect(JSON.stringify(await res.json())).toMatch(/zebrafish tanks.*Walter Walrus/s)
+})
+
+// Several of these are also stopped elsewhere, so the tests above would not notice if one of them was missing.
+test('each reader leaves private people out by itself', async () => {
+  const proposal = { agent: 'matchmaker' as const, personIds: [BEN, ZOE], messageIds: [2, 4], title: 'Something new', body: 'b' }
+  expect(problemWith(db, proposal)).toBeFalsy()
+  hide()
+  expect(problemWith(db, proposal)).toBeTruthy()
+  expect(readPerson(db, TODAY, ZOE)).toBeNull()
+  expect(scopeOf(db, ZOE)).toBeUndefined()
+  // Others may mention her name here, which is hidden where it is sent.
+  expect(hideNames(db)(JSON.stringify([['t', 'walrus-app'].map((scope) => searchFacts(db, TODAY, { words: 'design', scope })), searchMessages(db, TODAY, { words: 'design' }), readInsights(db, [ADA, BEN], 'matchmaker'), agentMessages(db, TODAY, [4, 6])]))).not.toMatch(MARKERS)
+  expect(hideNames(db)(JSON.stringify([...profiles(db)]))).not.toMatch(MARKERS)
+  // Left behind by an older program, for instance.
+  db.exec("INSERT INTO documents (key, kind, scope, insight_id, title, body, hash, tokens) VALUES ('i', 'insight', 't', 1, 't', 'zebrafish', 'h', 1)")
+  await embedDocuments(db, embedder())
+  expect(models()).not.toMatch(MARKERS)
+  buildDocuments(db)
+  await embedDocuments(db, embedder())
+  sent = []
+  await searchByMeaning(db, TODAY, embedder(), { query: 'friends of Zoe Zebrafish', scope: 't' })
+  expect(sent).toHaveLength(1)
+  expect(models()).toContain('[private]')
+  // A question that can only be about what no model may read is not sent at all.
+  sent = []
+  await search(db, { query: 'anything', person: ZOE }, embedder())
+  await search(db, { query: 'anything', scope: 'walrus-app' }, embedder())
+  expect(sent).toEqual([])
+})
+
+test('groups: what a private person wrote in one is gone, the rest of it comes back without them', async () => {
+  buildDocuments(db)
+  await embedDocuments(db, embedder())
+  const club = () => db.prepare('SELECT body FROM documents WHERE group_id = 1').all().map((d) => d.body).join()
+  expect(club()).toMatch(/zebrafish design is ready[^]*good books/)
+  setPrivate(db, [ZOE], true)
+  expect(club()).toBe('')
+  buildDocuments(db)
+  expect(club()).toContain('good books')
+  expect(club()).not.toContain('zebrafish design')
+  // Marked while the request with everybody's messages is on its way: nothing is stored, and the others are read again without her.
+  setPrivate(db, [ZOE], false)
+  db.exec("UPDATE messages SET extracted_at = '2026-02-25' WHERE group_id IS NOT 1")
+  sent = []
+  onRequest = (n) => void (n === 1 && (expect(models()).toMatch(/zebrafish design/), setPrivate(db, [ZOE], true)))
+  expect(await runLlm(db, createExtractor(ENV)!, { concurrency: 1 })).toMatchObject({ dropped: 0, failed: 0, remaining: 0, facts: 1 })
+  expect(sent).toHaveLength(2)
+  expect(sent[1].body).not.toMatch(MARKERS)
+  expect(db.prepare("SELECT person_id AS p, message_id AS m FROM facts WHERE value = 'a new fact'").all()).toEqual([{ p: ADA, m: 10 }])
+})
+
+test('the views and openGroup agree about which groups are private', () => {
+  const tags = [['private'], ['private/family'], ['private.x'], ['private-ish'], ['privateer'], ['x', 'private'], ['family'], []]
+  tags.forEach((t, i) => db.prepare("INSERT INTO groups (id, source, external_id, name, props) VALUES (?, 't', ?, 'g', ?)").run(100 + i, `t${i}`, JSON.stringify({ tags: t })))
+  const ids = (sql: string) => db.prepare(sql).all().map((r) => r.id)
+  const open = ids(`SELECT id FROM groups WHERE id >= 100 AND ${openGroup('id')}`)
+  expect(open).toEqual([103, 104, 106, 107])
+  expect(ids('SELECT id FROM ai_groups WHERE id >= 100')).toEqual(open)
+})
+
+test('a group that becomes private stops what is under way, and nothing that cites it is left', async () => {
+  db.exec("INSERT INTO insights (id, person_id, title, body) VALUES (9, 2, 'Ada and the narwhal', 'x'); INSERT INTO insight_messages VALUES (9, 11)")
+  buildDocuments(db)
+  const cites = 'documents WHERE insight_id = 9 OR group_id = 2'
+  expect(count(cites)).toBe(2)
+  onRequest = () => void setProps(db, 'GROUP', 2, { tags: ['private'] })
+  expect((await ask('What about the family?')).status).toBe('failed')
+  expect(sent).toHaveLength(1)
+  expect(count(cites)).toBe(0)
+  // Left behind by an older program, with one message of someone private in it.
+  setPrivate(db, [ZOE], true)
+  db.exec(`DELETE FROM documents; INSERT INTO documents (id, key, kind, scope, group_id, title, body, hash, tokens) VALUES (1, 'g', 'conversation', 't', 1, 't', 'x', 'h', 1);
+    INSERT INTO document_messages (document_id, message_id) VALUES (1, 10)`)
+  expect(count('ai_documents')).toBe(1)
+  db.exec('INSERT INTO document_messages (document_id, message_id) VALUES (1, 9)')
+  expect(count('ai_documents')).toBe(0)
+})
+
+test('two entries of one person that are brought together stay private if one of them was', () => {
+  for (const [from, into] of [[ZOE, BEN], [ADA, ZOE]]) {
+    setPrivate(db, [ADA, BEN], false)
+    transaction(db, () => (setPrivate(db, [ZOE], true), mergePeople(db, from, into)))
+    expect(count(`people WHERE id = ${into} AND ai_private`)).toBe(1)
+    expect(count(`facts WHERE person_id = ${into} AND origin <> 'rule'`)).toBe(0)
+    db.exec("INSERT OR IGNORE INTO people (id, name, source, external_id) VALUES (4, 'Zoe Zebrafish', 't', 'z')")
+  }
+})
+
+test('the chat sees no property, contact or phone number of someone private, and no contact details among the properties of others', async () => {
+  setProps(db, 'PERSON', ADA, { landline: 'call +49 30 1234567', mail: 'ada@secret.example' })
+  db.exec(`UPDATE people SET name_source = 'none', external_id = '+4917012345678' WHERE id = ${BEN}`)
+  hide()
+  const ai = forAi(db)
+  expect(readForChat(ai, TODAY, ZOE)).toBeNull()
+  expect(JSON.stringify(readForChat(ai, TODAY, ADA))).not.toMatch(/1234567|secret\.example/)
+  expect(contactDetails(ai, [ZOE, WALTER, ADA]).people.map((p) => (p as unknown as { person_id: number }).person_id)).toEqual([ADA])
+  // Somebody without a name is shown to you with their number, never to a model.
+  expect(await askApi('{ people { displayName } }')).not.toContain('12345678')
+})
+
+test('unmarking makes everything eligible again', async () => {
+  db.exec("UPDATE messages SET extracted_at = '2026-02-25'")
+  hide()
+  setProps(db, 'PERSON', ZOE, { tags: ['private', 'x'] })
+  buildDocuments(db)
+  expect(estimateLlm(db).messages).toBe(0)
+  transaction(db, () => (setPrivate(db, [ZOE], false), setSource(db, 'walrus-app', true)))
+  buildDocuments(db)
+  expect(count(`documents WHERE person_id = ${ZOE}`)).toBeGreaterThan(1)
+  expect(count(`documents WHERE person_id = ${WALTER}`)).toBeGreaterThan(1)
+  // Two direct ones, and what Zoe wrote in the group.
+  expect(estimateLlm(db).messages).toBe(3)
+  // The tag means the same, so it goes too.
+  expect(db.prepare("SELECT props ->> '$.tags' AS tags FROM people WHERE id = ?").get(ZOE)).toEqual({ tags: '["x"]' })
+  enqueueFor(db, ZOE, 'need')
+  expect(countJobs(db).queued).toBeGreaterThan(0)
+})
+
+test('the tag #private does the same as the switch, and nobody can hide the user from themselves', () => {
+  setProps(db, 'PERSON', ZOE, { tags: ['Private/family'] })
+  expect(count(`people WHERE ai_private AND id = ${ZOE}`)).toBe(1)
+  setProps(db, 'PERSON', 1, { tags: ['private'] })
+  expect(setPrivate(db, [1], true)).toBe(0)
+  expect(count('ai_people WHERE id = 1')).toBe(1)
+})
+
+test('extraction: someone marked while their messages are on their way gets no facts', async () => {
+  db.exec(`DELETE FROM facts WHERE person_id = ${ZOE}`)
+  onRequest = () => void (models().includes('tanks') && setPrivate(db, [ZOE], true))
+  const result = await runLlm(db, createExtractor(ENV)!, { concurrency: 1 })
+  expect(result).toMatchObject({ dropped: 1, failed: 0, remaining: 0 })
+  expect(count(`facts WHERE person_id = ${ZOE}`)).toBe(0)
+  expect(count(`messages WHERE person_id = ${ZOE} AND extracted_at IS NOT NULL`)).toBe(0)
+  expect(count(`facts WHERE value = 'a new fact' AND person_id = ${ADA}`)).toBe(1)
+})
+
+test('extraction: someone marked during a run is not sent, not even by a retry', async () => {
+  onRequest = (n) => {
+    if (n > 1) return
+    // Walter's are the latest messages, so they go first. This answer makes the client try again.
+    expect(models()).toMatch(/walrus/)
+    hide()
+    return new Response('busy', { status: 503 })
+  }
+  const result = await runLlm(db, createExtractor(ENV)!, { concurrency: 1 })
+  expect(sent.slice(1).map((r) => r.body).join()).not.toMatch(MARKERS)
+  // Walter, Zoe and the family group. The design club is read without Zoe.
+  expect(result).toMatchObject({ dropped: 3, failed: 0, requests: 6 })
+  expect(sent).toHaveLength(4)
+  expect(models()).toContain('good books about design')
+})
+
+test('a program that started before the change can not store what it got', () => {
+  hide()
+  db.exec(`INSERT INTO facts (person_id, kind, value, origin) VALUES (${ZOE}, 'need', 'late', 'm'), (${WALTER}, 'need', 'late', 'm'), (${ADA}, 'need', 'late', 'm');
+    UPDATE messages SET extracted_at = '2026-02-26';
+    INSERT INTO documents (key, kind, person_id, title, body, hash, tokens) VALUES ('k', 'profile', ${ZOE}, 't', 'late', 'h', 1)`)
+  expect(db.prepare("SELECT person_id FROM facts WHERE value = 'late'").all()).toEqual([{ person_id: ADA }])
+  expect(count(`messages WHERE person_id IN (${ZOE}, ${WALTER}) AND extracted_at IS NOT NULL`)).toBe(0)
+  expect(count(`documents WHERE person_id = ${ZOE}`)).toBe(0)
+})
+
+test('embedding: a batch on its way stores no vector of someone marked meanwhile, and a retry leaves them out', async () => {
+  for (const status of [200, 503]) {
+    setPrivate(db, [ZOE], false)
+    setSource(db, 'walrus-app', true)
+    db.exec('DELETE FROM documents')
+    buildDocuments(db)
+    sent = []
+    onRequest = (n) => {
+      if (n > 1) return
+      expect(models()).toMatch(MARKERS)
+      hide()
+      if (status !== 200) return new Response('{}', { status, headers: { 'retry-after': '0' } })
+    }
+    const result = await embedDocuments(db, embedder(), { concurrency: 1 })
+    expect(result.remaining).toBe(0)
+    expect(count('documents')).toBeGreaterThan(3)
+    expect(count('vectors')).toBe(count('documents'))
+    expect(count(`vectors v JOIN documents d ON d.id = document_id WHERE person_id IN (${ZOE}, ${WALTER})`)).toBe(0)
+    expect(sent.slice(1).map((r) => r.body).join()).not.toMatch(MARKERS)
+    if (status !== 200) expect(sent.length).toBeGreaterThan(1)
+  }
+}, 20_000)
+
+test('agents: a job stops before its next request, and its lease is gone', async () => {
+  enqueueFor(db, ZOE, 'need')
+  const job = claim(db)!
+  onRequest = () => void hide()
+  await expect(work(job.kind, job.personId)).rejects.toThrow(KeptPrivate)
+  expect(sent).toHaveLength(1)
+  let saved = false
+  finish(db, job, { tokens: 1, cost: 1 }, () => void (saved = true))
+  expect(saved).toBe(false)
+  // Also a job about somebody else, whose search results could hold the private person.
+  setPrivate(db, [ZOE], false)
+  sent = []
+  await expect(work('matchmaker', ADA)).rejects.toThrow(KeptPrivate)
+  expect(sent).toHaveLength(1)
+  // And one whose last answer is the one on its way, as nothing after it would notice.
+  setPrivate(db, [ZOE], false)
+  sent = []
+  onRequest = () => (setPrivate(db, [ZOE], true), Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: 'none' }, finish_reason: 'stop' }], usage }))
+  await expect(work('matchmaker', ADA)).rejects.toThrow(KeptPrivate)
+})
+
+test('agents: the client itself does not try again with what was taken away', async () => {
+  onRequest = () => (hide(), new Response('{}', { status: 503 }))
+  await expect(work('matchmaker', ADA)).rejects.toThrow(KeptPrivate)
+  expect(sent).toHaveLength(1)
+}, 20_000)
+
+test('waiting jobs are dropped, and none are added for someone private', () => {
+  enqueueExisting(db)
+  hide()
+  enqueueFor(db, ZOE, 'need')
+  enqueueFor(db, WALTER, 'need')
+  enqueueExisting(db)
+  // However it got there.
+  db.exec(`INSERT INTO jobs (kind, person_id, run_at) VALUES ('matchmaker', ${ZOE}, 0), ('matchmaker', ${WALTER}, 0)`)
+  const people = new Set<number>()
+  for (let job; (job = claim(db)); ) {
+    people.add(job.personId)
+    finish(db, job, { tokens: 0, cost: 0 }, () => {})
+  }
+  expect([...people].sort()).toEqual([ADA, BEN])
+  expect(countJobs(db).queued).toBe(0)
+})
+
+test('chat: stops at once, and earlier answers are left out of the next question', async () => {
+  const first = await ask('Who has a zebrafish?')
+  expect(models()).toMatch(/zebrafish design/)
+  sent = []
+  onRequest = () => void hide()
+  const second = await ask('Tell me about Zoe Zebrafish')
+  expect(second).toMatchObject({ status: 'failed', note: expect.stringContaining('Ask again') })
+  expect(sent).toHaveLength(1)
+  onRequest = () => {}
+  sent = []
+  expect((await ask('Is there anyone you can not see?', first.chatId)).status).toBe('done')
+  // The user's own earlier question "Who has a zebrafish?" names an animal, not her.
+  expect(models().replaceAll('Who has a zebrafish?', '')).not.toMatch(MARKERS)
+  expect(models()).toContain('This earlier answer is left out')
+  expect(models()).toMatch(/people_kept_private\W+1/)
+})
+
+test('the chat can not change who is private, or suggest it', () => {
+  const { answerId } = startAnswer(db, { chatId: null, text: 'x', replaceFrom: null, model: 'm' })
+  expect(() => propose(db, answerId, { kind: 'tag_people', args: { person_ids: [ADA], tags: ['Private'] } }, forAi(db))).toThrow('only for the user')
+  hide()
+  expect(() => propose(db, answerId, { kind: 'tag_people', args: { person_ids: [ZOE], tags: ['x'] } }, forAi(db))).toThrow()
+  expect(() => propose(db, answerId, { kind: 'set_insight_status', args: { insight_id: 1, status: 'done' } }, forAi(db))).toThrow()
+})
+
+test('the API for coding agents can not change anything', async () => {
+  hide()
+  for (const mutation of ['setAiPrivate(people: [4], private: false) { changed }', 'setAiSource(source: "walrus-app", on: true) { on }', 'setProps(on: PERSON, id: 2, props: {a: 1})', 'addNote(input: {title: "x"}) { id }'])
+    expect(JSON.parse(await askApi(`mutation { ${mutation} }`)).errors).toBeTruthy()
+  expect(count('people WHERE ai_private')).toBe(1)
+  expect(count("ai_sources WHERE source = 'walrus-app' AND allowed")).toBe(0)
+  expect(count("notes WHERE title = 'x'")).toBe(0)
+})
+
+test('a new source is off until it is switched on, and a run says why it sends nothing', async () => {
+  const line = 'We are looking for somebody who can build a garden shed'
+  importBatch(db, { people: [{ source: 'signal', id: 's', name: 'Sam Shed' }], messages: [{ source: 'signal', id: 'm', personId: 's', fromMe: false, body: line, sentAt: '2026-02-01T00:00:00Z' }], skipped: {} })
+  runRules(db)
+  enqueueExisting(db)
+  buildDocuments(db)
+  await runLlm(db, createExtractor(ENV)!, { source: 'signal' })
+  await embedDocuments(db, embedder(), { source: 'signal' })
+  expect(sent).toEqual([])
+  expect(claim(db, undefined, 'signal')).toBeUndefined()
+  const cost = estimateSource(db, 'signal', ENV as never)
+  expect(cost).toMatchObject({ people: 1, messages: 1, unread: 1, jobs: 1 })
+  expect(cost.cost).toBeGreaterThan(0)
+  db.exec("INSERT INTO jobs (kind, person_id, run_at, status, tokens) SELECT 'follow-up', id, 0, 'done', 5 FROM people WHERE source = 'signal'")
+  expect(estimateSource(db, 'signal', ENV as never).jobs).toBe(0)
+  expect(estimateSource(db, 'signal', { ...ENV, LLM_MODEL: 'other/model' } as never).cost).toBeNull()
+  setSource(db, 'signal', true)
+  await runLlm(db, createExtractor(ENV)!, { source: 'signal' })
+  expect(sent).toHaveLength(1)
+  expect(models()).toContain(line)
+})
+
+test.each(['gmail', 'google-contacts', 'google-chat', 'apple-mail'])('%s is off for every model until you switch it on, and on its own', async (source) => {
+  const line = 'We are looking for somebody who can build a garden shed'
+  const other = source === 'gmail' ? 'apple-mail' : 'gmail'
+  const batch = (source: string, text: string) => ({ people: [{ source, id: 'sam@shed.example', name: 'Sam Shed', role: 'Builder' }], messages: [{ source, id: 'm', personId: 'sam@shed.example', fromMe: false, body: text, sentAt: '2026-02-01T00:00:00Z' }], skipped: {} })
+  importBatch(db, batch(source, line))
+  importBatch(db, batch(other, 'The other one is about a greenhouse'))
+  const run = async () => {
+    runRules(db)
+    enqueueExisting(db)
+    buildDocuments(db)
+    await runLlm(db, createExtractor(ENV)!, { source })
+    await embedDocuments(db, embedder(), { source })
+  }
+  await run()
+  expect(sent).toEqual([])
+  expect(claim(db, undefined, source)).toBeUndefined()
+  for (const view of ['ai_people WHERE source', 'ai_messages WHERE channel']) expect(db.prepare(`SELECT count(*) AS n FROM ${view} = ?`).get(source)).toEqual({ n: 0 })
+  setSource(db, source, true)
+  await run()
+  expect(models()).toContain(line)
+  expect(models()).not.toContain('greenhouse')
+})
+
+test('--source reads only that one', async () => {
+  await runLlm(db, createExtractor(ENV)!, { source: 'walrus-app' })
+  buildDocuments(db)
+  await embedDocuments(db, embedder(), { source: 'walrus-app' })
+  expect(models()).toMatch(/walrus/i)
+  expect(models()).not.toMatch(/zebrafish/i)
+})
+
+test('someone private stays private when they come in again from another source', () => {
+  setPrivate(db, [ZOE], true)
+  setSource(db, 'new', true)
+  importBatch(db, { people: [{ source: 'new', id: '1', name: 'zoe zebrafish' }, { source: 'new', id: '2', name: 'Z', email: 'ZOE@zebrafish.example' }, { source: 'new', id: '3', name: 'Zoe' }], messages: [], skipped: {} })
+  expect(db.prepare("SELECT name, ai_private AS p FROM people WHERE source = 'new' ORDER BY id").all()).toEqual([{ name: 'zoe zebrafish', p: 1 }, { name: 'Z', p: 1 }, { name: 'Zoe', p: 0 }])
+  // One who was there before is only pointed out.
+  setPrivate(db, [count('people')], false)
+  expect(sameElsewhere(db, [ZOE])).toEqual([])
+})
+
+test('names are hidden in any spelling, but not inside other words or names', () => {
+  db.exec("INSERT INTO people (name, source, ai_private) VALUES ('Will', 't', 1), ('Ada Berg', 'z', 1), ('José Müller-Lüdenscheidt', 't', 1), ('A+ (work)', 't', 1), ('Xi', 't', 1)")
+  setPrivate(db, [ZOE], true)
+  const hide = hideNames(db)
+  expect(hide('ZOE zebrafish, Zoe-Zebrafish and Zebrafish, Will')).toBe('[private], [private] and Zebrafish, [private]')
+  expect(hide('I will ask Willa about Zoe Zebrafishes')).toBe('I will ask Willa about Zoe Zebrafishes')
+  expect(hide('josé müller-lüdenscheidt!')).toBe('[private]!')
+  // Somebody the models may read has the same name.
+  expect(hide('Ada Berg')).toBe('Ada Berg')
+})
+
+test('counts say how much is left out, never who', () => {
+  hide()
+  expect(withheld(db)).toEqual([
+    { source: 't', off: false, people: 3, messages: 9, privatePeople: 1, privateMessages: 4, events: 0, notes: 0 },
+    { source: 'walrus-app', off: true, people: 1, messages: 2, privatePeople: 0, privateMessages: 0, events: 0, notes: 0 },
+    { source: 'apple-notes', off: false, people: 0, messages: 0, privatePeople: 0, privateMessages: 0, events: 0, notes: 1 },
+    { source: 'calendar', off: true, people: 0, messages: 0, privatePeople: 0, privateMessages: 0, events: 2, notes: 0 },
+    { source: 'calls', off: false, people: 0, messages: 0, privatePeople: 0, privateMessages: 0, events: 2, notes: 0 },
+    { source: 'reminders', off: false, people: 0, messages: 0, privatePeople: 0, privateMessages: 0, events: 0, notes: 1 },
+  ])
+})
+
+test('meetings and calls: no title, no event with only private people, and the tie to you does not give away how many', () => {
+  const ai = forAi(db)
+  const ids = (from: Db, sql: string) => from.prepare(sql).all().map((r) => Object.values(r)[0])
+  db.exec(`INSERT INTO events (id, source, external_id, kind, title, starts_at) VALUES (5, 'calls', 'both', 'call', 'x', '2001-01-01T00:00:00.000Z'), (6, 'calls', 'nobody', 'call', 'x', '2001-01-01T00:00:00.000Z');
+    INSERT INTO event_people VALUES (5, ${ADA}, 1), (5, ${ZOE}, 1)`)
+  expect(ids(ai, 'SELECT id FROM events ORDER BY id')).toEqual([1, 2, 3, 4, 5])
+  hide()
+  expect(ids(ai, 'SELECT id FROM events ORDER BY id')).toEqual([4, 5])
+  expect(ai.prepare('SELECT DISTINCT title, uid, external_id FROM events').all()).toEqual([{ title: null, uid: null, external_id: null }])
+  expect(ids(ai, 'SELECT DISTINCT person_id FROM event_people')).toEqual([ADA])
+  expect(ids(ai, 'SELECT event_id FROM contacts ORDER BY 1')).toEqual([4, 5])
+  // Two messages outside of groups and two calls. The meetings are left out.
+  expect(ids(ai, `SELECT strength FROM connections WHERE target_id = ${ADA}`)).toEqual([1 + Math.log10(1 + 2 + 2)])
+  // Somebody without any of that keeps the number, which you may have set yourself.
+  setSource(db, 'calendar', true)
+  expect(ids(ai, `SELECT strength FROM connections WHERE target_id = ${ADA}`)).toEqual([3.14159])
+  // You still see everything.
+  expect(count('events')).toBe(6)
+  expect(count("events WHERE title = 'Okapi lunch'")).toBe(1)
+})
+
+test('the calendar and the calls have a switch of their own, and imported notes have none', async () => {
+  const yoga = createYoga({ schema: buildSchema(db), logging: false })
+  const mutate = async (source: string, on: boolean) => JSON.stringify(await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `mutation { setAiSource(source: "${source}", on: ${on}) { on events notes } }` }) })).json())
+  for (const source of ['calendar', 'calls']) {
+    const [met, before] = [readPerson(db, TODAY, ADA), restrictions(db).n]
+    expect(await mutate(source, false)).toContain('"on":false,"events":2')
+    expect(restrictions(db).n).toBe(before + 1)
+    expect(readPerson(db, TODAY, ADA)).not.toEqual(met)
+  }
+  expect(readPerson(db, TODAY, ADA)).not.toHaveProperty('meetings_and_calls')
+  expect(estimateSource(db, 'calendar', ENV as never)).toMatchObject({ events: 2, tokens: 0, cost: 0 })
+  setPrivate(db, [ZOE], true)
+  expect(estimateSource(db, 'calls', ENV as never).events).toBe(1)
+  expect(await mutate('calls', true)).toContain('"on":true')
+  expect(readPerson(db, TODAY, ADA)).toHaveProperty('meetings_and_calls')
+  expect(await mutate('reminders', true)).toContain('"errors"')
+  expect(await mutate('reminders', true)).not.toContain('"on"')
+  expect(skippedLines(db).join()).toMatch(/1 note from Apple Notes[^]*Calendar \(2 meetings\)/)
+})
+
+test('an answer that is on its way stops when the calendar is switched off', async () => {
+  onRequest = () => void setSource(db, 'calendar', false)
+  expect((await ask('When did I last meet Ada?')).status).toBe('failed')
+  expect(sent).toHaveLength(1)
+})
+
+test('somebody private who comes in again with a meeting stays private', () => {
+  setPrivate(db, [ZOE], true)
+  importBatch(db, { people: [], messages: [], skipped: {}, events: [{ source: 'calendar', id: 'new', kind: 'meeting', startsAt: '2026-01-01T00:00:00.000Z', others: 1, people: [{ handle: 'zoe@other.example', name: 'Zoe Zebrafish', counts: true }] }] })
+  expect(db.prepare("SELECT ai_private AS p FROM people WHERE source = 'calendar'").all()).toEqual([{ p: 1 }])
+})
+
+const MIGRATIONS = new URL('../migrations/', import.meta.url)
+/** A database from before the other migrations came. */
+function oldDb(path: string, has: (file: string) => boolean, data: string) {
+  const old = new DatabaseSync(path)
+  const files = readdirSync(MIGRATIONS).filter(has).sort()
+  for (const file of files) old.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8'))
+  old.exec('CREATE TABLE migrations (name TEXT PRIMARY KEY) WITHOUT ROWID')
+  for (const file of files) old.prepare('INSERT INTO migrations VALUES (?)').run(file)
+  old.exec(`PRAGMA user_version = ${files.length}; ${data}`)
+  old.close()
+}
+
+test('the migrations end in the same place, from nothing and from a database that already has groups', () => {
+  const path = join(dir, 'groups.db')
+  // 011, 012 and 015 come after 013 there.
+  oldDb(path, (f) => f < '009' || f.startsWith('013'), `
+    INSERT INTO people (id, name, source, external_id, props) VALUES (1, 'Me', 'manual', 'me', '{}'), (2, 'A', 'whatsapp', 'a', '{}'), (3, 'B', 'imessage', 'b', '{"tags":["private"]}'), (4, 'C', 'contacts', 'c', '{}');
+    INSERT INTO groups (id, source, external_id, name, props) VALUES (1, 'whatsapp', 'g', 'Open', '{}'), (2, 'whatsapp', 'h', 'Closed', '{"tags":["private"]}');
+    INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at, group_id) VALUES (1, 2, 'whatsapp', 'x', 'x', '2026-01-01', NULL), (2, 2, 'whatsapp', 'x', 'x', '2026-01-01', 1), (3, 2, 'whatsapp', 'x', 'x', '2026-01-01', 2);
+    INSERT INTO notes (scope, kind, title) VALUES ('reminders', 'task', 'x')`)
+  const db = openDb(path)
+  const fresh = openDb(join(dir, 'fresh.db'))
+  const shape = (d: Db) => (d.prepare("SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY 1, 2").all() as { type: string; name: string }[]).map(({ type, name }) => {
+    // The order of the columns depends on which migration came first.
+    const columns = type === 'table' || type === 'view' ? d.prepare('SELECT name FROM pragma_table_info(?) ORDER BY 1').all(name).map((c) => c.name) : d.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(name)?.sql
+    return [type, name, columns]
+  })
+  expect(shape(db)).toEqual(shape(fresh))
+  expect(shape(db).filter(([type]) => type === 'view').map(([, name]) => name)).toEqual(expect.arrayContaining(['ai_events', 'ai_event_people', 'ai_contacts', 'ai_groups', 'contacts']))
+  const all = (sql: string) => db.prepare(sql).all().map((r) => Object.values(r)[0])
+  for (const d of [db, fresh]) expect(d.prepare('SELECT name FROM migrations ORDER BY 1').all().map((r) => r.name)).toEqual(readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort())
+  expect(all('SELECT source FROM ai_sources WHERE allowed ORDER BY 1')).toEqual(['contacts', 'imessage', 'manual', 'whatsapp'])
+  expect(all('SELECT id FROM ai_people ORDER BY 1')).toEqual([1, 2, 4])
+  expect(all('SELECT id FROM ai_messages ORDER BY 1')).toEqual([1, 2])
+  expect(fresh.prepare('SELECT source FROM ai_sources').all()).toEqual([{ source: 'manual' }])
+  // What comes in from now on is off.
+  importBatch(db, { people: [], messages: [], skipped: {}, events: [{ source: 'calendar', id: 'm', kind: 'meeting', startsAt: '2026-01-01T00:00:00.000Z', others: 1, people: [{ handle: 'n@x.example', name: 'New Person', counts: true }] }] })
+  expect(all('SELECT count(*) FROM events')).toEqual([1])
+  expect(all('SELECT count(*) FROM ai_events')).toEqual([0])
+  expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+  db.close()
+  fresh.close()
+})
+
+test('calendar, calls and reminders are off in an existing database, even if a model has read some of them', () => {
+  const path = join(dir, 'calendar.db')
+  oldDb(path, (f) => f < '012', `INSERT INTO people (id, name, source) VALUES (1, 'A', 'calendar'), (2, 'B', 'other');
+    INSERT INTO facts (person_id, kind, value, origin) VALUES (1, 'need', 'x', 'm'), (2, 'need', 'x', 'm');
+    INSERT INTO documents (id, key, kind, scope, person_id, title, body, hash, tokens) VALUES (1, 'a', 'profile', 'calendar', 1, 't', 'b', 'h', 1);
+    INSERT INTO vectors VALUES (1, 'm', 1, x'00000000')`)
+  const db = openDb(path)
+  expect(db.prepare('SELECT source FROM ai_sources WHERE allowed ORDER BY 1').all().map((r) => r.source)).toEqual(['manual', 'other'])
+  expect(db.prepare('SELECT * FROM documents').all()).toEqual([])
+  db.close()
+})
+
+test('an existing database: what the user approved stays on, anything else is off, and people tagged private are private', () => {
+  const path = join(dir, 'old.db')
+  oldDb(path, (f) => f < '012', `
+    INSERT INTO people (id, name, source, props) VALUES (1, 'A', 'linkedin', '{}'), (2, 'B', 'whatsapp', '{"tags":["#Private"]}'), (3, 'C', 'imessage', '{}'), (4, 'D', 'contacts', '{}'), (5, 'E', 'unread', '{}'), (6, 'F', 'read-before', '{}');
+    INSERT INTO messages (id, person_id, channel, body, clean_body, sent_at, extracted_at) VALUES (1, 5, 'unread', 'x', 'x', '2026-01-01', NULL), (2, 2, 'whatsapp', 'x', 'x', '2026-01-01', '2026-01-02'), (3, 6, 'read-before', 'x', 'x', '2026-01-01', '2026-01-02');
+    INSERT INTO facts (person_id, message_id, kind, value, origin) VALUES (2, 2, 'need', 'kept', 'm'), (6, 3, 'need', 'y', 'm'), (5, 1, 'link', 'z', 'rule');
+    INSERT INTO jobs (kind, person_id, run_at) VALUES ('matchmaker', 2, 0), ('matchmaker', 5, 0), ('matchmaker', 6, 0);
+    INSERT INTO documents (key, kind, scope, person_id, title, body, hash, tokens) VALUES ('p2', 'profile', 'whatsapp', 2, 't', 'b', 'h', 1), ('p5', 'profile', 'unread', 5, 't', 'b', 'h', 1), ('p6', 'profile', 'read-before', 6, 't', 'b', 'h', 1)`)
+  openDb(path).close()
+  const db = openDb(path)
+  expect(db.prepare('SELECT source FROM ai_sources WHERE allowed ORDER BY 1').all().map((r) => r.source)).toEqual(['contacts', 'imessage', 'linkedin', 'manual', 'read-before', 'whatsapp'])
+  expect(db.prepare('SELECT id FROM ai_people ORDER BY id').all().map((r) => r.id)).toEqual([1, 3, 4, 6])
+  expect(db.prepare('SELECT key FROM documents').all()).toEqual([{ key: 'p6' }])
+  expect(claim(db)?.personId).toBe(6)
+  expect(claim(db)).toBeUndefined()
+  // An upgrade is not a decision to delete anything.
+  expect(db.prepare('SELECT count(*) AS n FROM facts').get()).toEqual({ n: 3 })
+  db.close()
+})

@@ -1,3 +1,4 @@
+import { KeptPrivate, modelFetch } from '../ai/model-fetch.ts'
 import { llmConfig } from '../llm-config.ts'
 import { NO_TRACE, type CallResult, type Trace } from '../tracing.ts'
 import type { Fact } from './rules.ts'
@@ -113,7 +114,7 @@ export function createExtractor(env = process.env): Extractor | null {
 
   /** Fills in `result` as soon as it knows more, because an answer we can't use is paid for too. */
   async function complete(messages: object[], result: CallResult): Promise<string> {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
+    const res = await modelFetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       signal: AbortSignal.timeout(120_000),
       headers,
@@ -146,7 +147,7 @@ export function createExtractor(env = process.env): Extractor | null {
         try {
           return await request(lines, trace)
         } catch (err) {
-          if ((err as { fatal?: boolean }).fatal || attempt === ATTEMPTS) throw err
+          if (err instanceof KeptPrivate || (err as { fatal?: boolean }).fatal || attempt === ATTEMPTS) throw err
           await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1) * (0.5 + Math.random())))
         }
       }

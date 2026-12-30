@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openDb } from '../db.ts'
+import { maybeSameJson } from '../device/cli.ts'
+import { emptyDeviceBatch } from '../device/types.ts'
 import { addressBook } from '../device/people.ts'
 import { importBatch, runRules } from '../ingest/pipeline.ts'
 import { importFile } from '../ingest/record.ts'
@@ -428,6 +430,37 @@ test('exports privately, imports, and running it again adds nothing', async () =
   // Three sources, three scopes, one name.
   expect(db.prepare("SELECT source, name, company FROM people WHERE email = 'ada@orbit.example' ORDER BY 1").all()).toEqual(['gmail', 'google-chat', 'google-contacts'].map((source) => ({ source, name: 'Ada Example', company: 'Orbit, Inc' })))
   db.close()
+})
+test('no key or password gets into a file or the database, and no model may read any of it at first', async () => {
+  const key = `sk-${'a1b2'.repeat(8)}`
+  const folder = join(dir, 'export')
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'All mail-002.mbox'), mbox([
+    mail({ From: `Ada ${key} <ada@orbit.example>`, Subject: `Use ${key}`, 'X-Gmail-Labels': 'Inbox' }, `The one for the demo is ${key}, have fun`),
+    mail({ From: `Me <${ME}>`, To: 'ada@orbit.example', 'X-Gmail-Labels': 'Sent' }, 'Thanks'),
+  ]))
+  const chat = chatFiles.map((f) => ({ ...f, data: String(f.data).replaceAll('We are hiring', `Try ${key}`) }))
+  writeFileSync(join(folder, 'takeout-1.zip'), zip([{ name: 'Takeout/Contacts/All Contacts/All Contacts.vcf', data: String(vcards).replaceAll('Founder', `Founder ${key}`) }, ...chat]))
+  const out = join(dir, 'device')
+  await main([folder], dir, out)
+  const db = openDb(':memory:')
+  for (const s of ['google-contacts', 'gmail', 'google-chat']) {
+    const path = join(out, `${s}.jsonl`)
+    expect(readFileSync(path, 'utf8')).toContain('[secret]')
+    importFile(db, detectSource(path), path)
+  }
+  await main([folder, '--choose'], dir, out)
+  for (const f of readdirSync(out)) expect([f, readFileSync(join(out, f), 'utf8').includes(key)]).toEqual([f, false])
+  runRules(db)
+  const rows = db.prepare("SELECT body || clean_body AS text FROM messages UNION ALL SELECT name || coalesce(role, '') FROM people").all()
+  expect(rows.length).toBeGreaterThan(5)
+  expect(JSON.stringify(rows)).not.toContain(key)
+  expect(db.prepare("SELECT (SELECT count(*) FROM ai_messages) AS messages, (SELECT count(*) FROM ai_people WHERE source <> 'manual') AS people").get()).toEqual({ messages: 0, people: 0 })
+  db.close()
+})
+test('the list of people who may be the same hides secrets in names', () => {
+  const batch = { ...emptyDeviceBatch(), maybeSame: [{ id: 'a', contact: 'b', name: `Ada ghp_${'a1'.repeat(15)}` }] }
+  expect(JSON.parse(maybeSameJson(batch))).toEqual([{ id: 'a', contact: 'b', name: 'Ada [secret]' }])
 })
 test('remembers your addresses from every account', async () => {
   const [folder, out] = [takeout(), join(dir, 'device')]

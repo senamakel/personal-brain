@@ -41,7 +41,7 @@ test('values that are not strings are readable', () => {
 })
 
 const person = (id: string, source: string, isMe = false): GraphPerson => ({
-  id, name: id, company: null, role: null, source, isMe, messageCount: 0, lastMessageAt: null, talkedTo: false,
+  id, name: id, company: null, role: null, source, isMe, messageCount: 0, lastMessageAt: null, lastContactAt: null, meetingCount: 0, callCount: 0, talkedTo: false,
 })
 const people = [person('me', 'manual', true), person('ada', 'linkedin'), person('bo', 'telegram')]
 

@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { claim, finish, markTraced } from './agents/queue.ts'
 import { openDb, type Db } from './db.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { untraced, usageResolvers, usageTypes } from './usage.ts'
 
 let db: Db
@@ -16,7 +17,7 @@ let asked: any[]
 let calls: any[]
 
 beforeEach(async () => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
   db.exec(`
     INSERT INTO people (id, name, source) VALUES (2, 'Ada', 'linkedin'), (3, 'Ben', 'telegram');
     INSERT INTO jobs (id, kind, person_id, status, run_at, tokens, cost) VALUES (1, 'matchmaker', 2, 'done', 0, 1000, 0.5), (2, 'follow-up', 3, 'queued', 0, 0, 0);

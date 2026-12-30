@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '../db.ts'
+import { switchOn } from '../ai/fixtures.ts'
 import { compact, toMarkdown } from './clean.ts'
 import { llmConfig } from '../llm-config.ts'
 import { createExtractor, parseFacts, type ChatLine, type Extractor } from './llm.ts'
@@ -14,7 +15,7 @@ let dir: string
 let db: Db
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brain-'))
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'))
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -193,9 +194,10 @@ test('chunks never mix people, and chatter is not sent', async () => {
   expect(result.remaining).toBe(0)
 })
 
-test('requests can be pinned to a host, without loosening the privacy settings', () => {
+// That no setting can loosen the privacy settings is tested in ai/exits.test.ts.
+test('requests can be pinned to a host', () => {
   const env = { OPENROUTER_API_KEY: 'k', LLM_MODEL: 'a', LLM_PROVIDER: 'wafer, other' }
-  const pinned = { data_collection: 'deny', zdr: true, require_parameters: true, only: ['wafer', 'other'] }
+  const pinned = { require_parameters: true, only: ['wafer', 'other'] }
   expect(llmConfig(env)).toMatchObject({ model: 'a', extraBody: { provider: pinned } })
   expect(llmConfig(env, 'AGENT')).toMatchObject({ model: 'a', extraBody: { provider: pinned } })
   // Another model may not exist on that host.

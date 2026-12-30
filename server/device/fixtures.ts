@@ -185,3 +185,69 @@ export function makeMail(home: string, mails: { id: number; urls: string[]; byte
     if (bytes) writeFileSync(join(files, `${id}${partial ? '.partial' : ''}.emlx`), Buffer.concat([Buffer.from(`${bytes.length}   \n`), bytes, Buffer.from('<?xml version="1.0"?><plist>From here on it is not the mail</plist>')]))
   return folder
 }
+
+export const ME = 'me@home.example'
+export const calendarPath = (home: string) => join(home, 'Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb')
+type Guest = [email: string, status?: number, more?: Row]
+type Event = { title?: string; at: string; end?: string; zone?: string | null; calendar?: number; guests?: Guest[]; organizer?: string; repeat?: Row; without?: string[]; of?: number; instead?: string; more?: Row }
+/** Events by their row id. You accepted all of them, unless the guests say otherwise. */
+export function calendarTables(events: Record<number, Event>): Record<string, Row[]> {
+  const items: Row[] = []
+  const participants: Row[] = []
+  // makeDb needs a first row for the columns, and no event has these ids.
+  const recurrences: Row[] = [{ owner_id: -1, frequency: 1, interval: 1, count: 0, end_date: null, specifier: null }]
+  const exceptions: Row[] = [{ owner_id: -1, date: 0 }]
+  for (const [key, e] of Object.entries(events)) {
+    const id = Number(key)
+    const guest = (email: string, status: number, type: number, more: Row = {}) =>
+      participants.push({ ROWID: participants.length + 1, entity_type: type, type: 1, status, identity_id: null, owner_id: id, email, phone_number: null, is_self: 0, ...more })
+    if (e.organizer) guest(e.organizer, 1, 8)
+    for (const [email, status = 1, more] of e.guests ?? []) guest(email, status, 7, more)
+    if (e.guests && !e.guests.some(([email]) => email === ME)) guest(ME, 1, 7)
+    items.push({
+      ROWID: id, summary: e.title ?? `Event ${id}`, start_date: apple(e.at), start_tz: e.zone === undefined ? 'Europe/Berlin' : e.zone, end_date: apple(e.end ?? e.at) + (e.end ? 0 : 1800), all_day: 0, calendar_id: e.calendar ?? 1,
+      orig_item_id: e.of ?? 0, orig_date: e.instead ? apple(e.instead) : null, organizer_id: null, self_attendee_id: 0, status: 1, privacy_level: 0, unique_identifier: `U${id}`, hidden: 0, entity_type: 2,
+      // Must never leave the file.
+      description: 'SECRETTEXT', location: 'SECRETPLACE', conference_url: 'https://meet.example/SECRETLINK?pwd=1', ...e.more,
+    })
+    if (e.repeat) recurrences.push({ owner_id: id, frequency: 2, interval: 1, count: 0, end_date: null, specifier: null, ...e.repeat })
+    for (const date of e.without ?? []) exceptions.push({ owner_id: id, date: apple(date) })
+  }
+  const calendar = (id: number, store: number, self: string | null, owner: string | null): Row => ({ ROWID: id, store_id: store, self_identity_email: self, owner_identity_email: owner, sharing_status: self === owner ? 0 : 2 })
+  return {
+    CalendarItem: items, Participant: participants, Recurrence: recurrences, ExceptionDate: exceptions,
+    Identity: [{ display_name: 'Dee Named' }],
+    Calendar: [calendar(1, 1, ME, ME), calendar(2, 1, ME, 'boss@work.example'), calendar(3, 2, null, null), calendar(4, 3, null, null)],
+    Store: [{ ROWID: 1, type: 2, disabled: 0 }, { ROWID: 2, type: 4, disabled: 0 }, { ROWID: 3, type: 5, disabled: 0 }],
+  }
+}
+export const makeCalendar = (home: string, events: Record<number, Event>) => makeDb(calendarPath(home), calendarTables(events))
+
+const call = (pk: number, address: string | null, more: Row = {}): Row => ({
+  Z_PK: pk, ZDATE: apple('2026-05-01T10:00:00Z') + pk * 3600, ZDURATION: 0, ZORIGINATED: 0, ZANSWERED: 0, ZADDRESS: address, ZISO_COUNTRY_CODE: 'us', ZUNIQUE_ID: `C${pk}`, ...more,
+})
+export function makeCalls(home: string) {
+  const records = [
+    call(1, '+14155550100', { ZANSWERED: 1, ZDURATION: 125.4 }), call(2, '(415) 555-0104', { ZORIGINATED: 1, ZDURATION: 60 }), call(3, '+14155550100'), call(4, '+14155550104', { ZORIGINATED: 1 }),
+    call(5, '+14155550999', { ZANSWERED: 1, ZDURATION: 30 }), call(6, null, { ZANSWERED: 1 }), call(7, '+14155550100', { ZANSWERED: 1, ZDURATION: 9 }),
+  ]
+  return makeDb(join(home, 'Library/Application Support/CallHistoryDB/CallHistory.storedata'), {
+    ZCALLRECORD: records,
+    Z_2REMOTEPARTICIPANTHANDLES: [...records, records[6]].map((r) => ({ Z_2REMOTEPARTICIPANTCALLS: r.Z_PK })),
+  })
+}
+
+export const remindersPath = (home: string) => join(home, 'Library/Group Containers/group.com.apple.reminders/Container_v1/Stores/Data-1.sqlite')
+export function makeReminders(home: string) {
+  const reminder = (pk: number, more: Row = {}): Row => ({
+    Z_PK: pk, ZCKIDENTIFIER: `R${pk}`, ZTITLE: `Reminder ${pk}`, ZNOTES: null, ZCOMPLETED: 0, ZMARKEDFORDELETION: 0, ZCREATIONDATE: apple('2026-02-01T10:00:00Z'), ZLASTMODIFIEDDATE: apple('2026-02-02T10:00:00Z'),
+    ZDUEDATE: null, ZALLDAY: 0, ZTIMEZONE: null, ZLIST: 1, ZCKZONEOWNERNAME: '__defaultOwner__', ...more,
+  })
+  return makeDb(remindersPath(home), {
+    ZREMCDREMINDER: [
+      reminder(1, { ZNOTES: 'By the door', ZDUEDATE: apple('2026-03-02T01:00:00Z') }), reminder(2, { ZDUEDATE: apple('2026-03-01T00:00:00Z'), ZALLDAY: 1 }),
+      reminder(3, { ZCOMPLETED: 1 }), reminder(4, { ZMARKEDFORDELETION: 1 }), reminder(5, { ZLIST: 2 }), reminder(6, { ZTITLE: ' ' }),
+    ],
+    ZREMCDBASELIST: [1, 2].map((pk) => ({ Z_PK: pk, ZSHARINGSTATUS: pk - 1, ZMARKEDFORDELETION: 0, ZSHAREDOWNERNAME: null })),
+  })
+}

@@ -5,11 +5,12 @@ import { countJobs, enqueueExisting, enqueueFor } from './agents/queue.ts'
 import { readMessages, readPerson, readWorld, searchFacts, searchMessages } from './agents/read.ts'
 import { findFacts, findMessages, findPeople } from './chat/find.ts'
 import { readPerson as readForChat, statistics } from './chat/look.ts'
+import { switchOn } from './ai/fixtures.ts'
 import { openDb, type Db } from './db.ts'
 import { buildDocuments } from './documents/build.ts'
 import { personMarkdown } from './documents/person.ts'
 import { importBatch, runLlm, runRules } from './ingest/pipeline.ts'
-import { peopleWriter } from './ingest/people.ts'
+import { mergePeople, peopleWriter } from './ingest/people.ts'
 import type { MessageIn } from './ingest/sources/types.ts'
 import type { ChatLine } from './ingest/llm.ts'
 import { setProps } from './props.ts'
@@ -22,7 +23,7 @@ let db: Db
 let ada: number
 let bo: number
 beforeEach(() => {
-  db = openDb(':memory:')
+  db = switchOn(openDb(':memory:'), 'w')
   importBatch(db, {
     people: [{ source: 'w', id: 'ada', name: 'Ada', nameSource: 'contacts' }, { source: 'w', id: 'bo', name: 'Bo', nameSource: 'profile' }],
     groups: [{ source: 'w', id: 'g', name: 'Book club', members: 12, people: ['ada', 'bo'] }],
@@ -63,6 +64,25 @@ test('a group message is no contact: last contact, counts and who you wrote to i
   expect(stats).toEqual({ messages: 2, talkedTo: 1, activity: [{ month: '2026-01' }] })
   // The tie to me is as strong as our chat, not as the group is loud.
   expect(all(`SELECT strength FROM connections WHERE target_id = ${bo}`)).toEqual([{ strength: 1 }])
+})
+
+test('group messages count neither as contact next to meetings and calls, nor for the tie to you', async () => {
+  const tie = (id: number) => (db.prepare('SELECT strength FROM connections WHERE target_id = ?').get(id) as { strength: number }).strength
+  const fields = 'lastContactAt lastContactKind meetingCount callCount'
+  const contact = () => ask(`{ a: person(id: ${ada}) { ${fields} } b: person(id: ${bo}) { ${fields} } peoplePage(sort: RECENT) { people { name lastContactAt } } }`)
+  // Ada's group message of May is later than what we wrote to each other.
+  expect(await contact()).toEqual({
+    a: { lastContactAt: '2026-01-02T10:00:00Z', lastContactKind: 'message', meetingCount: 0, callCount: 0 }, b: { lastContactAt: null, lastContactKind: null, meetingCount: 0, callCount: 0 },
+    peoplePage: { people: [{ name: 'Ada', lastContactAt: '2026-01-02T10:00:00Z' }, { name: 'Bo', lastContactAt: null }] },
+  })
+  expect(tie(ada)).toBeCloseTo(1 + Math.log10(1 + 2))
+  expect(tie(bo)).toBe(1)
+
+  db.prepare("INSERT INTO facts (person_id, kind, value, origin) VALUES (?, 'phone', '+14155550100', 'rule')").run(bo)
+  const call = { source: 'calls', id: 'c', kind: 'call' as const, startsAt: '2026-02-01T10:00:00.000Z', others: 1, people: [{ handle: '+14155550100', counts: true }] }
+  importBatch(db, { people: [], messages: [], events: [call], skipped: {} })
+  expect((await contact()).b).toEqual({ lastContactAt: '2026-02-01T10:00:00.000Z', lastContactKind: 'call', meetingCount: 0, callCount: 1 })
+  expect(tie(bo)).toBeCloseTo(1 + Math.log10(1 + 1))
 })
 
 test('a group can be found and opened', async () => {
@@ -249,4 +269,14 @@ test('two entries that prove to be one person are brought together, and nothing 
   const people = all('SELECT * FROM people')
   store('+14155550100', 'Cy', 'profile', ['lid:7', 'lid:8'])
   expect(all('SELECT * FROM people')).toEqual(people)
+})
+
+test('two entries that become one keep their meetings and calls, and whether they were contact', () => {
+  db.exec(`INSERT INTO events (id, source, external_id, kind, starts_at) VALUES (1, 'calls', 'a', 'call', '2026-01-01T00:00:00.000Z'),
+      (2, 'calendar', 'b', 'meeting', '2026-02-01T00:00:00.000Z'), (3, 'calendar', 'c', 'meeting', '2026-03-01T00:00:00.000Z'), (4, 'calendar', 'd', 'meeting', '2026-04-01T00:00:00.000Z');
+    -- Both entries were at the second and the third, where only one of them had accepted.
+    INSERT INTO event_people VALUES (1, ${bo}, 1), (2, ${bo}, 1), (2, ${ada}, 0), (3, ${bo}, 0), (3, ${ada}, 1), (4, ${bo}, 0);`)
+  mergePeople(db, bo, ada)
+  expect(all('SELECT * FROM event_people ORDER BY event_id')).toEqual([1, 2, 3, 4].map((event_id) => ({ event_id, person_id: ada, counts: event_id === 4 ? 0 : 1 })))
+  expect(all('SELECT event_id FROM contacts ORDER BY 1')).toEqual([{ event_id: 1 }, { event_id: 2 }, { event_id: 3 }])
 })

@@ -4,7 +4,7 @@ import { layOut, type Star } from './galaxy.ts'
 
 const NOW = Date.parse('2026-12-30T00:00:00Z')
 const person = (id: string, lastMessageAt: string | null, talkedTo = true): GraphPerson => ({
-  id, name: id, company: null, role: null, source: 't', isMe: id === 'me', messageCount: 1, lastMessageAt, talkedTo: talkedTo && lastMessageAt !== null,
+  id, name: id, company: null, role: null, source: 't', isMe: id === 'me', messageCount: 1, lastMessageAt, lastContactAt: lastMessageAt, meetingCount: 0, callCount: 0, talkedTo: talkedTo && lastMessageAt !== null,
 })
 const people = [
   person('old', '2020-01-01T00:00:00Z'), person('me', null), person('pitch', '2026-12-29T00:00:00Z', false), person('new', '2026-12-28T00:00:00Z'),

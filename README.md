@@ -27,12 +27,33 @@ and sends small AI agents to find the intros, promises and people worth your tim
 Open [Claude Code](https://claude.com/claude-code), or another coding agent, and paste this:
 
 ```text
-Read https://raw.githubusercontent.com/senamakel/superbrain/main/llms.txt and set up Superbrain with me.
+Read https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt and set up Superbrain with me.
 ```
 
 It goes with you from an empty folder to a dashboard with your own chats in it, and asks before anything costs money.
-This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/senamakel/superbrain/main/llms.txt)
+This is a single-user dashboard: it runs on your computer, for you alone. [Read the instructions](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/llms.txt)
 it gets, or do it [by hand](#try-it-in-a-minute).
+
+## Your whole life, in one place, on your computer
+
+WhatsApp, Gmail, iMessage, your calendar, Notion, LinkedIn. You are spread over a dozen apps, and none of them talks to the others.
+Superbrain brings them together into one personal superbrain. **Importing happens locally:** it reads the apps on your Mac and the exports you
+download, straight into one SQLite file on your computer. No cloud account, and nobody in between.
+
+| Works today | Landing next |
+| --- | --- |
+| **WhatsApp**, groups included | **Notion** |
+| **iMessage** and SMS | **Slack** |
+| **Contacts** on your Mac and iCloud | **Granola** meeting notes |
+| **Gmail**, Google Contacts and Google Chat | |
+| **Apple Mail** | |
+| **Calendar** on your Mac, with the Google calendars synced to it | |
+| **Reminders** and **calls** on your Mac | |
+| **Apple Notes**, always private | |
+| **LinkedIn** and **Telegram** exports | |
+| Anything you can turn into JSONL | |
+
+Passwords, API keys, private keys and wallet recovery phrases are cut out on the way in, before anything is stored.
 
 ## What it finds
 
@@ -82,7 +103,7 @@ You need [Node.js](https://nodejs.org) 24+ and [pnpm](https://pnpm.io). This sta
 people. No account, no API key, nothing sent anywhere.
 
 ```sh
-git clone https://github.com/senamakel/superbrain.git
+git clone https://github.com/tinyhumansai/superbrain.git
 cd superbrain
 pnpm install
 pnpm demo      # http://localhost:5174
@@ -100,20 +121,14 @@ pnpm dev                        # http://localhost:5173
 Or run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that records every
 model call and a Usage page that adds up the cost.
 
-| Source | Status |
-| --- | --- |
-| LinkedIn | Ready |
-| Telegram | Ready |
-| Anything you can turn into JSONL | Ready |
-| Gmail, Google Contacts and Google Chat | Ready |
-| Contacts, WhatsApp, Messages, Mail and Apple Notes on a Mac | Ready |
-| Twitter / X | Planned |
+On a Mac, `pnpm ingest:device` reads WhatsApp, Messages, Contacts, Mail, Calendar, Reminders, calls and Apple Notes directly. [How that works](docs/device.md)
+For Gmail, Google Contacts and Google Chat, `pnpm ingest:google` reads a Google Takeout export. [How that works](docs/google.md)
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[Your export] --> B[Clean]
+  A[Your apps and exports] --> B[Clean]
   B --> C[Extract facts]
   C --> D[Matchmaker]
   C --> E[Follow-up]
@@ -123,7 +138,7 @@ flowchart LR
   F -->|not good enough| H[Rejected]
 ```
 
-1. **Clean.** Plain code strips markup, code and common kinds of passwords and keys before any model sees a message.
+1. **Clean.** Plain code strips markup, code, passwords and keys before any model sees a message.
 2. **Extract.** A small, cheap model picks out roles, needs, offers and plans, each tied to the message it came from.
 3. **Match.** The matchmaker looks for two people who should meet.
 4. **Follow up.** Another agent looks for loose ends, and takes a second look at people you never answered.
@@ -137,10 +152,11 @@ under **My world**, and they use it to judge what is worth your time.
 - Your messages live in one SQLite file on your computer. The app only listens on localhost.
 - Cleaned messages do go to a model when you run the AI steps. On OpenRouter, only to hosts that don't keep them or
   train on them. Use a local model and they never leave your computer.
+- You decide what AI may read, per source and per person. A new source is off until you switch it on. [How it works](docs/guide.md#keep-people-and-sources-away-from-ai)
 - Notes tagged `#private` are never sent to a model.
 - Nothing that costs money starts by itself.
 
-Cleaning catches the common formats of passwords and keys, not every secret someone might have typed into a chat.
+Passwords, API keys, private keys, wallet recovery phrases and card numbers are cut out before anything is stored. A password that looks like a normal word, and isn't called one, can still slip through.
 The [guide](docs/guide.md) has the details.
 
 ## Point your own agent at it

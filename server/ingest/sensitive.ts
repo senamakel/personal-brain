@@ -1,3 +1,5 @@
+import { CARD, isCard } from './secrets.ts'
+
 /** A number that could be a code: "482913", "482 913", "G-482913". */
 const CODE = String.raw`(?<![\p{Script=Latin}\p{Script=Cyrillic}\p{N}.,+/-])(?:[A-Z]{1,3}-)?\d(?:[ -]?\d){3,7}(?![\p{N}/])(?![.,]\d)`
 /** What only such a code is called. */
@@ -52,7 +54,6 @@ const MAIL = [
 const BANK_WORD = /\b(?:iban|swift|bic|ifsc|routing (?:no|number)|sort code|beneficiary|(?:bank )?account (?:no|number|name|details)|bank details|bankverbindung|kontonummer)\b/i
 const LONG_NUMBER = /\d(?:[ -]?\d){5,}/
 const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){3,7}(?: ?[A-Z\d]{1,3})?\b/g
-const CARD = /(?<![\d.,/-])\d(?:[ -]?\d){12,18}(?![\d/-])/g
 
 /** The check digits of an IBAN, so that an order number isn't taken for one. */
 function isIban(text: string) {
@@ -62,14 +63,6 @@ function isIban(text: string) {
   for (const c of code.slice(4) + code.slice(0, 4)) for (const d of String(parseInt(c, 36))) rest = (rest * 10 + Number(d)) % 97
   return rest === 1
 }
-/** The check digit of a payment card. */
-function isCard(text: string) {
-  const digits = text.replace(/\D/g, '')
-  if (!/^(?:4|5[1-5]|2[2-7]|3[47]|6(?:011|5|0|2))/.test(digits) || new Set(digits).size < 2) return false
-  const sum = [...digits].reverse().reduce((s, c, i) => s + (i % 2 ? (Number(c) * 2 > 9 ? Number(c) * 2 - 9 : Number(c) * 2) : Number(c)), 0)
-  return sum % 10 === 0
-}
-
 /** Stricter, for mail. Whole subjects of life end up there, so when in doubt a mail stays out. */
 export function isSensitiveMail(original: string) {
   // Without Markdown, or "Door code: **4821**" would not be seen.
