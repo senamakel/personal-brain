@@ -86,7 +86,7 @@ export function Signals() {
                       <th scope="col" className="w-[5.5rem] py-2.5 pr-2 pl-4 font-medium md:w-36 md:pl-5">Kind</th>
                       <th scope="col" className="px-2 py-2.5 font-medium">What</th>
                       <th scope="col" className="w-28 px-2 py-2.5 font-medium max-md:pr-4 md:w-60">Who</th>
-                      <th scope="col" className="hidden w-32 px-2 py-2.5 font-medium lg:table-cell">Source</th>
+                      <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium lg:table-cell">Source</th>
                       <th scope="col" className="hidden w-40 px-2 py-2.5 font-medium xl:table-cell">Found by</th>
                     </tr>
                   </thead>

@@ -93,7 +93,7 @@ export function People() {
                       <th scope="col" className="hidden px-2 py-2.5 font-medium lg:table-cell">Tags</th>
                       {heading('MESSAGES', 'Messages', 'w-24 text-right')}
                       {heading('RECENT', 'Last contact', 'w-28 pr-4 md:w-44 md:pl-6')}
-                      <th scope="col" className="hidden w-36 px-2 py-2.5 font-medium md:table-cell">Source</th>
+                      <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium md:table-cell">Source</th>
                     </tr>
                   </thead>
                   <tbody>

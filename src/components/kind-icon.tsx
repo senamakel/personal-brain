@@ -1,11 +1,11 @@
 import {
-  Briefcase, Building2, CalendarClock, CircleQuestionMark, Eye, Gift, Handshake, Heart, Link, Mail, MapPin, Phone, Reply, Users, Wrench, type LucideIcon,
+  Briefcase, Building2, CircleQuestionMark, Eye, Flag, Gift, Handshake, Heart, Link, Mail, MapPin, Phone, Reply, Users, Wrench, type LucideIcon,
 } from 'lucide-react'
 import { kindColor } from '@/lib/signals'
 import { cn } from '@/lib/utils'
 
 const FACTS: Record<string, LucideIcon> = {
-  need: CircleQuestionMark, offer: Gift, plan: CalendarClock, relationship: Users, interest: Heart, skill: Wrench,
+  need: CircleQuestionMark, offer: Gift, plan: Flag, relationship: Users, interest: Heart, skill: Wrench,
   location: MapPin, role: Briefcase, company: Building2, link: Link, email: Mail, phone: Phone,
 }
 /** Without a colour of their own: orange, green and pink already mean need, offer and plan. */
