@@ -91,8 +91,8 @@ export function Shell({ current, children }: { current: string; children: ReactN
   return (
     <div className="flex h-dvh">
       <aside className={cn('hidden shrink-0 flex-col gap-5 border-r border-white/[0.07] bg-background p-3 transition-[width] md:flex', wide ? 'w-52' : 'w-[59px]')}>
-        <div className="flex h-10 items-center overflow-hidden pl-3.5">
-          {wide ? <Brand /> : <span aria-hidden className="size-2 bg-foreground" />}
+        <div className="flex h-10 items-center overflow-hidden pl-1">
+          <Brand compact={!wide} />
         </div>
         <Nav current={current} compact={!wide} />
         <Button
