@@ -1004,7 +1004,7 @@ test('the migration for Notion runs on a database that has all the others, and l
   expect(before.schema.length).toBeGreaterThan(20)
   openDb(path).close()
   const after = read()
-  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', '019_mcp.sql', '020_accounts.sql', '021_mcp_switch.sql'])
+  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', ...readdirSync(MIGRATIONS).filter((f) => f >= '019' && f.endsWith('.sql')).sort()])
   expect(after.schema).toEqual(before.schema)
   expect(after.rows).toEqual(before.rows)
   // And once more changes nothing.
@@ -1074,7 +1074,11 @@ test('the migration for notes runs on the live state, opens only what the import
   }
   const before = read()
   const live = openDb(path)
-  expect(read()).toEqual(before)
+  // 022 counts notes of My world that were private already as taken away, because earlier answers can quote them.
+  const after = read()
+  expect(after.rows.splice(1, 1)[0]).toMatchObject([{ n: 8 }])
+  before.rows.splice(1, 1)
+  expect(after).toEqual(before)
   expect(live.prepare("SELECT count(*) AS n FROM migrations WHERE name = '018_ai_notes.sql'").get()).toEqual({ n: 1 })
   const ids = (sql: string) => live.prepare(sql).all().map((r) => Object.values(r)[0])
   expect(ids('SELECT id FROM notes WHERE NOT ai_private ORDER BY id')).toEqual([1, 2, 13, 15, 16, 20])

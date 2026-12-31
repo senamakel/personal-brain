@@ -8,6 +8,12 @@
 - `pnpm ingest:notion --token <name>` for several Notion workspaces
 - Lists, notes and tables scroll on their own while the title and filters of the page stay in place. On a phone the whole page still scrolls
 - My world stacks its panels, so a long one leaves no gap below its neighbours
+- Fixed: a note of My world that you make private is no longer sent with an earlier answer that quotes it, or during a running agent job
+- Fixed: a big import can no longer end the API, and the chat says that the database is busy. An answer that was paid for waits for it
+- Fixed: the chat can't suggest a private tag inside a list of tags, and its questions to the database keep columns with the same name
+- `addMessages` refuses a time that isn't one and a channel that isn't the person's source
+- `/graphql` no longer opens GraphiQL in a browser, because that page loads scripts from another website
+- An older Node is named at the start, and an empty `LLM_API_KEY=` or `LLM_BASE_URL=` in `.env` counts as none
 
 ## 0.0.1 (2026-12-31)
 

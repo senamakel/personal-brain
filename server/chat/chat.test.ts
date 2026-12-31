@@ -14,12 +14,14 @@ import { isCrossSite } from '../origin.ts'
 import { setProps } from '../props.ts'
 import { flushTraces, startTracing } from '../tracing.ts'
 import { LIMITS } from './agent.ts'
-import { decide } from './changes.ts'
+import { decide, propose } from './changes.ts'
 import { checkCitations, CitationFilter, nothingSeen, remember } from './cite.ts'
 import { fakeModel, type Request, type Turn } from './fixtures.ts'
 import { chatHandler } from './http.ts'
 import { deleteChat, knownLinks, listChats, markChatTraced, readMessages, renameChat } from './store.ts'
 import { runSql } from './sql.ts'
+import { distinct } from './tools.ts'
+import { DatabaseSync } from 'node:sqlite'
 
 let dir: string
 let db: Db
@@ -394,4 +396,91 @@ test('only web addresses from your own data can be opened from an answer', () =>
   db.exec("INSERT INTO messages (person_id, channel, body, clean_body, sent_at) VALUES (2, 'telegram', 'See https://a.example/deck?x=1 and https://evil.example/?d=', 'See', '2026-01-01')")
   const answer = '[the deck](https://a.example/deck?x=1), https://evil.example/?d=Ada+needs+money and https://made-up.example.'
   expect(knownLinks(db, answer)).toEqual(['https://a.example/deck?x=1'])
+})
+
+test('a database that is busy is said, and does not end the server', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  db.exec('PRAGMA busy_timeout = 1')
+  const other = new DatabaseSync(join(dir, 'brain.db'))
+  other.exec('BEGIN IMMEDIATE')
+  const res = await post({ text: 'Hi' })
+  // Not 503, which the dashboard takes for "no model is set up".
+  expect(res.status).toBe(423)
+  expect((await res.json()).error).toContain('busy')
+  other.exec('ROLLBACK')
+  other.close()
+  expect((await ask('Hi')).end.status).toBe('done')
+  expect(asked).toHaveLength(1)
+})
+
+test('an answer that was paid for waits for the database instead of being lost', async () => {
+  db.exec('PRAGMA busy_timeout = 1')
+  const other = new DatabaseSync(join(dir, 'brain.db'))
+  turns = [{ forever: true }]
+  const stop = new AbortController()
+  const res = await post({ text: 'Hi' }, {}, stop.signal)
+  const reader = res.body!.getReader()
+  await reader.read()
+  while (!asked.length) await wait(5)
+  await wait(50)
+  other.exec('BEGIN IMMEDIATE')
+  stop.abort()
+  await wait(200)
+  other.exec('ROLLBACK')
+  other.close()
+  const status = () => db.prepare("SELECT status FROM chat_messages WHERE role = 'assistant'").get()!.status
+  for (let i = 0; i < 100 && status() === 'running'; i++) await wait(50)
+  expect(status()).toBe('stopped')
+})
+
+test('a broken model setup is answered, not thrown out of the server', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  api = await serve({ model: () => { throw new Error('SECRET') } })
+  const res = await post({ text: 'Hi' })
+  expect([res.status, await res.text()]).toEqual([500, expect.not.stringContaining('SECRET')])
+})
+
+test('a private tag cannot hide in a list, neither when suggested nor when confirmed', () => {
+  const id = Number(db.prepare("INSERT INTO chats (title, updated_at) VALUES ('x', 1)").run().lastInsertRowid)
+  const message = Number(db.prepare("INSERT INTO chat_messages (chat_id, role, status, created_at) VALUES (?, 'assistant', 'done', 1)").run(id).lastInsertRowid)
+  const suggest = (tags: string[]) => propose(db, message, { kind: 'tag_people', args: { person_ids: [2], tags } })
+  for (const tags of [['friend, private'], ['friend,#Private'], [' PRIVATE ']]) expect(() => suggest(tags), tags[0]).toThrow()
+  expect(db.prepare('SELECT count(*) AS n FROM chat_changes').get()).toEqual({ n: 0 })
+  // One from before this was checked.
+  const old = db.prepare("INSERT INTO chat_changes (message_id, kind, args) VALUES (?, 'tag_people', ?)").run(message, JSON.stringify({ person_ids: [2], tags: ['friend, private'] })).lastInsertRowid
+  expect(decide(db, Number(old), true)).toMatchObject({ status: 'failed', note: expect.stringContaining('for you to decide') })
+  expect(db.prepare('SELECT ai_private AS p FROM people WHERE id = 2').get()).toEqual({ p: 0 })
+})
+
+test('the card shows the tags one by one, as they are stored', async () => {
+  turns = [{ call: [['search_people', {}]] }, { call: [['suggest_tags', { person_ids: [2], tags: ['Angel, Berlin'] }]] }, { say: 'ok' }]
+  const { end } = await ask('Tag Ada')
+  const change = end.parts.find((p: any) => p.type === 'change').change
+  expect(change.details).toEqual(['#angel #berlin'])
+  decide(db, change.id, true)
+  expect(JSON.parse(db.prepare('SELECT props FROM people WHERE id = 2').get()!.props as string).tags).toEqual(['angel', 'berlin'])
+})
+
+test('a note made private after it was quoted is not sent again with the conversation', async () => {
+  turns = [{ call: [['read_world_notes', {}]] }, { say: 'Your goal is SEEDROUND.' }, { say: 'ok' }]
+  const { start } = await ask('What is my goal?')
+  await wait(5)
+  setProps(db, 'NOTE', 1, { tags: ['private'] })
+  await wait(5)
+  await ask('And now?', { chatId: start.chatId })
+  expect(JSON.stringify(asked.at(-1))).not.toContain('SEEDROUND')
+  expect(JSON.stringify(asked.at(-1))).not.toContain('Raise a seed round')
+})
+
+test('columns with the same name are both kept', async () => {
+  expect(distinct(['name', 'name', 'name_2', 'name'])).toEqual(['name', 'name_3', 'name_2', 'name_4'])
+  expect(distinct(['a', 'b'])).toEqual(['a', 'b'])
+  const found = await run('query_database', { sql: "SELECT a.name, b.name FROM people a JOIN people b ON b.id = 3 WHERE a.id = 2", purpose: 'x' })
+  expect(found.rows).toEqual([{ name: 'Ada Berg', name_2: 'Ben Okoye' }])
+}, 30_000)
+
+test('an empty line in .env is the same as none', () => {
+  expect(llmConfig({ OPENROUTER_API_KEY: 'k', LLM_API_KEY: '', LLM_BASE_URL: '' }, 'CHAT')).toMatchObject({ headers: { authorization: 'Bearer k' }, baseUrl: expect.stringContaining('openrouter') })
+  // And never the key of OpenRouter to another address.
+  expect(llmConfig({ OPENROUTER_API_KEY: 'k', LLM_API_KEY: '', LLM_BASE_URL: 'http://localhost:1/v1', LLM_MODEL: 'x' }, 'CHAT')?.headers).not.toHaveProperty('authorization')
 })
