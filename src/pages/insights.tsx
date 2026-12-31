@@ -13,7 +13,7 @@ const STATUSES = { open: 'Open', done: 'Done', dismissed: 'Not useful' }
 /** The most the API returns at once */
 const MOST = 500
 const NONE: Record<string, string> = {
-  open: 'Nothing open. The agents add insights as they work through your messages.',
+  open: 'Nothing open. New ones come when your AI looks for opportunities. Progress, under Your data, says when that is.',
   done: 'Nothing marked as done yet.',
   dismissed: 'Nothing dismissed yet.',
 }
@@ -30,7 +30,7 @@ export function Insights() {
 
   return (
     <>
-      <PageHeader title="For you">Matches between people, and chats worth picking up again, with the best and most recent first.</PageHeader>
+      <PageHeader title="For you">People who should meet, promises you forgot, and chats worth picking up again. The number says how much it is worth your time, up to 100.</PageHeader>
       <div role="group" aria-label="Status" className="flex gap-2">
         {Object.entries(STATUSES).map(([key, name]) => (
           <Chip key={key} on={status === key} onClick={() => setParams({ status: key === 'open' ? null : key })}>

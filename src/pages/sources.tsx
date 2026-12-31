@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react'
-import { ChevronRight, CircleAlert } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { CircleAlert } from 'lucide-react'
 import { Accounts, type AddAccount } from '@/components/accounts'
 import { SourceAccess, type AiSource } from '@/components/ai-access'
-import { CopyCommand } from '@/components/copy-command'
+import { AppKeys } from '@/components/app-keys'
+import { HowTo } from '@/components/how-to'
+import { More } from '@/components/more'
 import { Answer, CARD, LINK, Meter, Note, PageHeader, Scroll } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
 import { ACCOUNT, type Account } from '@/lib/api'
@@ -10,6 +12,7 @@ import type { Destination } from '@/lib/ai'
 import { NO_DATE, ago, dateOf, isoOf, monthOf, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
+import type { Settings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
@@ -64,9 +67,9 @@ export function Sources() {
   const query = useQuery<Data>(QUERY, {}, REFRESH_MS)
   return (
     <>
-      <PageHeader title="Sources">What is in your brain, where it came from, and how fresh it is.</PageHeader>
+      <PageHeader title="Sources">The apps in your brain. For each one you decide whether your AI may read it.</PageHeader>
       <Scroll>
-        <Answer query={query} className="flex flex-col gap-2">
+        <Answer query={query} className="flex max-w-4xl flex-col gap-3">
           {(data) => <Lists {...data} />}
         </Answer>
       </Scroll>
@@ -82,24 +85,19 @@ function Lists({ sources, strayImports, scopes, aiSources, aiDestinations }: Dat
   const unnamedGoogle = active.filter((s) => (s.source === 'gmail' || s.source.startsWith('google-')) && s.accounts.some((a) => a.needsHandle)).map((s) => s.source)
   return (
     <>
-      {active.length === 0 && (
-        <div className={cn(CARD, 'flex flex-col gap-1 p-5')}>
-          <h2 className="text-sm font-semibold">Nothing imported yet</h2>
-          <Note>Get an export of your data from one of the services below, then run its command in a terminal. It shows up here once it is in.</Note>
-        </div>
-      )}
       {active.map((s) => (
         <SourceCard key={s.source} source={s} inScope={s.source === scope} ai={aiOf(s.source)} destinations={aiDestinations} unnamedGoogle={unnamedGoogle} />
       ))}
       <ByHand scope={scopes.find((s) => s.name === 'manual')} ai={aiOf('manual')} destinations={aiDestinations} />
       {strayImports.length > 0 && (
         <section className={cn(CARD, 'p-4')}>
-          <h2 className="text-sm font-semibold">Imports that left nothing here</h2>
+          <h2 className="font-medium">Imports that left nothing here</h2>
           <Note>They failed, had nothing in them, or their data has been deleted since.</Note>
           <History imports={strayImports} named />
         </section>
       )}
-      {others.length > 0 && <Others sources={others} />}
+      {others.length > 0 && <AddApp sources={others} />}
+      <More title="Keys for Notion and Slack"><Keys /></More>
     </>
   )
 }
@@ -117,28 +115,29 @@ function ScopeLink({ to, params, scope, label, children }: { to: string; params?
 function SourceCard({ source: s, inScope, ai, destinations, unnamedGoogle }: { unnamedGoogle: string[]; source: Source; inScope: boolean; ai?: AiSource; destinations: Destination[] }) {
   const messages = s.received + s.sent
   const link = { scope: s.source }
+  // Asked once, so it must not hide behind a click.
+  const asks = s.accounts.some((a) => a.needsHandle)
+  const accounts = <Accounts source={s.source} name={s.label} accounts={s.accounts} unnamedGoogle={unnamedGoogle} add={s.addAccount} />
   const failed = Boolean(s.imports[0]?.error)
   return (
-    <section aria-label={s.label} className={cn(CARD, 'min-w-0', inScope && 'border-foreground/50')}>
+    <section aria-label={s.label} className={cn(CARD, 'min-w-0', inScope && 'ring-1 ring-star/50')}>
       <header className="flex items-baseline gap-4 px-4 pt-4 text-xs text-muted-foreground">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h2 className="min-w-0 text-base font-semibold break-words text-foreground"><SourceLabel source={s.source} name={s.label} /></h2>
+          <h2 className="min-w-0 text-lg font-medium break-words text-foreground"><SourceLabel source={s.source} name={s.label} /></h2>
           <Freshness source={s} />
           {failed && (
             <span className="flex items-center gap-1 text-destructive">
               <CircleAlert aria-hidden className="size-3" /> The latest import failed
             </span>
           )}
-          {inScope && <span className="text-foreground">Your current scope</span>}
+          {inScope && <span className="text-foreground">You are looking at this one only</span>}
         </div>
-        {/* Notes don't go through it. */}
-        {s.people + messages > 0 && (
-          <a href={hrefTo('pipelines', { source: s.source })} className={cn(LINK, 'shrink-0 underline decoration-star/25 hover:text-foreground')}>
-            Progress<span className="sr-only"> of {s.label}</span>
-          </a>
-        )}
       </header>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-4 p-4 sm:grid-cols-3 xl:grid-cols-6">
+      <p className="px-4 pt-1 pb-4 text-pretty">{contentsOf(s)}</p>
+      {ai && <SourceAccess ai={ai} name={s.label} destinations={destinations} />}
+      {asks && accounts}
+      <More title="Details" className="border-t border-border px-4 py-1.5">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
         <Figure name="People" value={s.people ? <ScopeLink {...link} to="people" label={`${plural(s.people, 'person', 'people')} from ${s.label}`}>{full(s.people)}</ScopeLink> : '0'} />
         <Figure name="Messages" value={messages ? <ScopeLink {...link} to="people" params={{ sort: 'MESSAGES' }} label={`${plural(messages, 'message')} from ${s.label}, by person`}>{full(messages)}</ScopeLink> : '0'}>
           {messages > 0 && `${full(s.received)} received, ${full(s.sent)} sent`}
@@ -173,15 +172,13 @@ function SourceCard({ source: s, inScope, ai, destinations, unnamedGoogle }: { u
           {s.insights > 0 && <ScopeLink {...link} to="insights">{full(s.openInsights)} open</ScopeLink>}
         </Figure>
       </dl>
-      <Accounts source={s.source} name={s.label} accounts={s.accounts} unnamedGoogle={unnamedGoogle} add={s.addAccount} />
-      {ai && <SourceAccess ai={ai} name={s.label} destinations={destinations} />}
-      <details className="group border-t border-border">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-          <ChevronRight aria-hidden className="size-3 group-open:rotate-90" />
-          Import history
-          <span className="ml-auto">{s.imports.length ? plural(s.imports.length, 'import') : 'Not recorded'}</span>
-        </summary>
-        <div className="flex flex-col gap-2 px-4 pb-4">
+                {s.people + messages > 0 && (
+          <a href={hrefTo('pipelines', { source: s.source })} className={cn(LINK, 'w-fit text-sm text-muted-foreground underline decoration-star/25 hover:text-foreground')}>
+            See how far it is<span className="sr-only"> of {s.label}</span>
+          </a>
+        )}
+        {!asks && accounts}
+        <h3 className="text-sm font-medium">Every import so far</h3>
           <History imports={s.imports} accounts={s.accounts} />
           {s.unrecorded && (
             <Note>
@@ -190,8 +187,7 @@ function SourceCard({ source: s, inScope, ai, destinations, unnamedGoogle }: { u
             </Note>
           )}
           {!s.unrecorded && s.imports.length === 0 && <Note>No import is on record. This may have been added through the API.</Note>}
-        </div>
-      </details>
+      </More>
     </section>
   )
 }
@@ -281,16 +277,54 @@ function ByHand({ scope, ai, destinations }: { scope?: Data['scopes'][number]; a
   )
 }
 
-const Others = ({ sources }: { sources: Source[] }) => (
-  <section className="mt-3 px-1">
-    <h2 className="text-xs font-medium text-muted-foreground">Not imported yet</h2>
-    <ul className="mt-1 text-sm text-muted-foreground">
-      {sources.map((s) => (
-        <li key={s.source} className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border py-1.5 first:border-t-0">
-          <span><SourceLabel source={s.source} name={s.label} /></span>
-          {s.command ? <CopyCommand command={s.command} /> : <span className="text-xs">Planned</span>}
-        </li>
-      ))}
-    </ul>
-  </section>
-)
+/** "456 people and 1,199 messages, from Aug 2021 to Dec 2026" */
+function contentsOf(s: Source) {
+  const messages = s.received + s.sent
+  const parts = [
+    s.people && plural(s.people, 'person', 'people'),
+    messages && plural(messages, 'message'),
+    s.notes && plural(s.notes, s.source.includes('reminders') ? 'reminder' : 'note'),
+    s.events && plural(s.events, s.source === 'calls' ? 'call' : 'meeting'),
+  ].filter(Boolean)
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]
+  const [from, to] = messages ? [s.firstMessageAt, s.lastMessageAt] : [s.firstEventAt, s.lastEventAt]
+  return `${list}${from && to ? `, ${monthOf(from) === monthOf(to) ? `in ${monthOf(from)}` : `from ${monthOf(from)} to ${monthOf(to)}`}` : ''}.`
+}
+
+function Keys() {
+  const query = useQuery<{ settings: Pick<Settings, 'keys'> }>('{ settings { keys { name from ending } } }')
+  return <Answer query={query}>{({ settings }) => <AppKeys keys={settings.keys.filter((k) => /_TOKEN/.test(k.name))} />}</Answer>
+}
+
+/** One at a time, so that a list of twenty apps stays a list. */
+function AddApp({ sources }: { sources: Source[] }) {
+  const [open, setOpen] = useState<string | null>(null)
+  const ready = sources.filter((s) => s.command)
+  const planned = sources.filter((s) => !s.command)
+  const chosen = ready.find((s) => s.source === open)
+  return (
+    <section className="mt-5 flex flex-col gap-3">
+      <div>
+        <h2 className="text-xl font-medium tracking-tight">Add an app</h2>
+        <Note>Click one to see how. Everything is copied to this computer, and your AI reads none of it until you allow it.</Note>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {ready.map((s) => (
+          <button
+            key={s.source} type="button" aria-expanded={s.source === open} onClick={() => setOpen(s.source === open ? null : s.source)}
+            className={cn('flex h-11 items-center gap-2 rounded-md border border-border px-3.5 text-sm font-medium hover:bg-star/5 focus-visible:outline-2 focus-visible:outline-ring', s.source === open && 'border-star bg-star/10')}
+          >
+            <SourceLabel source={s.source} name={s.label} />
+          </button>
+        ))}
+      </div>
+      {chosen && (
+        <div role="region" aria-label={`Add ${chosen.label}`} className={cn(CARD, 'flex flex-col gap-3 p-4')}>
+          <h3 className="font-medium">Add {chosen.label}</h3>
+          <HowTo key={chosen.source} say={`Import my ${chosen.label} into Superbrain. Follow llms.txt in its folder, and tell me each thing I have to do myself.`} command={chosen.command} />
+        </div>
+      )}
+      {planned.length > 0 && <Note>Coming later: {planned.map((s) => s.label).join(', ')}.</Note>}
+    </section>
+  )
+}

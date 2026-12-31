@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { EVERY_TAB, placeOf, PLACES, titleOf } from '@/lib/places'
 
 test('every address from before the redesign still has a page', () => {
-  for (const path of ['', 'chat', 'insights', 'people', 'groups', 'signals', 'world', 'notes', 'sources', 'pipelines', 'usage', 'mcp', 'settings']) expect(placeOf(path).tab.path, path).toBe(path)
+  for (const path of ['', 'chat', 'insights', 'people', 'groups', 'signals', 'world', 'notes', 'sources', 'pipelines', 'usage', 'mcp', 'settings', 'appearance', 'docs']) expect(placeOf(path).tab.path, path).toBe(path)
 })
 test('no address and no name is there twice', () => {
   expect(new Set(EVERY_TAB.map((t) => t.path)).size).toBe(EVERY_TAB.length)
@@ -11,7 +11,8 @@ test('no address and no name is there twice', () => {
 })
 test('an unknown address shows Today', () => expect(placeOf('nowhere').place.name).toBe('Today'))
 test('the menu stays short, with what you come for on top', () => {
-  expect(PLACES.length).toBeLessThanOrEqual(7)
+  expect(PLACES.filter((p) => !p.below).length).toBeLessThanOrEqual(5)
+  expect(PLACES.filter((p) => p.below).length).toBeLessThanOrEqual(3)
   expect(PLACES.map((p) => Boolean(p.below))).toEqual([...PLACES.map((p) => Boolean(p.below))].sort())
 })
 test('titles name the tab and its place', () => {

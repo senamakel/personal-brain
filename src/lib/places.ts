@@ -1,4 +1,4 @@
-import { CircleDot, Database, Handshake, MessageCircle, Settings, Target, Users, type LucideIcon } from 'lucide-react'
+import { BookOpen, CircleDot, Database, Handshake, MessageCircle, Settings, Target, Users, type LucideIcon } from 'lucide-react'
 
 export type Tab = { path: string; name: string }
 export type Place = { name: string; icon: LucideIcon; /** The first one opens */ tabs: Tab[]; /** Keeps it running, and is not what you came for */ below?: boolean }
@@ -11,7 +11,8 @@ export const PLACES: Place[] = [
   { name: 'Opportunities', icon: Handshake, tabs: [{ path: 'insights', name: 'For you' }, { path: 'signals', name: 'Needs and offers' }] },
   { name: 'My world', icon: Target, tabs: [{ path: 'world', name: 'Goals and tasks' }, { path: 'notes', name: 'Notes from apps' }] },
   { name: 'Your data', icon: Database, below: true, tabs: [{ path: 'sources', name: 'Sources' }, { path: 'pipelines', name: 'Progress' }, { path: 'usage', name: 'Cost' }] },
-  { name: 'Settings', icon: Settings, below: true, tabs: [{ path: 'settings', name: 'AI and looks' }, { path: 'mcp', name: 'Assistants' }] },
+  { name: 'Settings', icon: Settings, below: true, tabs: [{ path: 'settings', name: 'Your AI' }, { path: 'appearance', name: 'Appearance' }, { path: 'mcp', name: 'Assistants' }] },
+  { name: 'Docs', icon: BookOpen, below: true, tabs: [{ path: 'docs', name: 'Docs' }] },
 ]
 export const EVERY_TAB = PLACES.flatMap((p) => p.tabs)
 

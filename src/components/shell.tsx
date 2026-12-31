@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Menu, X } from 'lucide-react'
+import { CircleHelp, Menu, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { ChatButton, ChatPanel } from '@/chat/panel'
 import { useChatCovers } from '@/chat/state'
@@ -9,6 +9,7 @@ import { Brand } from '@/components/brand'
 import { GlobalSearch } from '@/components/global-search'
 import { ScopeSwitcher } from '@/components/scope-switcher'
 import { Button } from '@/components/ui/button'
+import { HELP } from '@/lib/help'
 import { placeOf, PLACES, type Place } from '@/lib/places'
 import { hrefTo } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -144,6 +145,11 @@ export function Shell({ current, children }: { current: string; children: ReactN
           <GlobalSearch />
           <div className="flex items-center gap-2">
             {!fullPage && <span className="max-md:hidden"><ChatButton /></span>}
+            {current !== 'docs' && (
+              <Button asChild variant="ghost" size="icon-lg" className="max-md:hidden">
+                <a href={hrefTo('docs', HELP[current])} aria-label="Help with this page" title="Help with this page"><CircleHelp /></a>
+              </Button>
+            )}
             <ScopeSwitcher />
           </div>
         </div>

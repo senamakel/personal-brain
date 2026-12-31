@@ -19,11 +19,14 @@ Replace them when somebody has talked to real users.
 ## What follows
 
 1. **Start with what to do.** Today lists what is worth doing, with the button that does it. Counts are not news.
-2. **Seven places instead of twelve.** What people come for is on top: Today, Ask, People, Opportunities, My world. What keeps it running is below: Your data and Settings. Pages that belong together are tabs of one place. Every old address still works.
+2. **Eight places instead of twelve.** What people come for is on top: Today, Ask, People, Opportunities, My world. What keeps it running is below: Your data, Settings and Docs. Pages that belong together are tabs of one place. Every old address still works.
 3. **A person comes first, their settings last.** Who, how long ago, what they need, what you said. Then details, tags and AI. Whether AI may read them is always said at the top.
 4. **Say it in words somebody would use.** "Reading your messages", not "Extract facts". The technical word may stand where Jun needs it to search the docs.
 5. **An empty page says what to do next**, and which step you are at.
 6. **Every find can be checked.** The reason stands with it, and the messages are one click away.
+7. **One question, one answer, one button.** A page first says in one sentence how things are, then offers the one next step. What only an expert needs is closed, in a `More` with a title that says who it is for. A choice says what is good about it and what isn't, in words for somebody who never heard of a model.
+8. **What needs the terminal is a sentence first.** `HowTo` gives a sentence to paste into a coding agent, and the command below it.
+9. **Help is one click away.** The question mark at the top opens the chapter of the docs about the page you are on (`src/lib/help.ts`).
 
 ## Where things are
 
@@ -35,7 +38,8 @@ Replace them when somebody has talked to real users.
 | Opportunities | For you, Needs and offers | `#/insights`, `#/signals` |
 | My world | Goals and tasks, Notes from apps | `#/world`, `#/notes` |
 | Your data | Sources, Progress, Cost | `#/sources`, `#/pipelines`, `#/usage` |
-| Settings | AI and looks, Assistants | `#/settings`, `#/mcp` |
+| Settings | Your AI, Appearance, Assistants | `#/settings`, `#/appearance`, `#/mcp` |
+| Docs | | `#/docs` |
 
 ## How it looks
 

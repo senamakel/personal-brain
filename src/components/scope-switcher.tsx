@@ -12,11 +12,11 @@ export function ScopeSwitcher() {
   const scopes = useBrain((s) => s.scopes)
   const scope = useBrain((s) => s.scope)
   const setScope = useBrain((s) => s.setScope)
-  const name = scope ? sourceName(scope) : 'All sources'
+  const name = scope ? sourceName(scope) : 'All apps'
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <Button variant="outline" className="h-10 max-w-44 px-3" aria-label={`Scope: ${name}`}>
+        <Button variant="outline" className="h-10 max-w-44 px-3" aria-label={`Show only one app. Now: ${name}`}>
           {scope ? <SourceIcon source={scope} alone className="size-4" /> : <Layers className="text-agent" />}
           <span className="hidden truncate sm:block">{name}</span>
           <ChevronDown className="text-muted-foreground" />
@@ -33,7 +33,7 @@ export function ScopeSwitcher() {
                   </DropdownMenu.ItemIndicator>
                 </span>
                 {s.name ? <SourceIcon source={s.name} className="size-4" /> : <Layers aria-hidden className="size-4 text-agent" />}
-                <span className="min-w-0 flex-1 truncate">{s.name ? sourceName(s.name) : 'All sources'}</span>
+                <span className="min-w-0 flex-1 truncate">{s.name ? sourceName(s.name) : 'All apps'}</span>
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {s.people.toLocaleString('en')}
                   <span className="sr-only"> people</span>

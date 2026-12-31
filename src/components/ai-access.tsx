@@ -40,25 +40,25 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
   const notes = estimate && estimate.notes > 0 ? plural(estimate.notes, 'open note') : null
   const messages = estimate && (estimate.messages > 0 || (!events && !notes)) ? `read ${plural(estimate.messages, 'message')} from ${plural(estimate.people, 'person', 'people')}` : estimate && estimate.people > 0 && `read about ${plural(estimate.people, 'person', 'people')}`
   const met = ai.source === 'calls' ? 'when you had calls' : 'when you met and the titles'
-  const toCome = estimate && (estimate.tokens > 0 ? `${roughly(estimate.tokens)} tokens, ${price(estimate.cost)}` : 'nothing')
+  const toCome = estimate && (estimate.tokens > 0 ? price(estimate.cost) : 'nothing')
   return (
     <div className="flex items-start gap-3 border-t border-border px-4 py-3">
       <Switch id={id} checked={ai.on} onCheckedChange={(on) => (on ? setAsking(true) : void setAiSource(ai.source, false))} className="mt-0.5" />
       <div className="flex min-w-0 flex-col gap-1 text-xs text-pretty text-muted-foreground tabular-nums">
-        <label htmlFor={id} className="w-fit cursor-pointer text-sm font-medium text-foreground">AI may read this</label>
+        <label htmlFor={id} className="w-fit cursor-pointer text-sm font-medium text-foreground">My AI may read this</label>
         {ai.on ? (
           <p>
-            {events && `When somebody is looked up, models see ${met}, from ${events}. `}
-            {estimate ? (estimate.tokens > 0 ? <>Still to be read, the next time you start it: {toCome}.</> : events ? '' : ai.events > 0 && !ai.messages && !ai.notes ? 'Models see nothing of it yet, because everybody in it is kept private or from a source that is off.' : 'Everything has been read.') : 'Counting what is still to be sent.'}
+            {events && `When you look somebody up, your AI sees ${met}, from ${events}. `}
+            {estimate ? (estimate.tokens > 0 ? destinations.length === 0 ? 'Not all of it has been read yet.' : <>Not all of it has been read yet. The rest will cost: {toCome}.</> : events ? '' : ai.events > 0 && !ai.messages && !ai.notes ? 'Your AI sees nothing of it yet, because everybody in it is kept private or from a source that is off.' : 'Your AI has read everything.') : 'Counting.'}
           </p>
         ) : (
           <p>
-            Off: it stays on this computer.{' '}
-            {estimate && ai.events > 0 && !events && !ai.notes && !estimate.tokens ? 'Turning it on would show models nothing yet, because everybody in it is kept private or from a source that is off.' : estimate ? <>Turning it on would let models {[
+            Off. Nothing of it leaves this computer.{' '}
+            {estimate && ai.events > 0 && !events && !ai.notes && !estimate.tokens ? 'Turning it on changes nothing yet, because everybody in it is kept private or from a source that is off.' : estimate ? <>If you turn it on, your AI can {[
               events && `see ${met}, from ${events}`,
               messages,
               notes && `read ${notes}`,
-            ].filter(Boolean).join(', and ')}{(messages || notes) && `: ${toCome}`}.</> : 'Counting what turning it on would send.'}
+            ].filter(Boolean).join(', and ')}{(messages || notes) && destinations.length > 0 && `. Cost: ${toCome}`}.</> : 'Counting.'}
           </p>
         )}
         <Where destinations={destinations} />
@@ -91,16 +91,15 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
               e.preventDefault()
               document.getElementById(id)?.focus({ preventScroll: true })
             }}
-            className="fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto border border-star/15 bg-popover p-5 text-sm outline-none"
+            className="fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-star/15 bg-popover p-5 text-sm outline-none"
           >
-            <AlertDialog.Title className="text-base font-semibold">Let AI read {name}?</AlertDialog.Title>
+            <AlertDialog.Title className="text-base font-semibold">Let your AI read {name}?</AlertDialog.Title>
             {estimate && (
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 tabular-nums sm:grid-cols-4">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 tabular-nums sm:grid-cols-3">
                 {[
                   ...(events && !estimate.messages ? [[ai.source === 'calls' ? 'Calls' : 'Meetings', estimate.events.toLocaleString('en')]] : estimate.messages || !notes ? [['Messages', estimate.messages.toLocaleString('en')]] : []),
                   ...(notes ? [['Open notes', estimate.notes.toLocaleString('en')]] : []),
                   ...(ai.people ? [['People', estimate.people.toLocaleString('en')]] : []),
-                  ['Tokens', roughly(estimate.tokens).replace('about ', '')],
                   ['Cost', estimate.cost === null ? 'unknown' : estimate.cost < 0.01 ? (estimate.cost ? '< $0.01' : 'free') : `$${estimate.cost.toFixed(2)}`],
                 ].map(([label, value]) => (
                   <div key={label}>
@@ -115,8 +114,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
                 {events && <p>Of {events}, models get dates{ai.source === 'calls' ? ' and counts' : ', counts and titles'} for each person.{ai.source !== 'calls' && ' Of those you marked private in the calendar they get no title.'}</p>}
                 {ai.notes > 0 && <p>Models can read these notes in full, finished ones too when the chat looks something up. Notes tagged #private are never read.</p>}
                 <p>
-                  This sends nothing by itself. It is read the next time you run <code className="text-foreground">pnpm ingest</code>, <code className="text-foreground">pnpm embed</code> or{' '}
-                  <code className="text-foreground">pnpm worker</code>, and the chat may look things up in it from now on. The numbers are estimates, counted on this computer.{estimate && estimate.jobs > 0 && ` The cost, but not the tokens, includes agents looking at ${plural(estimate.jobs, 'person', 'people')}.`}
+                  Nothing is sent right now. It is read the next time you let your AI work, and Ask may look things up in it from now on. The cost is an estimate, counted on this computer.{estimate && estimate.jobs > 0 && ` It includes looking for opportunities with ${plural(estimate.jobs, 'person', 'people')}.`}
                 </p>
                 <Where destinations={destinations} />
                 <p className="text-foreground">What has been sent can’t be called back. You can turn this off again, but only for what comes after.</p>

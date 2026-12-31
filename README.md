@@ -153,6 +153,7 @@ the demo with 1,850 made-up people, which needs no key and sends nothing anywher
 ## Read more
 
 - [How it works](docs/how-it-works.md): what happens to a message, from your phone to a find
+- [Docs](docs/app/README.md): every page explained in plain words. The app has them too, under Docs
 - [Getting started](docs/getting-started.md): the demo and the setup, step by step
 - [Guide](docs/guide.md): everything else
 - [Roadmap](ROADMAP.md): what is next

@@ -35,7 +35,7 @@ const n = (value: number) => value.toLocaleString('en')
 /** SLACK_TOKEN, or SLACK_TOKEN_ and any word for each workspace. */
 export function tokensOf(env: NodeJS.ProcessEnv) {
   const tokens = Object.entries(env).filter(([key, value]) => /^SLACK_TOKEN(?:_\w+)?$/.test(key) && value?.trim()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, value]) => value!.trim())
-  if (!tokens.length) throw new DeviceError('There is no Slack token yet, on the Settings page or in .env. "pnpm ingest:slack --manifest" says how to get one.')
+  if (!tokens.length) throw new DeviceError('There is no Slack token yet, under Sources in the dashboard or in .env. "pnpm ingest:slack --manifest" says how to get one.')
   for (const [i, token] of tokens.entries()) {
     const problem = checkToken(token)
     if (problem) throw new DeviceError(`Slack token ${i + 1} of ${tokens.length} can't be used: ${problem}.`)

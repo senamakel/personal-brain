@@ -2,14 +2,19 @@
 
 ## Unreleased
 
+- Docs of the whole app in plain words, in the app under Docs and in [docs/app](docs/app/README.md). You can search them, and the question mark at the top opens the chapter about the page you are on
+- Everything is easier to understand. Each page says in one sentence how things are and what comes next, and what only experts need is folded away
+- Settings asks one question, where your AI should run, and leads you through it step by step. How the app looks has a tab of its own, and the keys for Notion and Slack are now under Sources
+- What needs the terminal comes as a sentence you can paste into your coding agent, with the command below it
+- Progress shows what comes next over all apps, and Cost begins with what you spent
 - A new design, made around what people come to do. See [Design](docs/design.md)
 - The dashboard opens on Today: what is worth doing, with a button to write to the person, what people told you, who is drifting away, and your goals
-- Seven places in the menu instead of twelve pages, with tabs. On a phone the main ones are at the bottom. All links from before still work
+- Eight places in the menu instead of twelve pages, with tabs. On a phone the main ones are at the bottom. All links from before still work
 - A person opens with how long ago you talked, what they need and what you said. Tags and the AI switch come last, and the top always says whether AI may read them
 - The galaxy is now People, Map
 - Three themes under Settings, Appearance: Warm graphite, Black and Plum
 - An empty brain says what to do next, step by step
-- A Settings page: choose the AI service, a model for each kind of work from a list with prices, and test them. Keys and Notion and Slack tokens can be pasted there
+- Choose the AI service, and a model for each kind of work from a list with prices, in the dashboard, and test them there
 - Settings are kept in `~/.config/superbrain/config.json`, and `.env` still works
 - Your own messages have a colour. Under Appearance you can change it, the text size, the colours of the galaxy and whether things move
 - `pnpm ingest:notion --token <name>` for several Notion workspaces

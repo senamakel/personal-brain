@@ -3,7 +3,7 @@ import { api, pause, show } from '@/test/dom'
 import { fireEvent, screen } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import { DEFAULTS, loadAppearance, useAppearance } from '@/lib/appearance'
-import { Look } from './settings'
+import { Look } from './appearance'
 
 afterEach(() => useAppearance.setState(DEFAULTS))
 const theme = () => document.documentElement.dataset.theme

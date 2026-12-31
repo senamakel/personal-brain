@@ -19,7 +19,7 @@ export function PropsEditor({ on, id, props, name }: { on: Taggable; id: string;
     if (!entry.trim()) return
     const parsed = parseEntry(entry)
     setInvalid(!parsed)
-    if (!parsed) return useBrain.setState({ error: 'Type a #tag, or a property as key: value.' })
+    if (!parsed) return useBrain.setState({ error: 'Type a tag with a # in front, such as #investor. A detail works too, such as birthday: 3 May.' })
     const saved = await editProps(on, id, (now) =>
       'tags' in parsed ? { tags: [...tagsOf(now), ...parsed.tags] } : { [parsed.key]: parsed.value },
     )
@@ -69,7 +69,7 @@ export function PropsEditor({ on, id, props, name }: { on: Taggable; id: string;
         <Input
           aria-label={`Add a tag or property to ${name}`}
           aria-invalid={invalid}
-          placeholder="Add #tag or key: value"
+          placeholder="Add a tag, such as #investor"
           enterKeyHint="done"
           autoCapitalize="none"
           value={entry}

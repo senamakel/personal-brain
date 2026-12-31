@@ -1,6 +1,6 @@
 # Chat
 
-Ask your brain a question in plain words, on the **Chat** page or from any other page with the **Ask** button (⌘J, or
+Ask your brain a question in plain words, on the page **Ask** or from any other page with the **Ask** button (⌘J, or
 Ctrl J). An agent looks things up with read-only tools and answers with links to the people and messages it used. A link
 opens the person in the usual drawer. On the map, the people of the latest answer light up in the galaxy.
 
@@ -15,7 +15,7 @@ stop an answer, which also stops the model. A conversation looks at the source c
 
 ## Setting it up
 
-It needs a model. Choose one on the **Settings** page, where you can also test it: with an OpenRouter key, or on your own computer.
+It needs a model. Choose one under **Settings, Your AI**, where you can also test it: with an OpenRouter key, or on your own computer.
 In `.env` the same settings have the names below, and need a restart. The first of these that is set decides which model it uses:
 
 | Setting | Used by |

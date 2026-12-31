@@ -67,7 +67,7 @@ export function Today() {
         <Answer query={query}>
           {({ insights }) =>
             insights.length === 0 ? (
-              <Note>Introductions, promises and messages you left open show up here once the agents have read your conversations. Until then, look at what people need below.</Note>
+              <Note>Introductions, promises and messages you left open show up here once your AI has read your conversations. Progress, under Your data, shows how far it is.</Note>
             ) : (
               <ul aria-label="Worth your time" className="flex flex-col">
                 {insights.map((i) => <InsightCard key={i.id} insight={i} onMove={(insight, to) => void moves.move(insight, to)} />)}
@@ -152,7 +152,7 @@ function Goals() {
   const open = notes.filter((n) => !n.done && (n.kind === 'goal' || n.kind === 'task')).sort((a, b) => a.kind.localeCompare(b.kind))
   return (
     <Panel title="Your goals and tasks" action={<More to="world">{open.length ? 'Edit' : 'Write one down'}</More>}>
-      {open.length === 0 && <Note>What are you working on? With a goal such as “Raise a seed round”, the agents know which introductions matter.</Note>}
+      {open.length === 0 && <Note>What are you working on? With a goal such as “Raise a seed round”, Superbrain knows which introductions matter.</Note>}
       <ul>
         {open.slice(0, SHOWN).map((n) => (
           <li key={n.id}>

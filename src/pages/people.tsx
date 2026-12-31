@@ -77,7 +77,7 @@ export function People() {
 
   return (
     <>
-      <PageHeader title="Everyone">Everyone your sources know about. Open someone to see what the brain knows and to add tags, or tick people to keep them away from AI.</PageHeader>
+      <PageHeader title="Everyone">Everybody from your apps. Click somebody to see what you know about them. Tick people to keep them away from your AI.</PageHeader>
       <div className="flex flex-wrap items-center gap-2">
         <FilterInput label="Name, company, role or #tag" />
         <select aria-label="Source" className={SELECT} value={scope ?? ''} onChange={(e) => setScope(e.target.value || null)}>

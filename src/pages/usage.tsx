@@ -3,6 +3,8 @@ import { ExternalLink } from 'lucide-react'
 import { ColumnChart, COST, RECEIVED, SENT, type Series } from '@/components/charts'
 import { LangfuseStatus } from '@/components/langfuse-status'
 import { CopyCommand } from '@/components/copy-command'
+import { HowTo } from '@/components/how-to'
+import { More } from '@/components/more'
 import { Answer, CARD, Chip, LINK, Note, PageHeader, Scroll, Panel, Total } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { SourceLabel } from '@/components/source-icon'
@@ -38,8 +40,8 @@ const USAGE = `query ($range: UsageRange, $scope: String) { usage(range: $range,
 const REFRESH_MS = 15_000
 
 const NAMES: Record<string, string> = {
-  extract: 'Extract facts', embed: 'Embed', search: 'Search by meaning', agents: 'Find insights', chat: 'Chat',
-  'fact-extractor': 'Fact extractor', matchmaker: 'Matchmaker', 'follow-up': 'Follow-up', 'second-look': 'Second look', critic: 'Critic',
+  extract: 'Reading messages', embed: 'Making searchable', search: 'Search by meaning', agents: 'Finding opportunities', chat: 'Answering questions',
+  'fact-extractor': 'Reading messages', matchmaker: 'Matchmaker', 'follow-up': 'Follow-up', 'second-look': 'Second look', critic: 'Critic',
 }
 const nameOf = (key: string) => NAMES[key] ?? key
 
@@ -52,7 +54,7 @@ export function Usage() {
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageHeader title="Cost">What the models cost{scope && <> for <SourceLabel source={scope} /></>}, from the traces in your own Langfuse.</PageHeader>
+        <PageHeader title="Cost">What your AI cost{scope && <> for <SourceLabel source={scope} /></>}.</PageHeader>
         <div role="group" aria-label="Time range" className="flex gap-1">
           {(Object.keys(RANGES) as Range[]).map((r) => (
             <Chip key={r} on={r === range} onClick={() => setParams({ range: r }, true)}>
@@ -65,8 +67,7 @@ export function Usage() {
         <Answer query={query} className="flex flex-col gap-3">
           {({ usage }) => (
             <>
-              {usage.traced && <LangfuseStatus />}
-              {usage.traced ? <Numbers traced={usage.traced} range={range} /> : <Missing status={usage.status} problem={usage.problem} />}
+                            {usage.traced ? <Numbers traced={usage.traced} range={range} /> : <Missing status={usage.status} problem={usage.problem} />}
               <NotCounted untraced={usage.untraced} />
             </>
           )}
@@ -77,15 +78,15 @@ export function Usage() {
 }
 
 const MISSING = {
-  off: ['Langfuse isn\'t set up yet', 'It records every model call on this computer. This sets it up and starts it, together with the app:'],
-  down: ['Langfuse isn\'t running', 'Its numbers come back once it does. Start it with:'],
+  off: ['Nobody is counting yet', 'A small extra program on this computer, called Langfuse, can write down what each use of your AI costs. Until then, your account at OpenRouter shows what you spent.'],
+  down: ['The counter isn\'t running', 'It is called Langfuse. The numbers come back once it runs.'],
 }
 function Missing({ status, problem }: { status: UsageData['status']; problem: string | null }) {
-  const [title, text] = status === 'off' || status === 'down' ? MISSING[status] : ['Langfuse can\'t be used', problem ?? '']
+  const [title, text] = status === 'off' || status === 'down' ? MISSING[status] : ['The counter (Langfuse) can\'t be used', problem ?? '']
   return (
     <Panel title={title}>
       <Note>{text}</Note>
-      {status !== 'refused' && <CopyCommand command="pnpm stack" />}
+      {status !== 'refused' && <HowTo say="Start the full Superbrain with Docker, so that it counts what the AI costs. Follow llms.txt in its folder." command="pnpm stack" hint="It needs a free program called Docker, about 4 GB of space and 3 GB of memory." />}
     </Panel>
   )
 }
@@ -103,8 +104,16 @@ function Numbers({ traced, range }: { traced: Traced; range: Range }) {
   }
   return (
     <>
-      <dl className={cn(CARD, 'grid grid-cols-2 gap-px bg-border sm:grid-cols-3 xl:grid-cols-6 [&>div]:bg-card [&>div]:px-4 [&>div]:py-3')}>
-        <Total name="Cost" value={dollars(total.cost)} />
+      <section className={cn(CARD, 'flex flex-col gap-1 p-5')}>
+        <p className="text-3xl font-medium tracking-tight tabular-nums">{total.cost === 0 ? 'Nothing' : dollars(total.cost)}</p>
+        <Note>{`${SPENT[range]}${insights > 0 && total.cost > 0 ? `, for ${plural(insights, 'opportunity', 'opportunities')}` : ''}.${total.errors > 0 ? ` ${plural(total.errors, 'time')} something went wrong, see below.` : ''}`}</Note>
+      </section>
+      <Panel title="Cost over time">
+          <OverTime title="Cost" points={series} range={range} series={COSTS} />
+        </Panel>
+      <More title="For experts: tokens, models and errors" open={total.errors > 0}>
+      <LangfuseStatus />
+      <dl className={cn(CARD, 'grid grid-cols-2 gap-px bg-border sm:grid-cols-3 xl:grid-cols-5 [&>div]:bg-card [&>div]:px-4 [&>div]:py-3')}>
         <Total name="Tokens" value={short(tokensOf(total))} extra={`${short(total.inputTokens)} in, ${short(total.outputTokens)} out`} />
         <Total name="Model calls" value={short(total.calls)} />
         <Total name="Errors" value={short(total.errors)} alert={total.errors > 0} extra={total.errors > 0 ? `${((total.errors / total.calls) * 100).toFixed(1)}%` : undefined} />
@@ -112,10 +121,7 @@ function Numbers({ traced, range }: { traced: Traced; range: Range }) {
         <Total name="Cost per insight" value={insights > 0 ? dollars(total.cost / insights) : 'None yet'} extra={insights > 0 ? plural(insights, 'insight') : undefined} />
       </dl>
       {unpriced > 0 && <Note>{plural(unpriced, 'call')} came back without a price, as local models do. They count as $0.</Note>}
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Panel title="Cost over time">
-          <OverTime title="Cost" points={series} range={range} series={COSTS} />
-        </Panel>
+      <div className="grid gap-3">
         <Panel title="Tokens over time">
           <OverTime title="Tokens" points={series} range={range} series={TOKENS} />
         </Panel>
@@ -130,10 +136,12 @@ function Numbers({ traced, range }: { traced: Traced; range: Range }) {
         <Calls title="Most expensive calls" calls={costliest} empty="No call had a price." langfuse={url} />
         <Calls title="Failed calls" calls={failed} empty="None failed in this time." langfuse={url} />
       </div>
+      </More>
     </>
   )
 }
 
+const SPENT: Record<Range, string> = { DAY: 'in the last 24 hours', WEEK: 'in the last 7 days', MONTH: 'in the last 30 days', ALL: 'since you began' }
 const COSTS: Series[] = [{ name: 'cost', color: COST }]
 const TOKENS: Series[] = [
   { name: 'in', legend: 'In', color: RECEIVED },
@@ -230,7 +238,7 @@ const Calls = ({ title, calls, empty, langfuse }: { title: string; calls: Call[]
 function NotCounted({ untraced: { jobs, tokens, cost, messages, answers, answersCost } }: { untraced: Untraced }) {
   if (jobs === 0 && messages === 0 && answers === 0) return null
   return (
-    <Panel title="Not in Langfuse">
+    <Panel title="Not counted above">
       {jobs > 0 && (
         <Note>
           Agent jobs that ran without Langfuse: <strong className="font-medium text-foreground">{dollars(cost)}</strong> and {short(tokens)} tokens over{' '}

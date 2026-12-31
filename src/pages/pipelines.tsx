@@ -1,16 +1,19 @@
-import { Bot, Check, CircleAlert, Download, FileSearch, ScanText, Sparkles, WandSparkles, type LucideIcon } from 'lucide-react'
+import { Bot, Check, CircleAlert, Clock, Download, FileSearch, Minus, ScanText, Sparkles, WandSparkles, type LucideIcon } from 'lucide-react'
 import { AccountProgress } from '@/components/accounts'
 import { CopyCommand } from '@/components/copy-command'
+import { HowTo } from '@/components/how-to'
+import { More } from '@/components/more'
+import { Button } from '@/components/ui/button'
 import { Answer, CARD, LINK, Note, PageHeader, Scroll } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
 import { ACCOUNT, type Account } from '@/lib/api'
 import { ago, plural, short } from '@/lib/format'
+import { progressOf, type StageKey } from '@/lib/progress'
 import { useQuery } from '@/lib/query'
 import { hrefTo, setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
-type StageKey = 'import' | 'clean' | 'extract' | 'embed' | 'agents'
 type Tool = { name: string; kind: string; description: string; done: number | null; pending: number | null; failed: number | null; output: number | null }
 type Stage = { key: StageKey; label: string; done: number; pending: number; failed: number; skipped: number; output: number; tools: Tool[] }
 type Pipeline = {
@@ -42,17 +45,54 @@ const STAGES: Record<StageKey, { name: string; icon: LucideIcon; color: string; 
 const count = (n: number, unit: string) => `${short(n)} ${unit}${n === 1 ? '' : 's'}`
 export function Pipelines() {
   const query = useQuery<{ pipelines: Pipeline[] }>(PIPELINES, {}, REFRESH_MS)
+  // Another page can link to one step of one app.
+  const linked = useRoute().params.has('source')
   return (
     <>
-      <PageHeader title="Progress">
-        How far each of your apps has come on the way to an opportunity. Click a step for what happens there and the command that starts it.
-      </PageHeader>
+      <PageHeader title="Progress">What Superbrain has done with your messages, and what comes next.</PageHeader>
       <Scroll>
-        <Answer query={query} className="flex flex-col gap-4 md:gap-5">
-          {({ pipelines }) => <Lanes pipelines={pipelines} />}
+        <Answer query={query} className="flex flex-col gap-5">
+          {({ pipelines }) => (
+            <>
+              <Summary pipelines={pipelines} />
+              <More title="See it for each app" open={linked}>
+                <Lanes pipelines={pipelines} />
+              </More>
+            </>
+          )}
         </Answer>
       </Scroll>
     </>
+  )
+}
+
+function Summary({ pipelines }: { pipelines: Pipeline[] }) {
+  const { steps, next, empty } = progressOf(pipelines)
+  if (empty)
+    return (
+      <section className={cn(CARD, 'flex max-w-3xl flex-col items-start gap-3 p-5')}>
+        <h2 className="text-lg font-medium">Nothing to work on yet</h2>
+        <Note>Bring in an app first. Then this page shows how far it is.</Note>
+        <Button asChild size="sm"><a href={hrefTo('sources')}>Choose an app</a></Button>
+      </section>
+    )
+  return (
+    <section className={cn(CARD, 'flex max-w-3xl flex-col gap-5 p-5')}>
+      <h2 className="text-lg font-medium">{next ? `Next: ${next.name.toLowerCase()}` : 'Everything is up to date'}</h2>
+      {next && <div className="flex flex-col gap-3"><p className="text-pretty">{next.what(next.pending)}</p><HowTo key={next.key} say={next.say} command={next.command} /></div>}
+      <ul className="flex flex-col divide-y divide-border border-t border-border">
+        {steps.map((s) => (
+          <li key={s.key} className="flex items-center gap-3 py-2.5 text-sm">
+            {s.state === 'done' ? <Check aria-hidden className="size-4 shrink-0 text-confirm" /> : s.state === 'waiting' ? <Clock aria-hidden className="size-4 shrink-0 text-again" /> : <Minus aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+            <span className="min-w-0 flex-1">{s.name}</span>
+            <span className="text-right text-muted-foreground tabular-nums">
+              {s.state === 'done' ? 'Done' : s.state === 'waiting' ? `${s.pending.toLocaleString('en')} to go` : 'Nothing to do yet'}
+              {s.failed > 0 && <span className="text-destructive">, {s.failed.toLocaleString('en')} failed</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -122,7 +162,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
               <CopyCommand command={command} />
             </div>
           )}
-          {inScope && <p className="mt-1 text-xs text-foreground">Your current scope</p>}
+          {inScope && <p className="mt-1 text-xs text-foreground">You are looking at this one only</p>}
         </header>
         <ol className="flex min-w-0 flex-1 flex-col md:flex-row">
           {stages.map((s, i) => (

@@ -1,6 +1,6 @@
 # How Superbrain works
 
-This is the path of a message from one of your apps to a find on your dashboard. The [guide](guide.md) has the settings, and [Getting started](getting-started.md) the commands.
+This is the path of a message from one of your apps to a find on your dashboard. The [technical guide](guide.md) has the settings, and [Getting started](getting-started.md) the commands.
 
 ```mermaid
 flowchart LR

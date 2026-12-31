@@ -24,7 +24,7 @@ export const setAiSource = (source: string, on: boolean) =>
 
 /** 3140000 -> "about 3.1 million" */
 export const roughly = (n: number) => (n < 1000 ? String(n) : `about ${n < 1e6 ? `${Math.round(n / 1000).toLocaleString('en')},000` : `${(n / 1e6).toFixed(1)} million`}`)
-export const price = (cost: number | null) => (cost === null ? 'cost unknown for the models you chose' : cost === 0 ? 'free' : cost < 0.01 ? 'less than $0.01' : `about $${cost.toFixed(2)}`)
+export const price = (cost: number | null) => (cost === null ? 'unknown for the AI you chose' : cost === 0 ? 'free' : cost < 0.01 ? 'less than $0.01' : `about $${cost.toFixed(2)}`)
 
 export type Destination = { use: string; model: string; host: string; kind: 'openrouter' | 'local' | 'remote' }
 /** Who gets the texts, in words. */
@@ -32,9 +32,9 @@ export function whereItGoes(destinations: Destination[]) {
   const of = (kind: Destination['kind']) => destinations.filter((d) => d.kind === kind)
   const names = (list: Destination[]) => list.map((d) => d.use.toLowerCase()).join(', ')
   const hosts = [...new Set(of('remote').map((d) => d.host))].join(', ')
-  const openRouter = 'only through OpenRouter, to hosts that keep nothing and don’t train on it (zero data retention)'
+  const openRouter = 'only through OpenRouter, to companies that keep nothing and don’t train on it'
   const local = 'only to models on this computer'
-  if (destinations.length === 0) return { text: 'No model is set up yet, so nothing can be sent.', warning: null }
+  if (destinations.length === 0) return { text: 'You have no AI yet, so nothing can be sent.', warning: null }
   return {
     text:
       of('local').length === destinations.length ? `It goes ${local}.`

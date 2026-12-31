@@ -22,7 +22,7 @@ Stop the demo with Ctrl+C, then:
 pnpm dev                        # http://localhost:5173
 ```
 
-Open **Settings** in the dashboard, paste your OpenRouter key or choose a model on your own computer, and press **Test**. Then, in another terminal:
+Open **Settings, Your AI** in the dashboard, choose where your AI runs, follow the steps there, and press **Check that it works**. Then, in another terminal:
 
 ```sh
 pnpm ingest path/to/export      # add --no-llm to import without using a model
@@ -52,6 +52,7 @@ You can add several accounts of the same app: give each import `--account-name W
 
 ## Next
 
-- [Guide](guide.md): importing, the agents, privacy and costs in detail
+- [The docs of the app](app/README.md): every page explained, in plain words
+- [Technical guide](guide.md): importing, the agents, privacy and costs in detail
 - [Chat](chat.md): asking questions
 - [MCP](mcp.md): connecting Claude

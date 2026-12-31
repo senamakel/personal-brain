@@ -1,6 +1,6 @@
-# Guide
+# Technical guide
 
-Everything the [README](../README.md) leaves out: setup, importing, the agents, notes, usage and privacy.
+Every setting, command and rule, for people who are at home in a terminal. The docs for everybody are in [docs/app](app/README.md), and in the dashboard under **Docs**.
 
 ## Run it
 
@@ -65,7 +65,7 @@ traces to it as well.
 
 ## Settings
 
-The **Settings** page has the AI service and its key, a model for each kind of work, the tokens for Notion and Slack, and how the dashboard looks.
+**Settings, Your AI** has the AI service and its key and, under **For experts**, any other service and a model for each kind of work. **Settings, Appearance** has how the dashboard looks. The tokens for Notion and Slack are under **Your data, Sources**, at the end of the page.
 A change is saved at once and works right away, also for the MCP server and the commands you run afterwards.
 
 - On OpenRouter it only offers models that can do the job on a host that keeps nothing, with their prices. **Test** sends one made-up sentence and costs a fraction of a cent.
@@ -158,7 +158,7 @@ whose it is stops, because nobody could tell whether it is the same account. Sla
 `--name-account gmail right@example.com --account wrong@example.com`.
 
 Your addresses, numbers and ids never go to a model. It only gets the name you gave an account, or "account 2", and a name with an address or a long number in it doesn't go either. The switch
-"AI may read this" is for the whole source.
+"My AI may read this" is for the whole source.
 
 ### Passwords and keys
 
@@ -175,7 +175,7 @@ There is one rule for everything that talks to a model: fact extraction, embeddi
 all its tools, the search bar, `pnpm person`, `/graphql/ai` and so also the traces in Langfuse. A model sees something about a person
 only if their source is switched on **and** you don't keep them private.
 
-- **Sources** has a switch for each source, "AI may read this", with the messages, tokens and rough cost of what a model would get. That is counted
+- **Sources** has a switch for each source, "My AI may read this", with the messages and rough cost of what a model would get. That is counted
   on your computer. Turning it on asks first. It sends nothing by itself: the next `pnpm ingest`, `pnpm embed` or `pnpm worker` does, and the chat
   can look things up in it from then on. Turning it off works at once.
 - **People** is for going through your chats: choose a source, sort by messages, tick rows and press **Keep away from AI**. Shift and
@@ -305,9 +305,9 @@ evidence. Finished notes are left out, and so is any note tagged `#private` (or 
 The API has no authentication, so it only listens on localhost. Only the MCP server can be opened to a network, and it needs a key, see [mcp.md](mcp.md). Langfuse also only listens on localhost, with its telemetry and sign-up off. Keep exports in `data/`
 and never commit them.
 
-While the dashboard is open, the API asks GitHub twice a day which version is the newest. It sends nothing about you or your data, though GitHub sees your IP address, as with any request. You can switch that off on the **Settings** page, or with `UPDATE_CHECK=off` in `.env`.
+While the dashboard is open, the API asks GitHub twice a day which version is the newest. It sends nothing about you or your data, though GitHub sees your IP address, as with any request. You can switch that off under **Settings, Appearance**, or with `UPDATE_CHECK=off` in `.env`.
 
-While you are on the Settings page, it asks OpenRouter which models there are, without your key. If you chose another service, it asks that one, with your key for it.
+While you are on the page Your AI, it asks OpenRouter which models there are, without your key. If you chose another service, it asks that one, with your key for it.
 
 ## Not built yet
 

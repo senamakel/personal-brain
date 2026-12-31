@@ -77,7 +77,7 @@ export function World() {
   return (
     <>
       <PageHeader title="Goals and tasks">
-        The agents read these notes to judge what matters to you. A note tagged #private is never sent to a model.
+        Say what you are working on, and Superbrain knows which people matter for it. Add #private to a note and no AI ever reads it.
       </PageHeader>
       <AddNote kind={kind} setKind={setKind} field={field} />
       <FromOtherApps />

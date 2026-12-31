@@ -182,7 +182,7 @@ function NoteAccess({ note }: { note: ImportedNote }) {
         </label>
         <p>
           {why ? KEPT[why] : note.aiReads ? <>AI may read this note. {CANT_CALL_BACK}</> : (
-            <>No model reads it now, because <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-star/25')}>{sourceName(note.scope)}</a> is switched off. This keeps it private even if you turn that on.</>
+            <>Your AI doesn't read it now, because <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-star/25')}>{sourceName(note.scope)}</a> is switched off. This keeps it private even if you turn that on.</>
           )}
         </p>
       </div>
@@ -210,10 +210,10 @@ function CopyToWorld({ note }: { note: ImportedNote }) {
     <div className="flex flex-col items-start gap-3 border-t border-border pt-4">
       {asking ? (
         <div role="group" aria-label="Copy to My world" className="flex flex-col gap-3">
-          <Note>May the agents read the copy? If so, its whole text is sent to a model each time they look for something. Whether AI reads this note itself doesn't change.</Note>
+          <Note>May your AI read the copy? If so, its whole text is sent to it each time it looks for opportunities. Nothing changes for the note itself.</Note>
           <div className="flex flex-wrap gap-2">
             <Button autoFocus size="sm" disabled={busy} onClick={() => void copy(false)}><Lock /> No, keep it private</Button>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void copy(true)}>Yes, let them read it</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void copy(true)}>Yes, let it read it</Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
           </div>
         </div>

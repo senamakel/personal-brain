@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
-import { Check } from 'lucide-react'
-import { CopyCommand } from '@/components/copy-command'
+import { HowTo } from '@/components/how-to'
+import { More } from '@/components/more'
+import { Steps } from '@/components/steps'
 import { Button } from '@/components/ui/button'
 import { hrefTo } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -17,47 +17,40 @@ export function stepsOf(state: SetupState | undefined | null) {
 export function Setup({ state, empty = false }: { state: SetupState | undefined | null; empty?: boolean }) {
   const done = stepsOf(state)
   if (!empty && done.apps && done.ai && done.allowed) return null
-  const steps: { name: string; done: boolean; text: string; action: ReactNode }[] = [
+  const steps = [
     {
       name: 'Bring in an app', done: done.apps,
-      text: 'Your chats, mail and contacts are read on this computer and stay on it. Ask the coding agent that set this up, or run the command for an app yourself.',
-      action: <Button asChild size="sm"><a href={hrefTo('sources')}>Choose an app</a></Button>,
+      children: <><Text>Such as WhatsApp, Gmail or LinkedIn. It is copied to this computer and stays there.</Text><Button asChild size="sm"><a href={hrefTo('sources')}>Choose an app</a></Button></>,
     },
     {
-      name: 'Choose where the AI runs', done: done.ai,
-      text: 'On this computer, so that nothing leaves it, or with a service that keeps nothing.',
-      action: <Button asChild size="sm"><a href={hrefTo('settings')}>Choose an AI</a></Button>,
+      name: 'Choose where your AI runs', done: done.ai,
+      children: <><Text>On the internet or on this computer. It takes a few minutes, and you can change it later.</Text><Button asChild size="sm"><a href={hrefTo('settings')}>Choose an AI</a></Button></>,
     },
     {
       name: 'Say what it may read', done: done.allowed,
-      text: 'Every app starts switched off. You can also keep single people and notes out of it.',
-      action: <Button asChild size="sm"><a href={hrefTo('sources')}>Choose what it reads</a></Button>,
+      children: <><Text>Nothing is read before you allow it. You can also keep single people out of it.</Text><Button asChild size="sm"><a href={hrefTo('sources')}>Choose what it reads</a></Button></>,
     },
   ]
-  // Only the next step has a button, so there is never a question what to do first.
-  const next = steps.findIndex((s) => !s.done)
   return (
     <section className={cn(!empty && 'rounded-xl bg-card p-5')}>
-      {empty ? <h1 className="mb-2 text-3xl font-medium tracking-tight text-balance">Your brain is empty. Three steps fill it.</h1> : <h2 className="text-lg font-medium">Finish setting up</h2>}
-      <ol className="mt-5 flex flex-col gap-5">
-        {steps.map((s, i) => (
-          <li key={s.name} aria-current={i === next ? 'step' : undefined} className="flex gap-4">
-            <span className={cn('grid size-7 shrink-0 place-items-center rounded-full border border-star/40 text-sm font-medium', s.done && 'border-transparent bg-star text-primary-foreground', !s.done && i !== next && 'text-muted-foreground')}>
-              {s.done ? <><Check aria-hidden className="size-4" /><span className="sr-only">Done</span></> : i + 1}
-            </span>
-            <div className={cn('flex min-w-0 flex-col items-start gap-2', i !== next && 'text-muted-foreground')}>
-              <h3 className="font-medium">{s.name}</h3>
-              {!s.done && <p className="max-w-prose text-sm text-pretty text-muted-foreground">{s.text}</p>}
-              {i === next && s.action}
-            </div>
-          </li>
-        ))}
-      </ol>
+      {empty ? (
+        <>
+          <h1 className="mb-2 text-3xl font-medium tracking-tight text-balance">Welcome. Three steps and you are ready.</h1>
+          <p className="max-w-prose text-pretty text-muted-foreground">Superbrain reads your conversations and tells you who needs what, who should meet, and whom you forgot to answer.</p>
+        </>
+      ) : (
+        <h2 className="text-lg font-medium">Finish setting up</h2>
+      )}
+      <div className="mt-5"><Steps steps={steps} /></div>
       {empty && (
-        <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-          Or look around a made-up network first: <CopyCommand command="pnpm demo" />
+        <div className="mt-8">
+          <More title="Look around with made-up people first">
+            <HowTo say="Start the demo of Superbrain, with the made-up people, and open it for me." command="pnpm demo" />
+          </More>
         </div>
       )}
     </section>
   )
 }
+
+const Text = ({ children }: { children: string }) => <p className="max-w-prose text-sm text-pretty text-muted-foreground">{children}</p>

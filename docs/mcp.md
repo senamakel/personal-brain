@@ -10,7 +10,7 @@ reads. It is **off** until you turn it on, under **Settings, Assistants** in the
 ## Setting it up
 
 1. It starts with `pnpm stack`. Without Docker, keep `pnpm mcp` running next to `pnpm dev`.
-2. Open **Settings, Assistants** in the dashboard, turn on **Assistants may use the MCP server**, and make a key for each place you will use. You see a key once. The page fills it into the commands until you leave it.
+2. Open **Settings, Assistants** in the dashboard, turn on **Assistants may look things up**, and make a key for each place you will use. You see a key once. The page fills it into the commands until you leave it.
 3. Copy the setup for your assistant:
 
 **Claude Code**, in a terminal. `/mcp` then shows whether it is connected.

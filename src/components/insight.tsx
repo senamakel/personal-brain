@@ -36,7 +36,9 @@ export const People = ({ people }: { people: Insight['people'] }) => (
   </>
 )
 
-const typeName = (createdBy: string) => createdBy.charAt(0).toUpperCase() + createdBy.slice(1)
+/** What it is, not which agent made it. Others are made with addInsight, under any name. */
+const TYPES: Record<string, string> = { matchmaker: 'Introduction', 'follow-up': 'Follow-up', 'second-look': 'Second look' }
+const typeName = (createdBy: string) => (Object.hasOwn(TYPES, createdBy) ? TYPES[createdBy] : createdBy.charAt(0).toUpperCase() + createdBy.slice(1))
 
 export function Score({ value, label = 'Score' }: { value: number; label?: string }) {
   return (
@@ -107,7 +109,7 @@ export function InsightRow({ insight, onMove }: { insight: Insight; onMove: (ins
           className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <ChevronDown className={cn('size-3.5 transition-transform', !open && '-rotate-90')} />
-          {messageIds.length ? `${plural(messageIds.length, 'message')} behind this` : 'Tags and properties'}
+          {messageIds.length ? `${plural(messageIds.length, 'message')} behind this` : 'Add a tag'}
         </button>
         {open && (
           <div className="mt-3 grid gap-5 rounded-lg bg-card p-4 lg:grid-cols-[1fr_18rem]">
