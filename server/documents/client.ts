@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { KeptPrivate, modelFetch } from '../ai/model-fetch.ts'
+import { refusalOf } from '../ai/refusals.ts'
 import type { EmbedConfig } from './config.ts'
 
 export type Embedded = {
@@ -67,8 +68,8 @@ export function createEmbedder(config: EmbedConfig) {
     const status = res.ok && body.error ? Number(body.error.code) || 500 : res.status
     if (status !== 200) {
       const message = `Embedding failed (HTTP ${status}): ${String(body.error?.message ?? text).slice(0, 300)}`
-      if ([401, 402, 403, 404].includes(status)) throw new Fatal(message)
-      if (status < 500 && status !== 408 && status !== 429) throw new Refused(message)
+      const refusal = refusalOf(status, body.error ? body : text)
+      if (refusal) throw refusal === 'everything' ? new Fatal(message) : new Refused(message)
       throw Object.assign(new Error(message), { wait: Number(res.headers.get('retry-after')) * 1000 || 0 })
     }
     return { vectors: readVectors(body.data, texts.length, dimensions), tokens: body.usage?.total_tokens ?? 0, cost: body.usage?.cost ?? 0 }

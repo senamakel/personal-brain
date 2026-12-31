@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isPlanted } from '../agents/planted.ts'
+import { isBusy } from '../busy.ts'
 import { transaction, type Db } from '../db.ts'
 import { SOURCES } from '../ingest/catalog.ts'
 import { isPrivate, parseProps, tagsOf, type Props } from '../props.ts'
@@ -42,17 +43,20 @@ const period = (first: string, last: string) => (day(first) === day(last) ? day(
 const hasWords = (text: string) => text.replace(/\[(?:code|blob|secret|hidden|email|phone)\]|https?:\/\/\S+|[^\p{L}]/gu, '').length >= 10
 
 type MessageRow = { id: number; groupId: number | null; groupName: string | null; personId: number; name: string; source: string; fromMe: number; sentAt: string; text: string }
+const speaker = (name: string) => `**${label(name)}** `
+const chatWith = (name: string) => `Chat with ${label(name)} on `
+
 type Piece = { id: number; key: string; at: string; words: string; block: string }
 
 // All of these read from the ai_ views, because a document is made to be sent.
 
-function* conversations(db: Db): Generator<Doc> {
+function* conversations(db: Db, id: number | null = null): Generator<Doc> {
   const rows = db
     .prepare(
       `SELECT m.id, NULL AS groupId, NULL AS groupName, p.id AS personId, p.name, p.source, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text
-       FROM ai_direct_messages m JOIN ai_people p ON p.id = m.person_id WHERE ${READABLE} ORDER BY p.id, coalesce(m.thread_at, m.sent_at), m.sent_at, m.id`,
+       FROM ai_direct_messages m JOIN ai_people p ON p.id = m.person_id WHERE (?1 IS NULL OR p.id = ?1) AND ${READABLE} ORDER BY p.id, coalesce(m.thread_at, m.sent_at), m.sent_at, m.id`,
     )
-    .iterate() as Iterable<MessageRow>
+    .iterate(id) as Iterable<MessageRow>
   yield* chunks(rows)
 }
 
@@ -87,7 +91,7 @@ function* chunks(rows: Iterable<MessageRow>): Generator<Doc> {
     const from = chunk[repeats ? 1 : 0].key
     return [{
       ...(groupId === null
-        ? { key: `chat:${personId}:${from}`, personId, title: `Chat with ${label(chat.name)} on ${sourceLabel(source)}, ${period(first, last)}` }
+        ? { key: `chat:${personId}:${from}`, personId, title: `${chatWith(chat.name)}${sourceLabel(source)}, ${period(first, last)}` }
         : { key: `group:${groupId}:${from}`, groupId, title: `Group ${label(groupName!)} on ${sourceLabel(source)}, ${period(first, last)}` }),
       kind: 'conversation', scope: source,
       text: chunk.map((c) => c.block).join('\n\n'),
@@ -104,7 +108,7 @@ function* chunks(rows: Iterable<MessageRow>): Generator<Doc> {
     }
     // Checked as a whole, before cutting it could split the telling words.
     for (const [i, words] of pieces(safe(row.text), CHUNK_CHARS - 200).entries()) {
-      const block = `**${row.fromMe ? 'Me' : label(row.name)}** ${day(row.sentAt)}\n${quote(words)}`
+      const block = `${row.fromMe ? '**Me** ' : speaker(row.name)}${day(row.sentAt)}\n${quote(words)}`
       const piece = { id: row.id, key: i ? `${row.id}.${i}` : `${row.id}`, at: row.sentAt, words, block }
       const last = chunk.at(-1)
       const quiet = last !== undefined && Date.parse(row.sentAt) - Date.parse(last.at) > GAP_DAYS * DAY_MS
@@ -230,13 +234,16 @@ function store(db: Db, docs: Iterable<Doc>, existing: { key: string; hash: strin
   const link = db.prepare('INSERT INTO document_messages VALUES (?, ?)')
   const remove = db.prepare('DELETE FROM documents WHERE key = ?')
   const result = { total: 0, changed: 0, removed: 0 }
+  // First everything is made, then it is written, because nobody else can write from the first change on.
+  const changed: { d: Doc; hash: string }[] = []
   for (const d of docs) {
     result.total++
     const hash = hashOf(d)
-    const same = old.get(d.key) === hash
+    if (old.get(d.key) !== hash) changed.push({ d, hash })
     old.delete(d.key)
-    if (same) continue
-    result.changed++
+  }
+  result.changed = changed.length
+  for (const { d, hash } of changed) {
     const body = d.text ? `# ${d.title}\n\n${d.text}` : `# ${d.title}`
     const stored = upsert.get(
       d.key, d.kind, d.scope, d.personId ?? null, d.insightId ?? null, d.noteId ?? null, d.title, body, hash, estimateTokens(body), d.firstAt ?? null, d.lastAt ?? null, d.groupId ?? null,
@@ -253,7 +260,7 @@ function store(db: Db, docs: Iterable<Doc>, existing: { key: string; hash: strin
 
 /** Brings all documents up to date. Free, and nothing leaves this computer. */
 export function buildDocuments(db: Db) {
-  return transaction(db, () => {
+  const build = () => {
     const all = function* () {
       yield* profiles(db)
       yield* conversations(db)
@@ -262,7 +269,19 @@ export function buildDocuments(db: Db) {
       yield* notes(db)
     }
     return store(db, all(), db.prepare('SELECT key, hash FROM documents').all() as { key: string; hash: string }[])
-  })
+  }
+  // With many messages this takes seconds, and mostly finds little to change. So others may write until there is something to store.
+  // If they did, what was read is old, and SQLite refuses to go on.
+  db.exec('BEGIN')
+  try {
+    const result = build()
+    db.exec('COMMIT')
+    return result
+  } catch (err) {
+    if (db.isTransaction) db.exec('ROLLBACK')
+    if (!isBusy(err)) throw err
+  }
+  return transaction(db, build)
 }
 
 const ONE = { PERSON: [profiles, 'person_id', 'profile'], INSIGHT: [insights, 'insight_id', 'insight'], NOTE: [notes, 'note_id', 'note'], GROUP: [groupChats, 'group_id', 'conversation'] } as const
@@ -272,4 +291,20 @@ export function rebuild(db: Db, what: keyof typeof ONE, id: number | bigint | st
   const [make, column, kind] = ONE[what]
   const existing = db.prepare(`SELECT key, hash FROM documents WHERE ${column} = ? AND kind = ?`).all(id, kind)
   store(db, make(db, Number(id)), existing as { key: string; hash: string }[])
+  if (what === 'PERSON') renameInChats(db, Number(id))
+}
+
+/** Chats and groups have the name in them too. They are only made again if it is another one, as a long chat takes a while. */
+function renameInChats(db: Db, id: number) {
+  const person = db.prepare('SELECT name FROM ai_people WHERE id = ?').get(id) as { name: string } | undefined
+  if (!person) return
+  const chats = db.prepare("SELECT key, hash, title FROM documents WHERE person_id = ? AND kind = 'conversation'").all(id) as { key: string; hash: string; title: string }[]
+  if (chats.some((c) => !c.title.startsWith(chatWith(person.name)))) store(db, conversations(db, id), chats)
+  const groups = db
+    .prepare(
+      `SELECT DISTINCT d.group_id AS id FROM messages m JOIN document_messages x ON x.message_id = m.id JOIN documents d ON d.id = x.document_id
+       WHERE m.person_id = ? AND NOT m.from_me AND m.group_id IS NOT NULL AND d.group_id IS NOT NULL AND NOT instr(d.body, ?)`,
+    )
+    .all(id, speaker(person.name)) as { id: number }[]
+  for (const group of groups) rebuild(db, 'GROUP', group.id)
 }
