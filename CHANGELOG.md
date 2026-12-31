@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.0.2 (2026-12-31)
 
 - A Settings page: choose the AI service, a model for each kind of work from a list with prices, and test them. Keys and Notion and Slack tokens can be pasted there
 - Settings are kept in `~/.config/superbrain/config.json`, and `.env` still works
 - Your own messages have a colour. Under Appearance you can change it, the text size, the colours of the galaxy and whether things move
 - `pnpm ingest:notion --token <name>` for several Notion workspaces
+- `pnpm worker --once --again <time>` has the agents look at everyone again, for when My world changed. It costs as much as the first time
 - Lists, notes and tables scroll on their own while the title and filters of the page stay in place. On a phone the whole page still scrolls
 - My world stacks its panels, so a long one leaves no gap below its neighbours
 - Fixed: a note of My world that you make private is no longer sent with an earlier answer that quotes it, or during a running agent job
