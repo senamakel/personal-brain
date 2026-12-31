@@ -10,7 +10,7 @@ export const pipelineTypes = /* GraphQL */ `
     "A person's source and their messages' channel"
     source: String!
     label: String!
-    "active: has data. ready: a reader exists, no data yet. planned: no reader yet."
+    "active: has data, which can be only notes or events. ready: a reader exists, no data yet. planned: no reader yet."
     status: String!
     "How to get the data in, or null if planned"
     command: String
@@ -78,10 +78,12 @@ export function pipelines(db: Db) {
   )
   const facts = all<FactRow>('SELECT p.source, f.origin, f.kind, count(*) AS n FROM facts f JOIN people p ON p.id = f.person_id GROUP BY 1, 2, 3')
   const jobs = all<JobRow>(
-    `SELECT p.source, j.kind, sum(j.status = 'done') AS done, sum(j.status IN ('queued', 'running')) AS pending,
+    `SELECT p.source, j.kind, sum(j.status = 'done') AS done, sum(j.status IN ('queued', 'running') AND j.id IN (SELECT id FROM ai_jobs)) AS pending,
        sum(j.status = 'failed') AS failed, sum(j.tokens) AS tokens, sum(j.cost) AS cost
      FROM jobs j JOIN people p ON p.id = j.person_id GROUP BY 1, 2`,
   )
+  // Some sources have neither people nor messages, such as Notion.
+  const others = all<{ source: string }>("SELECT DISTINCT scope AS source FROM notes WHERE scope <> 'world' UNION SELECT source FROM events").map((r) => r.source)
   // The follow-up agent also does the second looks.
   const insights = all<InsightRow>(
     `SELECT p.source, CASE i.created_by WHEN 'second-look' THEN 'follow-up' ELSE i.created_by END AS agent, count(DISTINCT i.id) AS n
@@ -93,7 +95,7 @@ export function pipelines(db: Db) {
   const unread = new Map(all<{ source: string; n: number }>('SELECT channel AS source, count(*) AS n FROM ai_messages WHERE extracted_at IS NULL GROUP BY 1').map((r) => [r.source, r.n]))
   const kept = new Map(withheld(db).map((w) => [w.source, w.off ? w.messages : w.privateMessages]))
 
-  const sources = new Set([...Object.keys(SOURCES), ...people.map((p) => p.source), ...messages.map((m) => m.source)])
+  const sources = new Set([...Object.keys(SOURCES), ...people.map((p) => p.source), ...messages.map((m) => m.source), ...others])
   return [...sources]
     .map((source) => {
       const from = <T extends { source: string }>(rows: T[]) => rows.filter((r) => r.source === source)
@@ -101,7 +103,7 @@ export function pipelines(db: Db) {
       const [{ n: texts, cleaned, extracted } = { n: 0, cleaned: 0, extracted: 0 }] = from(messages)
       const { documents: texted, vectors } = documents.find((d) => d.scope === source) ?? { documents: 0, vectors: 0 }
       const known = Object.hasOwn(SOURCES, source) ? SOURCES[source] : undefined
-      const active = persons + texts > 0
+      const active = persons + texts > 0 || others.includes(source)
       const reader = known?.reader ?? (active ? jsonlReader(source) : undefined)
       const { command = null, ...readerTool } = reader ?? {}
 

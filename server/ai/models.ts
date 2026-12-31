@@ -102,6 +102,7 @@ export function explain(err: unknown, baseUrl: string) {
   const code = status ?? Number(/HTTP (\d{3})/.exec(message)?.[1])
   const host = URL.canParse(baseUrl) ? new URL(baseUrl).host : baseUrl
   const openRouter = baseUrl === OPENROUTER
+  if (code === 403 && /budget|\blimit\b/i.test(message)) return 'The key has reached its spending limit.'
   if (code === 401 || code === 403) return 'The key was refused. Check that you copied all of it.'
   if (code === 402) return 'There is no credit left on this key.'
   if (code === 404) return openRouter ? 'No host that keeps nothing offers this model for this. Choose another one.' : `${host} doesn't have this model.`
