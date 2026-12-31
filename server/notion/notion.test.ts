@@ -26,6 +26,7 @@ import { fetchPages } from './api.ts'
 import { readApp } from './app.ts'
 import { inline, propertyList, toMarkdown, webAddress, type Block } from './blocks.ts'
 import { main, tokenOf } from './cli.ts'
+import { MOST_CHARS, toBatch } from './pages.ts'
 import { appPath, at, block, collection, inSpace, inTable, makeApp, ME, others } from './fixtures.ts'
 
 // Vitest loads a second copy of graphql for our own files, and the schema has to be from the same one.
@@ -507,4 +508,88 @@ test('with several tokens you say which workspace, and one alone needs no name',
   expect(tokenOf({ NOTION_TOKEN_WORK: 'b', NOTION_TOKEN_HOME: 'c' }, 'home')).toBe('c')
   expect(() => tokenOf({ NOTION_TOKEN_WORK: 'b', NOTION_TOKEN_HOME: 'c' })).toThrow('--token: work, home')
   expect(() => tokenOf({ NOTION_TOKEN_WORK: 'b' }, 'home')).toThrow('no token with that name')
+})
+
+// What a title, a toggle or a heading says about what is below it
+
+const head = (words: string, level: 1 | 2 | 3 = 2): Block => ({ kind: 'heading', level, text: words })
+const toggle = (words: string, ...children: Block[]) => ({ kind: 'toggle', text: words, children }) as Block
+const bullet = (words: string, ...children: Block[]) => ({ kind: 'bullet', text: words, children }) as Block
+test.each<[string, Block[], RegExp, string?]>([
+  ['a title', [text('hunter22')], /hunter22/, 'Wifi password'],
+  ['a title with what it is for', [text('hunter22')], /hunter22/, 'Password for the wifi'],
+  ['a title and columns', [cells(['Site', 'What'], ['Netflix', 'sunshine9'])], /sunshine9/, 'Passwords'],
+  ['a title in another language', [text('sommer99')], /sommer99/, 'Passwörter'],
+  ['a toggle', [toggle('Wifi password', text('hunter22'))], /hunter22/],
+  ['a toggle in a toggle', [toggle('Passwords', toggle('Netflix', text('sunshine')))], /sunshine/],
+  ['a heading', [head('Passwords'), bullet('Netflix sunshine9'), bullet('Bank thunder3')], /sunshine9|thunder3/],
+  ['a heading with blocks inside', [{ ...head('Passwords'), children: [text('hunter22')] } as Block], /hunter22/],
+  ['a bullet', [bullet('Backup codes', bullet('1234 5678'), bullet('ab12-cd34'))], /5678|cd34/],
+  ['a line of the same block', [text('Wifi password\nhunter22')], /hunter22/],
+])('hides what is under %s', (_, blocks, secret, title) => {
+  const out = toMarkdown(blocks, title)
+  expect(out).not.toMatch(secret)
+  expect(out).toContain('[secret]')
+})
+test('a title or heading about passwords leaves ordinary text alone', () => {
+  const prose = 'The first one costs 3 dollars a month and syncs to every phone we have.'
+  expect(toMarkdown([text(prose), bullet('Free'), bullet('Open source')], 'Password manager comparison')).toBe(`${prose}\n\n- Free\n- Open source`)
+  expect(toMarkdown([text(prose)], 'Passwords')).toBe(prose)
+  expect(toMarkdown([head('Passwords'), bullet('Netflix sunshine9'), head('Trips'), bullet('Gate B12345')])).toContain('Gate B12345')
+  expect(toMarkdown([toggle('Trips', text('Gate B12345'))])).toContain('Gate B12345')
+})
+test('a key at the end of a very long page is not cut in half', () => {
+  const key = `sk-${'a1b2'.repeat(8)}`
+  // The limit is in the middle of the key.
+  const batch = toBatch([{ id: 'p', title: 'T', path: [], properties: [], people: [], blocks: [text(`${'word '.repeat((MOST_CHARS - 10) / 5)}${key}`)], createdAt: 0, editedAt: 0, mine: true, byBot: false, partial: false }], {}, new Set())
+  expect(JSON.stringify(batch)).not.toContain(key.slice(0, 7))
+})
+
+// When the API can't give everything
+
+const para = (id: string, content: string) => apiBlock(id, 'paragraph', { rich_text: words(content) })
+const fetched = async (answers: Answers, local?: Parameters<typeof fetchPages>[2]) => {
+  const { options } = await serve({ 'GET users': USERS, ...answers })
+  return fetchPages(options, { email: 'me@home.example' }, local)
+}
+test('api: a page that fails is marked, and the others still come', async () => {
+  const { pages, stopped } = await fetched({
+    'POST search': search([apiPage('a', 'A'), apiPage('b', 'B'), apiPage('c', 'C')]), 'GET blocks/a/children': { status: 400 },
+    'GET blocks/b/children': [para('1', 'Before'), apiBlock('t', 'toggle', { rich_text: words('Broken') }, true)], 'GET blocks/t/children': { status: 500 }, 'GET blocks/c/children': [para('2', 'Fine')],
+  })
+  expect(stopped).toBeUndefined()
+  expect(pages.map((p) => [p.title, Boolean(p.partial), p.blocks.length])).toEqual([['A', true, 0], ['B', true, 2], ['C', false, 1]])
+}, 20_000)
+test('api: if Notion is gone it stops, and keeps what was read', async () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f']
+  const { options, asked } = await serve({ 'GET users': USERS, 'POST search': search(ids.map((id) => apiPage(id, id.toUpperCase()))), 'GET blocks/a/children': [para('1', 'Fine')], ...Object.fromEntries(ids.slice(1).map((id) => [`GET blocks/${id}/children`, { status: 503 }])) })
+  await main(['--me', 'me@home.example'], { NOTION_TOKEN: TOKEN }, home, dir, options)
+  expect(printed.join('\n')).toMatch(/STOPPED EARLY: 3 pages were not read/)
+  expect(asked.some((a) => a.includes('/e/'))).toBe(false)
+  expect(readFileSync(join(dir, 'notion.jsonl'), 'utf8')).toContain('Fine')
+}, 30_000)
+test('api: a token that stops working ends it at once', async () => {
+  await expect(fetched({ 'POST search': search([apiPage('a', 'A')]), 'GET blocks/a/children': { status: 401 } })).rejects.toThrow('does not accept')
+})
+test('api: says which permission is missing', async () => {
+  await expect(fetched({ 'POST search': { status: 403 } })).rejects.toThrow('Read content')
+})
+test('api: a block only Notion can show leaves the page complete, so that it is still updated', async () => {
+  const { pages } = await fetched({ 'POST search': search([apiPage('a', 'A')]), 'GET blocks/a/children': [para('1', 'Text'), apiBlock('u', 'unsupported', {})] })
+  expect(pages[0].partial).toBe(false)
+  expect(toMarkdown(pages[0].blocks)).toBe('Text\n\n[something that only Notion can show]')
+})
+test('api: a page taken out of the trash since the app looked comes back', async () => {
+  const answers = { 'POST search': search([apiPage('a', 'Back'), apiPage('t', 'Template')]), 'GET blocks/a/children': [para('1', 'Here again')], 'GET blocks/t/children': [para('2', 'Fill in')] }
+  const { pages, restored } = await fetched(answers, { pages: [], gone: new Set(['a', 't']), trashed: new Set(['a']) })
+  expect(pages.map((p) => p.title)).toEqual(['Back'])
+  expect(restored).toBe(1)
+})
+test('api: a property with many values gets all of them, or says that some are missing', async () => {
+  const some = (more: object) => apiPage('a', 'A', { properties: { Name: { type: 'title', title: words('A') }, Team: { id: 'x%3Ay', type: 'people', people: [{ id: ME }], has_more: true, ...more } } })
+  const base = { 'POST search': search([some({})]), 'GET blocks/a/children': [para('1', 'Text')] }
+  const team = async (answers: Answers) => (await fetched(answers)).pages[0].properties.find((p) => p.name === 'Team')!.text
+  expect(await team({ ...base, 'GET pages/a/properties/x%3Ay': [{ type: 'people', people: { id: ME } }, { type: 'people', people: { id: 'user-ada' } }] })).toMatch(/Me.*Ada Example/)
+  server!.close()
+  expect(await team(base)).toContain('more that is only in Notion')
 })

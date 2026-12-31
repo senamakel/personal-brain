@@ -3,7 +3,7 @@ import { isSensitive } from '../ingest/sensitive.ts'
 import type { Groups } from '../device/types.ts'
 import { isLocal, type Api } from './api.ts'
 import { plainText } from './mrkdwn.ts'
-import { safeId, type Store, type Stored } from './store.ts'
+import { isSound, safeId, type History, type Store, type Stored } from './store.ts'
 
 export type User = { id: string; name?: string; title?: string; email?: string; bot: boolean }
 export type Conversation = {
@@ -34,6 +34,8 @@ export type ReadOptions = {
 
 /** Old messages get replies and edits too, so the last weeks are always read again. */
 const AGAIN_DAYS = 30
+/** A reply that was edited changes nothing in the thread's first message, so these threads are read again too. Each is a request. */
+const THREAD_DAYS = 7
 const SLACKBOT = 'USLACKBOT'
 const WRITTEN = new Set([undefined, 'thread_broadcast', 'me_message', 'file_share'])
 /** Up to here everybody in a channel is counted. Beyond, nobody needs to know how many exactly. */
@@ -102,13 +104,17 @@ const toUser = (u: any): User => ({
 
 async function readHistory(api: Api, store: Store, id: string, me: string, wants: (iWrote: boolean) => boolean, { since, fresh }: ReadOptions) {
   const old = fresh ? undefined : store.read(id)
+  const recent = Date.now() / 1000 - THREAD_DAYS * 86_400
   // Older messages are missing if that run began later than this one.
-  const covers = old && (!old.since || (since !== undefined && old.since <= since))
-  const read = async (known?: typeof old) => {
+  const covers = old && isSound(old) && (!old.since || (since !== undefined && old.since <= since))
+  /** Goes on from what is known, or reads everything since `since`. Then `before` is only for what Slack doesn't show any more, as on a free plan after 90 days. */
+  const read = async (known?: History, before?: History) => {
     const newest = known?.messages.at(-1)?.ts
-    const from = Math.max(since ? Date.parse(since) / 1000 : 0, newest ? Number(newest) - AGAIN_DAYS * 86_400 : 0)
+    // From where it ended, even if --since is later: what is between would be missing for ever.
+    const start = known ? known.since : since
+    const from = Math.max(start ? Date.parse(start) / 1000 : 0, newest ? Number(newest) - AGAIN_DAYS * 86_400 : 0)
     const byTs = new Map((known?.messages ?? []).filter((m) => m.thread !== undefined || Number(m.ts) < from).map((m) => [m.ts, m]))
-    const before = new Map((known?.messages ?? []).map((m) => [m.ts, m]))
+    const last = new Map((known?.messages ?? []).map((m) => [m.ts, m]))
     const threads: { ts: string; mine: boolean; followed: boolean }[] = []
     for await (const page of api.pages('conversations.history', { channel: id, oldest: from ? from.toFixed(6) : undefined, inclusive: 1 }))
       for (const m of page.messages ?? []) {
@@ -117,9 +123,14 @@ async function readHistory(api: Api, store: Store, id: string, me: string, wants
         if (!stored.replies) continue
         const mine = Boolean(m.reply_users?.includes(me))
         // Nothing new in it. Without the texts there is no telling.
-        if (known?.whole && before.get(stored.ts)?.latest === stored.latest) continue
+        if (known?.whole && last.get(stored.ts)?.latest === stored.latest && !(Number(stored.latest) > recent)) continue
         threads.push({ ts: stored.ts, mine, followed: Boolean(m.subscribed) })
       }
+    if (before) {
+      const first = from || [...byTs.keys()].reduce((least, ts) => Math.min(least, Number(ts)), Infinity)
+      // A reply goes with the message it answers.
+      for (const m of before.messages) if (Number(m.thread ?? m.ts) < first) byTs.set(m.ts, m)
+    }
     const replies = async (ts: string) => {
       for (const [key, m] of byTs) if (m.thread === ts) byTs.delete(key)
       try {
@@ -143,14 +154,16 @@ async function readHistory(api: Api, store: Store, id: string, me: string, wants
     return { iWrote, messages: inOrder(byTs.values()) }
   }
 
-  let { iWrote, messages } = await read(covers ? old : undefined)
+  let { iWrote, messages } = await (covers ? read(old) : read(undefined, old))
   const wanted = wants(iWrote)
   // It was not imported before, so its texts were not kept.
-  if (wanted && covers && !old.whole) ({ iWrote, messages } = await read())
-  if (wanted) dropFollowingSecrets(messages)
+  const again = wanted && covers && !old.whole
+  if (again) messages = (await read()).messages
+  // Nor were those of what Slack doesn't show any more.
+  if (wanted) dropFollowingSecrets(messages = messages.filter((m) => m.chars === undefined))
   // Other people's words that nobody asked for don't belong on the disk.
   else messages = messages.map(({ text, hidden, ...m }) => (text === undefined ? m : { ...m, chars: text.length }))
-  store.write(id, { since: covers ? old.since : since, whole: wanted, messages })
+  store.write(id, { since: covers && !again ? old.since : since, whole: wanted, messages })
   return { iWrote, messages: since ? messages.filter((m) => Number(m.ts) >= Date.parse(since) / 1000) : messages }
 }
 

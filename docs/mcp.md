@@ -112,7 +112,7 @@ To use a name instead of numbers, add it to `MCP_HOSTS`. `MCP_BIND` can also be 
 - **Wrong keys** get a 401 that comes later each time. The right key never has to wait for that.
 - **Websites** can't use it through your browser. Requests with a foreign `Origin` are refused, and so is every name in `Host` that isn't this computer, an address in numbers, or in `MCP_HOSTS`, where only exact names count.
 - **Limits:** 64 kB per request, 30 seconds per lookup, 6 lookups and 2 questions at the same time.
-- **Logs** never contain keys, questions or results. If Langfuse runs, the questions to `ask` are traced there like those in the chat.
+- **Logs** never contain keys, questions or results. If Langfuse runs, the questions to `ask` are traced there like those in the chat. In Docker the MCP server gets only the two keys for that, not the passwords of Langfuse's databases, and can't reach them.
 
 If a key gets out, revoke it on the MCP page and make a new one.
 
