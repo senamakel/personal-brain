@@ -16,6 +16,15 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { chance, EDGE, twist, type Galaxy, type Ring, type Star } from '@/lib/galaxy'
 
+/**
+ * Browsers keep only some WebGL contexts and take the oldest one away, which can be the logo's. So a finished one is given back
+ * at once. Not while its canvas is still on the page: React's StrictMode starts the same one again.
+ */
+export function release(renderer: Pick<WebGLRenderer, 'dispose' | 'forceContextLoss' | 'domElement'>) {
+  renderer.dispose()
+  setTimeout(() => renderer.domElement.isConnected || renderer.forceContextLoss())
+}
+
 const DUST = 16_000
 const CLOUDS = 420
 const CENTRE = new Vector3()
@@ -317,7 +326,7 @@ export function createScene(canvas: HTMLCanvasElement, still: boolean, onFrame: 
         l.geometry.dispose()
         l.material.dispose()
       }
-      renderer.dispose()
+      release(renderer)
     },
   }
 }
@@ -389,7 +398,7 @@ export function createLogo(canvas: HTMLCanvasElement, still: boolean) {
         layer.geometry.dispose()
         ;(layer.material as ShaderMaterial).dispose()
       }
-      renderer.dispose()
+      release(renderer)
     },
   }
 }
