@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { openCopy, requireColumns } from '../device/snapshot.ts'
 import type { ReadOptions, Survey } from '../device/types.ts'
+import { hideSecrets } from '../ingest/secrets.ts'
 import { inline, link, pageUrl, webAddress, type Block, type Property, type Span } from './blocks.ts'
 import { findContacts, type Page } from './pages.ts'
 
@@ -51,6 +52,8 @@ export type App = {
   pages: Page[]
   /** Ids of the pages left out as trash or as templates */
   gone: Set<string>
+  /** Those of them in the trash. This copy can be older than what the API says. */
+  trashed: Set<string>
   skipped: Record<string, number>
   /** Your user ids and email addresses */
   me: Set<string>
@@ -158,7 +161,7 @@ export function readApp(options: Pick<ReadOptions, 'home' | 'dir'>): App {
         ;[id, table] = [found.parent, found.parentTable]
       }
       if (manySpaces && row.space) path.unshift(spaces.get(row.space) ?? '')
-      return path.map((p) => p.replace(/\s+/g, ' ').trim().slice(0, 100)).filter(Boolean)
+      return path.map((p) => hideSecrets(p.replace(/\s+/g, ' ').trim()).slice(0, 100)).filter(Boolean)
     }
 
     const skipped: Record<string, number> = {}
@@ -262,13 +265,14 @@ export function readApp(options: Pick<ReadOptions, 'home' | 'dir'>): App {
     }
 
     const pages: Page[] = []
-    const gone = new Set<string>()
+    const [gone, trashed] = [new Set<string>(), new Set<string>()]
     const lists = new Map<string, { id: string; name: string; properties: (Property & { type: string })[] }[]>()
     for (const row of rows.values()) {
       if (!PAGES.has(row.type)) continue
       const why = state(row.id, 'block')
       if (why) {
         gone.add(row.id)
+        if (why === 'trash') trashed.add(row.id)
         skip(why === 'trash' ? 'page in the trash' : 'template')
         continue
       }
@@ -284,7 +288,7 @@ export function readApp(options: Pick<ReadOptions, 'home' | 'dir'>): App {
     }
     const contacts = new Map([...lists.values()].flatMap((l) => [...findContacts(l)]))
     for (const p of pages) if (contacts.has(p.id)) p.contact = contacts.get(p.id)
-    return { pages, gone, skipped, me, own, workspaces: spaces }
+    return { pages, gone, trashed, skipped, me, own, workspaces: spaces }
   } finally {
     close()
   }
