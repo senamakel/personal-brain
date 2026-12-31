@@ -114,20 +114,22 @@ source have it, neither is linked. After importing another source, import `calen
 
 ## Notes and reminders in the dashboard
 
-They have a page that My world and Sources link to. It is not in the menu, and nothing of it is in My world unless you copy it there.
-The copy is private, unless you choose to let the agents read it. A reminder you finish in the app is finished here after the next import, never the other way round.
+They have a page that My world and Sources link to. Nothing of them is among your goals and tasks unless you copy it there.
+The copy is private, unless you choose to let the agents read it. A reminder you finish in the app is finished here after the next import, and so is one you delete there. If you open it again in the app, it opens here too, unless you finished it here.
 
 ## Running it again
 
 Every export is complete, and importing it adds only what is new. Edited messages and notes replace the old text; what was found in
 an old message is forgotten and it is read again. Better names replace worse ones, never the other way round. If WhatsApp shows that an id
-and a phone number are the same person, the two become one, with the messages, facts, tags, notes and insights of both. What you delete in an app stays in the brain. WhatsApp's ids can change if you
+and a phone number are the same person, the two become one, with the messages, facts, tags, notes and insights of both. What you delete in an app stays in the brain. A phone number or address that
+is no longer on somebody's card in Contacts is no longer theirs here either. A chat you left out with `--choose` stays out when WhatsApp gives it another id. WhatsApp's ids can change if you
 sign out and in again on this Mac.
 
 ## What never reaches a model
 
 - **What you switched off.** Notes, reminders, meetings and calls follow the switch of their source like everything else, and start off. See [Keep people and sources away from AI](guide.md#keep-people-and-sources-away-from-ai).
 - **Private notes and reminders**: those tagged `#private` in the app or with it in their text, and those you keep away from AI on the **Notes** page. A tag you take off in the app is gone here after the next import.
+  A note or reminder that you lock or share after it came in stays as it was, but no model reads it any more, until it is open again and you import again.
   If a version of the app stores its tags in a way this command doesn't know, new notes stay private and the command says so.
 - **Titles of private meetings.** If Calendar is on, a model that looks somebody up sees the dates and titles of your latest meetings with them. Of an event you marked private in your calendar it only gets the date.
 - **One-time codes and automatic bank messages** are not exported. If they come in through another source, cleaning leaves them empty for everything that

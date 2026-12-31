@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
 import { emptyDeviceBatch } from '../device/types.ts'
 import { estimateTokens } from '../documents/text.ts'
-import { HIDDEN_SECRET, hideSecrets, namesSecret } from '../ingest/secrets.ts'
-import { skip } from '../ingest/sources/types.ts'
+import { HIDDEN_SECRET, hideSecrets } from '../ingest/secrets.ts'
+import { skip, type NoteIn } from '../ingest/sources/types.ts'
 import { canonical } from '../mail/mailbox.ts'
 import { bare, CODES, toMarkdown, type Block } from '../notion/blocks.ts'
 import { EMAIL, MOST_CHARS } from '../notion/pages.ts'
+import { namesSecretThing as namesSecret } from '../notion/under.ts'
+import { isPrivate as hasPrivate } from '../props.ts'
 
 // What notes from Keep and documents from Drive have in common. Whether a model may read them is not decided here: that is
 // importNotes in server/ingest/notes.ts, the same for every app.
@@ -77,7 +79,7 @@ type Item = {
 /** Collects notes of one source, and says what was left out and why. */
 export function collect(source: string, app: string, { since, own }: { since?: string; own: Set<string> }) {
   const batch = emptyDeviceBatch()
-  const seen = new Set<string>()
+  const seen = new Map<string, NoteIn>()
   const linked = new Set<string>()
   const [n, now] = [(value: number) => value.toLocaleString('en'), Date.now()]
   let [hidden, tokens, cut] = [0, 0, 0]
@@ -89,24 +91,33 @@ export function collect(source: string, app: string, { since, own }: { since?: s
       const edited = new Date(Math.min(editedAt.getTime(), now)).toISOString()
       if (since && edited < since) return leave('not edited since --since')
       // Twice as much as is kept, so that no secret is cut in half and missed.
-      const text = hideSecrets(toMarkdown(blocks.map(hideColumns)).slice(0, 2 * MOST_CHARS))
+      const columns = blocks.map(hideColumns)
+      const plain = hideSecrets(toMarkdown(columns).slice(0, 2 * MOST_CHARS))
       const name = title.replace(/\s+/g, ' ').trim()
-      if (!text && !name) return leave('empty')
-      if (mostlySecrets(blocks, `${hideSecrets(name)}\n${text}`)) return leave('passwords, keys or codes and hardly anything else')
+      if (!plain && !name) return leave('empty')
+      if (mostlySecrets(blocks, `${hideSecrets(name)}\n${plain}`)) return leave('passwords, keys or codes and hardly anything else')
+      // A title such as "Wifi password" says what is below it. The note stays, so that importing again replaces one that was stored before this was known.
+      const text = hideSecrets(toMarkdown(columns, name).slice(0, 2 * MOST_CHARS))
       const body = text.length > MOST_CHARS ? `${text.slice(0, MOST_CHARS)}\n\n(The rest is only in ${app})` : text
-      const same = createHash('sha256').update(source === 'google-keep' ? `${name}\n${body}` : body).digest('hex')
-      if (seen.has(same)) return leave('the same text as another one')
-      seen.add(same)
+      const same = createHash('sha256').update(source === 'google-keep' ? `${name}\n${plain}` : plain).digest('hex')
+      const twin = seen.get(same)
+      if (twin) {
+        // Private in one place is private: only one of them is kept.
+        if (isPrivate || hasPrivate({ title: name, body, props: { path } })) twin.private = true
+        return leave('the same text as another one')
+      }
       if (text.length > MOST_CHARS) cut++
       hidden += body.split(HIDDEN_SECRET).length - 1
       tokens += estimateTokens(body)
       const mentions = [...new Set([...people, ...(body.match(EMAIL) ?? [])].map((e) => e.toLowerCase()))].filter((e) => !own.has(canonical(e))).slice(0, 200)
       for (const e of mentions) linked.add(e)
-      batch.notes!.push({
+      const note: NoteIn = {
         // Short enough not to look like a key, which would be cut out.
         source, id: createHash('sha256').update(key).digest('hex').slice(0, 32), title: (hideSecrets(name) || 'Untitled').slice(0, 200), body,
         createdAt: new Date(Math.min(createdAt.getTime(), now)).toISOString(), editedAt: edited, ...(path && { path }), ...(mentions.length && { mentions }), ...(isPrivate !== undefined && { private: isPrivate }),
-      })
+      }
+      seen.set(same, note)
+      batch.notes!.push(note)
       return true
     },
     done(...remarks: string[]) {

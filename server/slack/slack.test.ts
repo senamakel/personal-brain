@@ -271,3 +271,72 @@ test('every workspace is an account, with its own name, people and channels', as
   expect(load()).toMatchObject({ people: 0, messages: 0 })
   expect(all('SELECT count(*) AS n FROM accounts')).toEqual([{ n: 2 }])
 })
+
+// What is kept between two runs
+
+const cached = (id: string) => join(dir, `slack-cache/T0ORBIT/${id}.json`)
+const texts = () => of('message').map((m) => m.body)
+test('a run with --since after one without leaves no gap', async () => {
+  const day = 24 * 60
+  await run(['--groups', 'none'])
+  teams[TOKEN].messages.D0BO.push(say(5 * day, 'U0BO', 'In between'), say(60 * day, 'U0BO', 'Much later'))
+  await run(['--groups', 'none', '--since', '2026-04-15'])
+  expect(texts()).toEqual(['Much later'])
+  await run(['--groups', 'none'])
+  expect(texts()).toEqual(expect.arrayContaining(['Bye everyone', 'In between', 'Much later']))
+})
+
+test('a file of an older version is read again once, and keeps what Slack no longer shows', async () => {
+  await run(['--groups', 'none'])
+  // As version 1 left it, without what came in between. Slack has forgotten the first message since.
+  writeFileSync(cached('D0BO'), JSON.stringify({ ...JSON.parse(readFileSync(cached('D0BO'), 'utf8')), version: 1 }))
+  teams[TOKEN].messages.D0BO = [say(500, 'U0BO', 'In between'), say(90_000, 'U0BO', 'Later')]
+  await run(['--groups', 'none'])
+  expect(server.calls.find((c) => c.method === 'conversations.history' && c.params.channel === 'D0BO')!.params.oldest).toBeUndefined()
+  expect(texts()).toEqual(expect.arrayContaining(['Bye everyone', 'In between', 'Later']))
+  await run(['--groups', 'none'])
+  expect(server.calls.find((c) => c.method === 'conversations.history' && c.params.channel === 'D0BO')!.params.oldest).toBeDefined()
+  expect(texts()).toContain('Bye everyone')
+})
+
+test('what was deleted in Slack does not come back from an older file', async () => {
+  await run(['--groups', 'none'])
+  writeFileSync(cached('D0ADA'), JSON.stringify({ ...JSON.parse(readFileSync(cached('D0ADA'), 'utf8')), version: 1 }))
+  teams[TOKEN].messages.D0ADA = teams[TOKEN].messages.D0ADA.filter((m) => m.ts !== ts(2))
+  await run(['--groups', 'none'])
+  expect(texts().join('\n')).not.toContain('Good to know')
+  expect(texts().join('\n')).toContain('we are hiring')
+})
+
+test('a broken file is as good as none', async () => {
+  await run(['--groups', 'none'])
+  for (const data of ['{', '{"version":2}', 'null']) {
+    writeFileSync(cached('D0BO'), data)
+    await run(['--groups', 'none'])
+    expect(texts()).toContain('Bye everyone')
+  }
+})
+
+test('texts that were not kept are read from the start of the current --since', async () => {
+  await run([]) // C0NEWS is not imported, so only its numbers are kept
+  await run(['--groups', 'all', '--since', '2026-03-01'])
+  await run(['--groups', 'all'])
+  expect(texts()).toEqual(expect.arrayContaining(['Quarterly numbers, do not share', 'More numbers']))
+  expect(texts()).not.toContain(undefined)
+})
+
+test('a reply edited in the last days is read again', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-03-04T00:00:00Z'))
+  await run()
+  teams[TOKEN].messages.C0GEN.find((m) => m.text === 'I can bake')!.text = 'I can bake bread'
+  await run()
+  expect(texts()).toContain('I can bake bread')
+  expect(texts()).not.toContain('I can bake')
+})
+
+test('two tokens for one workspace: says that only one is read', async () => {
+  teams[TOKEN_2] = { ...orbit(), user_id: 'U0ADA' }
+  await run()
+  expect(printed.join('\n')).toContain('Slack token 2 of 2 is left out: another one is for the same workspace')
+  expect(printed.join('\n')).not.toMatch(/xoxp/)
+})

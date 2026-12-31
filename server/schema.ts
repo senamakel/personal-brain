@@ -14,7 +14,7 @@ import { transaction, type Db } from './db.ts'
 import { messageResolvers, messageTypes } from './messages.ts'
 import { eventResolvers, eventTypes } from './events.ts'
 import { mcpResolvers, mcpTypes } from './mcp/schema.ts'
-import { noteResolvers, noteTypes } from './notes.ts'
+import { insertNote, noteResolvers, noteTypes } from './notes.ts'
 import { rebuild } from './documents/build.ts'
 import { documentResolvers, documentTypes } from './documents/schema.ts'
 import { pipelines, pipelineTypes } from './pipelines.ts'
@@ -190,10 +190,11 @@ const typeDefs = /* GraphQL */ `
   }
   input MessageInput {
     personId: ID!
+    "The person's source"
     channel: String!
     fromMe: Boolean = false
     body: String!
-    "ISO 8601"
+    "ISO 8601, such as 2026-05-01T09:30:00Z. In UTC if it names no time zone."
     sentAt: String!
   }
   input InsightInput {
@@ -271,6 +272,18 @@ const PropsScalar = new GraphQLScalarType({
 const withProps = {
   props: (row: Row) => parseProps(row.props),
   tags: (row: Row) => tagsOf(parseProps(row.props)),
+}
+
+const TIME = /^\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i
+/** One spelling for every time, because they are sorted and compared as texts. */
+function toTime(text: string) {
+  const match = TIME.exec(text.trim())
+  const day = text.trim().slice(0, 10)
+  const date = new Date(match ? `${text.trim().replace(' ', 'T')}${match[1] || text.trim().length === 10 ? '' : 'Z'}` : NaN)
+  // new Date() turns 30 February into 2 March.
+  const exists = match && !Number.isNaN(date.getTime()) && new Date(`${day}T00:00:00Z`).toISOString().startsWith(day)
+  if (!exists) throw new GraphQLError(`sentAt must be a date and time such as 2026-05-01T09:30:00Z, not ${JSON.stringify(text.slice(0, 40))}`)
+  return date.toISOString()
 }
 
 /** Quotes each word so user input can't be parsed as FTS5 query syntax. */
@@ -374,11 +387,7 @@ export function buildSchema(db: Db, { dashboard = false } = {}) {
         addNote: (_: unknown, { input: i, props }: Row) => {
           if (!i.title?.trim()) throw new GraphQLError('A note needs a title')
           return transaction(db, () => {
-            const { lastInsertRowid: id } = run(
-              'INSERT INTO notes (scope, kind, title, body, done) VALUES (?, ?, ?, ?, ?)',
-              i.scope?.trim() || 'world', i.kind?.trim() || 'note', i.title.trim(), i.body ?? '', i.done ? 1 : 0,
-            )
-            if (props) setProps(db, 'NOTE', id, props)
+            const id = insertNote(db, { scope: i.scope?.trim() || 'world', kind: i.kind?.trim() || 'note', title: i.title.trim(), body: i.body ?? '', done: Boolean(i.done), props: props ?? {} })
             rebuild(db, 'NOTE', id)
             return get(`${NOTES} WHERE id = ?`, id)
           })
@@ -412,13 +421,17 @@ export function buildSchema(db: Db, { dashboard = false } = {}) {
             return person
           }),
         addPerson: (_: unknown, { input: i }: Row) => {
-          const { lastInsertRowid } = run(
-            'INSERT INTO people (name, company, role, email, source, notes) VALUES (?, ?, ?, ?, ?, ?)',
-            i.name, i.company ?? null, i.role ?? null, i.email ?? null, i.source, i.notes ?? null,
-          )
-          inheritPrivate(db, Number(lastInsertRowid) - 1)
-          rebuild(db, 'PERSON', lastInsertRowid)
-          return personById(lastInsertRowid)
+          if (!i.name.trim()) throw new GraphQLError('A person needs a name')
+          // In one go, so that nobody you keep private is there for a moment without that.
+          return transaction(db, () => {
+            const { lastInsertRowid } = run(
+              'INSERT INTO people (name, company, role, email, source, notes) VALUES (?, ?, ?, ?, ?, ?)',
+              i.name, i.company ?? null, i.role ?? null, i.email ?? null, i.source?.trim() || 'manual', i.notes ?? null,
+            )
+            inheritPrivate(db, Number(lastInsertRowid) - 1)
+            rebuild(db, 'PERSON', lastInsertRowid)
+            return personById(lastInsertRowid)
+          })
         },
         connect: (_: unknown, { input: i }: Row) =>
           get(
@@ -429,11 +442,16 @@ export function buildSchema(db: Db, { dashboard = false } = {}) {
           ),
         addMessages: (_: unknown, { input }: Row) => {
           transaction(db, () => {
-            for (const m of input)
+            for (const m of input) {
+              const person = personById(m.personId)
+              if (!person) throw new GraphQLError(`No person with id ${m.personId}`)
+              // The built-in agents only look at a person's messages from their own source, so any other would silently be left out.
+              if (m.channel !== person.source) throw new GraphQLError(`The channel has to be the person's source, which is "${person.source}" for person ${m.personId}`)
               run(
                 'INSERT INTO messages (person_id, channel, from_me, body, sent_at) VALUES (?, ?, ?, ?, ?)',
-                m.personId, m.channel, m.fromMe ? 1 : 0, hideSecrets(m.body), m.sentAt,
+                m.personId, m.channel, m.fromMe ? 1 : 0, hideSecrets(m.body), toTime(m.sentAt),
               )
+            }
           })
           return input.length
         },

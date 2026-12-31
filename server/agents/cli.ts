@@ -1,9 +1,11 @@
 import { parseArgs } from 'node:util'
-import { Worker } from 'node:worker_threads'
+import { SHARE_ENV, Worker } from 'node:worker_threads'
 import { checkSource, skippedLines } from '../ai/access.ts'
 import { warningAbout } from '../ai/model-fetch.ts'
+import { MAX_IN_A_ROW } from '../ai/refusals.ts'
+import { whenFree } from '../busy.ts'
 import { openDb } from '../db.ts'
-import { applySettings } from '../settings.ts'
+import { applySettings, followSettings } from '../settings.ts'
 import { llmConfig } from '../llm-config.ts'
 import { tracingProblem } from '../tracing.ts'
 import { createModel } from './model.ts'
@@ -81,7 +83,11 @@ async function main() {
   let crashed = false
 
   const workerData: ThreadOptions = { once: values.once, budget, source, before }
-  const threads = Array.from({ length: Math.min(concurrency, limit) }, () => new Worker(new URL('./thread.ts', import.meta.url), { workerData }))
+  // It can wait for work for days, so what you change on the Settings page counts from the next job on. The threads see the same environment.
+  const unfollow = followSettings()
+  /** People the service refused, with nobody it accepted in between */
+  const refused = new Set<number>()
+  const threads = Array.from({ length: Math.min(concurrency, limit) }, () => new Worker(new URL('./thread.ts', import.meta.url), { workerData, env: SHARE_ENV }))
   const stopAll = () => threads.forEach((t) => t.postMessage('stop'))
   const onSignal = () => {
     console.log('\nStopping. Unfinished jobs go back in the queue.')
@@ -105,7 +111,10 @@ async function main() {
             if (r.error) total.errors++
             console.log(`${r.kind} for person ${r.personId}: ${r.error ? `failed, ${r.error}` : `${r.insights} insights, ${r.rejected.length} rejected`}`)
             if (values.verbose) for (const reason of r.rejected) console.log(`  rejected ${reason}`)
-            if (r.fatal && !fatal) {
+            if (!r.error) refused.clear()
+            else if (r.refused) refused.add(r.personId)
+            // Then it isn't about what they wrote.
+            if ((r.fatal || refused.size >= MAX_IN_A_ROW) && !fatal) {
               fatal = r.error!
               stopAll()
             }
@@ -120,7 +129,8 @@ async function main() {
     ),
   )
 
-  const { queued, failed } = countJobs(db, source)
+  unfollow()
+  const { queued, failed } = await whenFree(() => countJobs(db, source))
   console.log(
     `Done: ${total.jobs} jobs, ${total.insights} new insights, ${total.rejected} rejected, ${total.errors} errors, ` +
       `${total.tokens} tokens, $${total.cost.toFixed(4)}. ${queued} jobs waiting, ${failed} failed.`,

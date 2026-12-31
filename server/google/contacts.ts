@@ -68,26 +68,32 @@ export function readCards(files: Entry[], country?: string) {
     }
   }
   // Google gives them no id. An address or number is the next best: it stays when the name is corrected.
+  const nameId = (...texts: string[]) => `name-${createHash('sha256').update(texts.join('\n')).digest('base64url').slice(0, 16)}`
   const taken = new Set<string>()
   for (const c of contacts) {
     const free = [...c.emails, ...c.phones].find((h) => !taken.has(h))
-    c.id = free ?? `name-${createHash('sha256').update([c.name, ...c.emails, ...c.phones].join('\n')).digest('base64url').slice(0, 16)}`
+    c.id = free ?? nameId(c.name, ...c.emails, ...c.phones)
     taken.add(c.id)
   }
-  return { contacts, skipped }
+  // What somebody was stored under before they had a number or address that can be used. Not if two have that name: it could be either.
+  const names = new Map<string, number>()
+  for (const c of contacts) names.set(c.name, (names.get(c.name) ?? 0) + 1)
+  const before = (c: Contact) => (c.name && names.get(c.name) === 1 && !c.id.startsWith('name-') ? [nameId(c.name)] : [])
+  return { contacts, skipped, before }
 }
 
 export function readGoogleContacts(files: Entry[], options: { country?: string; wide?: boolean }) {
   const batch = emptyDeviceBatch()
-  const { contacts, skipped } = readCards(files, options.country)
+  const { contacts, skipped, before } = readCards(files, options.country)
   batch.skipped = skipped
   const known = new Set(contacts.map((c) => c.id))
-  for (const { saved, name, ...c } of contacts) {
+  for (const contact of contacts) {
+    const { saved, name, ...c } = contact
     if (!saved && !options.wide) skip(batch, 'address Google saved by itself, not you (see --wide)')
     else if (!name) skip(batch, 'contact without a name')
     else {
       // The address it was stored under before, if you changed the first one since.
-      const aliases = [...c.emails, ...c.phones].filter((h) => !known.has(h))
+      const aliases = [...c.emails, ...c.phones, ...before(contact)].filter((h) => !known.has(h))
       batch.people.push({ source: 'google-contacts', ...c, name, nameSource: 'contacts', email: c.emails[0], aliases })
     }
   }

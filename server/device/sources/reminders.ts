@@ -64,10 +64,17 @@ export const reminders: DeviceSource = {
   read(options) {
     const batch = emptyDeviceBatch()
     batch.finished = []
-    for (const r of rows(options)) {
+    batch.closed = []
+    const found = rows(options)
+    batch.present = [{ source: 'reminders', ids: found.flatMap((r) => r.id ?? []) }]
+    for (const r of found) {
       const title = r.title?.replaceAll('\ufffc', '').replace(/\s+/g, ' ').trim()
       if (!r.id) skip(batch, 'no id')
-      else if (r.shared) skip(batch, 'in a list shared with other people')
+      else if (r.shared) {
+        // The list may have been yours alone the last time.
+        ;(r.deleted || r.done ? batch.finished : batch.closed).push({ source: 'reminders', id: r.id })
+        skip(batch, 'in a list shared with other people')
+      }
       else if (r.deleted || (r.done && !options.completed)) {
         // It may have been open the last time.
         batch.finished.push({ source: 'reminders', id: r.id })

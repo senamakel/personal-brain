@@ -79,3 +79,18 @@ test('counts come from the data of that source only', async () => {
     { name: 'Critic', done: null, pending: null, failed: null, output: null },
   ])
 })
+
+test('a source with only notes or events is active, but what you are working on is no source', () => {
+  db.exec(`INSERT INTO notes (scope, kind, title) VALUES ('notion', 'note', 'x'), ('world', 'goal', 'x'), ('my-app', 'note', 'x');
+    INSERT INTO events (source, external_id, uid, kind, starts_at) VALUES ('calendar', 'e', 'e', 'meeting', '2026-01-01T00:00:00.000Z')`)
+  expect(order().filter(([, status]) => status === 'active').map(([source]) => source).sort()).toEqual(['calendar', 'my-app', 'notion'])
+  expect(order().map(([source]) => source)).not.toContain('world')
+})
+
+test('jobs of a source that is off are not waiting for anybody', () => {
+  db.exec("INSERT INTO people (id, name, source) VALUES (2, 'Ada', 'telegram'); INSERT INTO jobs (kind, person_id, status, run_at) VALUES ('follow-up', 2, 'queued', 0)")
+  const pending = () => pipelines(db)[0].stages[4].pending
+  expect(pending()).toBe(1)
+  db.exec("UPDATE ai_sources SET allowed = 0 WHERE source = 'telegram'")
+  expect(pending()).toBe(0)
+})

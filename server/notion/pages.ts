@@ -93,18 +93,20 @@ export function toBatch(pages: Page[], choice: Choice, own: Set<string>, skipped
     if (p.database && machines.has(p.database)) { skip(batch, 'row of a database that a program filled'); continue }
     if (!p.mine && !choice.shared) { skip(batch, 'page that only others wrote in (add them with --shared)'); shared++; continue }
     if (choice.since && editedAt < choice.since) { skip(batch, 'not edited since --since'); continue }
-    const properties = propertyList(p.properties)
-    const text = toMarkdown(p.blocks)
+    const properties = propertyList(p.properties, p.title)
+    const text = toMarkdown(p.blocks, p.title)
     if (!properties && !text) { skip(batch, p.partial ? 'page whose text could not be read' : 'page with nothing but a title'); continue }
     const whole = [properties, text].filter(Boolean).join('\n\n')
-    const body = hideSecrets(whole.length > MOST_CHARS ? `${whole.slice(0, MOST_CHARS)}\n\n[The rest is only in Notion]` : whole)
+    // Hidden before it is cut, or half a key could be left at the end.
+    const safe = hideSecrets(whole.slice(0, 2 * MOST_CHARS))
+    const body = safe.length > MOST_CHARS || whole.length > 2 * MOST_CHARS ? `${safe.slice(0, MOST_CHARS)}\n\n[The rest is only in Notion]` : safe
     hidden += count(body, HIDDEN_SECRET)
     tokens += estimateTokens(body)
     if (p.partial) partial++
     const emails = [...new Set([...p.people, ...(body.match(EMAIL) ?? []), ...(p.contact ? [p.contact.email] : [])].map((e) => e.toLowerCase()))].filter((e) => !own.has(e)).slice(0, 200)
     emails.forEach((e) => linked.add(e))
     batch.notes!.push({
-      source: 'notion', id: p.id, title: (p.title.replace(/\s+/g, ' ').trim() || 'Untitled').slice(0, 200), body, createdAt: new Date(p.createdAt).toISOString(),
+      source: 'notion', id: p.id, title: (hideSecrets(p.title.replace(/\s+/g, ' ').trim()) || 'Untitled').slice(0, 200), body, createdAt: new Date(p.createdAt).toISOString(),
       editedAt, url: pageUrl(p.id), ...(p.path.length && { path: p.path.join(' / ') }), ...(p.partial && { partial: true }), ...(emails.length && { mentions: emails }), ...(p.workspace && { account: p.workspace }),
     })
   }

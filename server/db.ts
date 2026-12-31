@@ -12,6 +12,9 @@ export type Db = DatabaseSync
 /** Opens the database (creating it if needed) and applies any new migrations. */
 export function openDb(path = process.env.BRAIN_DB ?? DEFAULT_PATH): Db {
   if (path !== ':memory:') {
+    const warning = warned ? null : nodeWarning()
+    if (warning) console.warn(warning)
+    warned = true
     mkdirSync(dirname(path), { recursive: true })
     lockDb(path)
   }
@@ -46,9 +49,32 @@ export function transaction<T>(db: Db, fn: () => T): T {
     db.exec('COMMIT')
     return result
   } catch (err) {
-    db.exec('ROLLBACK')
+    // SQLite may have rolled back by itself, for example on a full disk. Then this would hide what went wrong.
+    if (db.isTransaction) db.exec('ROLLBACK')
     throw err
   }
+}
+
+/** Whether something else, such as a big import, was writing for longer than we wait. */
+export const isBusy = (err: unknown) => [5, 6].includes(((err as { errcode?: number } | null)?.errcode ?? 0) & 0xff)
+
+/** Runs `fn` again while the database is busy, for what must not be lost, such as an answer that was paid for. */
+export async function whenFree<T>(fn: () => T, { tries = 12, pause = 1_000 } = {}): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return fn()
+    } catch (err) {
+      if (!isBusy(err) || i >= tries) throw err
+      await new Promise((resolve) => setTimeout(resolve, pause))
+    }
+  }
+}
+
+const NEEDS_NODE = 26
+let warned = false
+/** An older Node starts, but the chat can't ask the database anything, which looks like a bug of the model. */
+export function nodeWarning(version = process.versions.node) {
+  return Number(version.split('.')[0]) >= NEEDS_NODE ? null : `Superbrain needs Node ${NEEDS_NODE}, and this is ${version}. Some of it won't work, such as the chat's questions to the database. With nvm: nvm install ${NEEDS_NODE}`
 }
 
 /**

@@ -9,7 +9,7 @@ export const fromApple = (seconds: number) => new Date((seconds + APPLE_EPOCH) *
 export type Contact = { id: string; name: string; company?: string; role?: string; phones: string[]; emails: string[] }
 
 /** One conversation, so that you can choose which ones to import. */
-export type Chat = { id: string; name: string; group: boolean; messages: number }
+export type Chat = { id: string; name: string; group: boolean; messages: number; /** You left it out, maybe under another id. */ out?: boolean }
 
 export type Groups = 'none' | 'known' | 'all' | number
 
