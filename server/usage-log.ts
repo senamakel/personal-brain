@@ -1,4 +1,5 @@
 import { destinationOf, KeptPrivate, type Destination } from './ai/model-fetch.ts'
+import { NO_BUDGET, refusalOf } from './ai/refusals.ts'
 import type { SQLInputValue } from 'node:sqlite'
 import type { Db } from './db.ts'
 import { embedConfig } from './documents/config.ts'
@@ -13,15 +14,18 @@ export type Reason = 'key' | 'money' | 'model' | 'refused' | 'busy' | 'slow' | '
 
 /** Only what kind of problem it was: what a service says can repeat the text that it was sent. */
 export function reasonOf(error: unknown): Reason {
-  const { name = '', message = '', status, cause } = (error ?? {}) as { name?: string; message?: string; status?: number; cause?: unknown }
+  const { name = '', message = '', status, cause, problem, error: body } = (error ?? {}) as { name?: string; message?: string; status?: number; cause?: unknown; problem?: unknown; error?: unknown }
   const code = typeof status === 'number' ? status : Number(message.match(/\bHTTP (\d{3})\b/)?.[1] ?? 0)
-  if (code === 401 || code === 403) return 'key'
+  // A 400 and a 403 can be about the text, the model, the key or a spending limit.
+  const refusal = problem === 'refused' ? 'input' : refusalOf(code, { error: body ?? message })
+  if (code === 403 && refusal === 'everything' && ((body as { metadata?: { limit_source?: unknown } } | undefined)?.metadata?.limit_source || NO_BUDGET.test(message))) return 'money'
+  if (code === 401 || (code === 403 && refusal === 'everything')) return 'key'
   if (code === 402) return 'money'
   if (code === 404) return 'model'
   if (code === 408 || code === 504) return 'slow'
   if (code === 429) return 'busy'
   if (code >= 500) return 'service'
-  if (code >= 400) return 'refused'
+  if (code >= 400) return refusal === 'everything' ? 'model' : 'refused'
   if (/timeout/i.test(name) || /timed out|timeout/i.test(message)) return 'slow'
   if (/fetch failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|connection error|socket/i.test(`${message} ${(cause as Error | undefined)?.message ?? ''}`)) return 'unreachable'
   return 'unusable'

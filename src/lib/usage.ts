@@ -38,7 +38,7 @@ const NO_APP: Record<string, string> = { chat: 'Your questions', mcp: 'Your assi
 export const noApp = (source: string) => (Object.hasOwn(NO_APP, source) ? NO_APP[source] : undefined)
 
 const REASONS: Record<string, [title: string, what: string]> = {
-  key: ['The key was refused', 'Check it under Settings, Your AI.'], money: ['No credit left', 'Add some at the service that runs your AI.'], model: ['The model wasn\'t found', 'Choose another under Settings, Your AI.'],
+  key: ['The key was refused', 'Check it under Settings, Your AI.'], money: ['No credit left', 'Add some, or raise the limit of your key, at the service that runs your AI.'], model: ['The model wasn\'t found', 'Choose another under Settings, Your AI.'],
   refused: ['The service refused the request', 'Often one long or odd text. The rest went on.'], busy: ['The service was busy', 'Superbrain tries again by itself.'], slow: ['It took too long', 'Superbrain tries again by itself. A smaller model is quicker.'],
   service: ['The service had a problem', 'Superbrain tries again by itself.'], unreachable: ['It couldn\'t be reached', 'Is the AI on this computer running, or the internet off?'], unusable: ['The answer made no sense', 'Small models do this now and then. A bigger one does it less.'],
 }

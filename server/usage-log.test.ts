@@ -80,6 +80,10 @@ test('stopping on purpose is not a failure', () => {
 
 test.each([
   [Object.assign(new Error('x'), { status: 401 }), 'key'], [new Error('Embedding failed (HTTP 402): x'), 'money'], [new Error('LLM failed (HTTP 404)'), 'model'], [new Error('HTTP 400'), 'refused'],
+  [Object.assign(new Error('403 status code'), { status: 403 }), 'key'], [new Error('Embedding failed (HTTP 403): Your input was flagged'), 'refused'], [new Error('LLM request failed (HTTP 403): Key limit exceeded'), 'money'],
+  [Object.assign(new Error('403'), { status: 403, error: { message: 'No', metadata: { flagged_input: 'x' } } }), 'refused'], [Object.assign(new Error('LLM request failed (HTTP 403): No'), { problem: 'refused' }), 'refused'],
+  [Object.assign(new Error('403'), { status: 403, error: { message: 'Not now', metadata: { limit_source: 'key' } } }), 'money'], [new Error('LLM request failed (HTTP 400): x/y is not a valid model ID'), 'model'],
+
   [Object.assign(new Error('x'), { status: 429 }), 'busy'], [new Error('HTTP 503'), 'service'], [new Error('HTTP 504'), 'slow'], [new DOMException('The operation timed out', 'TimeoutError'), 'slow'],
   [new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED 127.0.0.1:11434') }), 'unreachable'], [new SyntaxError('Unexpected token'), 'unusable'], ['text', 'unusable'], [null, 'unusable'],
 ])('%s is told apart as %s', (error, reason) => expect(reasonOf(error)).toBe(reason))

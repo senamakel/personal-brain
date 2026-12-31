@@ -179,7 +179,8 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           </ul>
         </section>
       )}
-      {person.events.length > 0 && <Meetings events={person.events} />}      {person.messages.length > 0 && (
+      {person.events.length > 0 && <Meetings events={person.events} />}
+      {person.messages.length > 0 && (
         <section>
           <Title>Conversation, newest first</Title>
           <div className="flex flex-col">
@@ -202,7 +203,8 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
           )}
         </section>
       )}
-      {person.notes && <p className="break-words whitespace-pre-line">{person.notes}</p>}      {(details.length > 0 || person.email) && (
+      {person.notes && <p className="break-words whitespace-pre-line">{person.notes}</p>}
+      {(details.length > 0 || person.email) && (
         <section>
           <Title>Known facts</Title>
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5">
@@ -254,7 +256,8 @@ function PersonBody({ person, onMore }: { person: Detail; onMore?: () => void })
       )}
       <section className="flex flex-col gap-3">
         <Title>{person.isMe ? 'Tags' : 'Tags and AI'}</Title>
-        <PropsEditor on="PERSON" id={person.id} props={person.props} name={person.name} />        {!person.isMe && (
+        <PropsEditor on="PERSON" id={person.id} props={person.props} name={person.name} />
+        {!person.isMe && (
           <>
             <PersonAccess person={person} />
             <p className="text-muted-foreground">

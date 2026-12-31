@@ -106,7 +106,7 @@ test('says in words what went wrong and what to do', async () => {
   usage = data([group({ failed: 3 })], { reasons: [{ name: 'money', count: 2 }, { name: 'new-kind', count: 1 }] })
   calls = { total: 1, calls: [{ ...CALL, status: 'failed', reason: 'money', cost: null }] }
   await show(<Usage />)
-  expect(panel('3 requests went wrong').getByText(/Add some at the service/)).toBeTruthy()
+  expect(panel('3 requests went wrong').getByText(/Add some, or raise the limit of your key/)).toBeTruthy()
   expect(panel('Every request').getByText('No credit left')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Only failed' }))
   await pause()
