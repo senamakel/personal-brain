@@ -1,7 +1,8 @@
 import type { Db } from '../db.ts'
 import { rebuild } from '../documents/build.ts'
+import { hideContacts } from '../documents/text.ts'
 import { isPlanted } from './planted.ts'
-import { worthMatching, type AgentName } from './queue.ts'
+import { enqueueMatch, worthMatching, type AgentName } from './queue.ts'
 
 export type Proposal = {
   agent: AgentName
@@ -13,7 +14,14 @@ export type Proposal = {
 /** With the critic's score. */
 export type Approved = Proposal & { score: number }
 
-const LINK = /https?:|www\.|\S@\S+\.\w/i
+/**
+ * Also an address without "https://": with a path after it, or with an ending that is hardly ever anything else. Not "Node.js/React" or
+ * "ASP.NET". Endings that are also words, such as "in" and "me", only count with a path, because a space after a full stop can be missing.
+ */
+const NAME = String.raw`(?<![\p{L}\p{N}.-])(?!(?:asp|ado|vb|socket)\.)(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+`
+const NOT_A_SITE = 'js|jsx|ts|tsx|mjs|py|rb|rs|go|md|txt|pdf|csv|json|html?|css|php|java|sql|docx?|xlsx?|pptx?'
+const SITES = 'com|net|org|io|co|ai|app|dev|info|biz|ly|link|xyz|site|online|shop|store|club|icu|cc|tv|gg|ws|click|cloud|website|tech|top|vip|loan|bank|de|uk|fr|nl|eu|ru|cn|ch'
+const LINKS = [/https?:|www\.|\S@\S+\.\w/i, new RegExp(`${NAME}(?!(?:${NOT_A_SITE})/)\\p{L}{2,}/[\\p{L}\\p{N}?#]`, 'iu'), new RegExp(`${NAME}(?:${SITES}|xn--[a-z0-9-]+)(?![\\p{L}\\p{N}-])`, 'iu')]
 
 /**
  * True for insights that count. When looking again at everyone, those the agents found before that time don't, so that they can be
@@ -25,7 +33,9 @@ export const counts = (insight: string, before: string) => `(${insight}.created_
 export function problemWith(db: Db, p: Proposal, before = ''): string | null {
   if (!p.title.trim() || !p.body.trim()) return 'title and body must not be empty'
   // A message could try to get a phishing link shown as advice. Real insights don't need any.
-  if (LINK.test(p.title + p.body)) return 'leave out links and email addresses'
+  const words = `${p.title}\n${p.body}`
+  if (LINKS.some((l) => l.test(words))) return 'leave out links, web addresses and email addresses'
+  if (hideContacts(words) !== words) return 'leave out phone numbers and email addresses'
   if (p.agent === 'matchmaker' && new Set(p.personIds).size !== 2) return 'an introduction needs two different people'
 
   const people = JSON.stringify(p.personIds)
@@ -82,6 +92,7 @@ export function saveInsight(db: Db, p: Approved, before = '') {
   if (problemWith(db, p, before)) return false
   const values = [p.personIds[0], p.messageIds[0], p.title.trim(), p.body.trim(), p.score]
   let id = recorded(db, p, `NOT ${counts('i', '?2')}`, before)?.id
+  const isNew = id === undefined
   if (id === undefined) {
     id = Number(db.prepare('INSERT INTO insights (person_id, message_id, title, body, score, created_by) VALUES (?, ?, ?, ?, ?, ?)').run(...values, p.agent).lastInsertRowid)
   } else {
@@ -94,5 +105,6 @@ export function saveInsight(db: Db, p: Approved, before = '') {
   for (const person of p.personIds) addPerson.run(id, person)
   for (const message of p.messageIds) addMessage.run(id, message)
   rebuild(db, 'INSIGHT', id)
+  if (isNew && p.agent === 'second-look') enqueueMatch(db, p.personIds[0])
   return true
 }
