@@ -19,11 +19,11 @@ const TRIGGERS: Record<string, JobKind[]> = {
 }
 export const iWroteTo = (person: string) => `EXISTS (SELECT 1 FROM direct_messages WHERE person_id = ${person} AND from_me = 1)`
 /**
- * Introductions are for people you have written to, plus those the second look found interesting.
+ * Introductions are for people you have written to, plus those the second look found interesting, unless you dismissed that.
  * Nearly everyone else is a cold pitch, which looks just like an offer worth passing on.
  */
 export const worthMatching = (person: string) => `(${iWroteTo(person)} OR EXISTS (
-  SELECT 1 FROM insight_people JOIN insights i ON i.id = insight_id WHERE insight_people.person_id = ${person} AND i.created_by = 'second-look'))`
+  SELECT 1 FROM insight_people JOIN insights i ON i.id = insight_id WHERE insight_people.person_id = ${person} AND i.created_by = 'second-look' AND i.props ->> '$.status' IS NOT 'dismissed'))`
 const kindsFor = (job: JobKind) => Object.keys(TRIGGERS).filter((k) => TRIGGERS[k].includes(job))
 
 /**
@@ -31,6 +31,16 @@ const kindsFor = (job: JobKind) => Object.keys(TRIGGERS).filter((k) => TRIGGERS[
  * group is not addressed to you, so there is nothing to follow up on.
  */
 export function enqueueFor(db: Db, personId: number, factKind: string, now = Date.now(), group = false) {
+  for (const kind of TRIGGERS[factKind] ?? []) if (!(group && kind === 'follow-up')) enqueue(db, kind, personId, now)
+}
+
+/** Someone the second look found interesting can be introduced from now on, if there is something to match. */
+export function enqueueMatch(db: Db, personId: number, now = Date.now()) {
+  const kinds = JSON.stringify(kindsFor('matchmaker'))
+  if (db.prepare('SELECT 1 FROM ai_facts WHERE person_id = ? AND kind IN (SELECT value FROM json_each(?))').get(personId, kinds)) enqueue(db, 'matchmaker', personId, now)
+}
+
+function enqueue(db: Db, kind: JobKind, personId: number, now: number) {
   const upsert = db.prepare(`
     INSERT INTO jobs (kind, person_id, run_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM ai_people WHERE id = ?2) AND (?1 <> 'matchmaker' OR ${worthMatching('?2')})
     ON CONFLICT (kind, person_id) DO UPDATE SET
@@ -41,7 +51,7 @@ export function enqueueFor(db: Db, personId: number, factKind: string, now = Dat
       status = CASE status WHEN 'running' THEN 'running' ELSE 'queued' END,
       updated_at = CURRENT_TIMESTAMP
     WHERE status <> 'queued'`)
-  for (const kind of TRIGGERS[factKind] ?? []) if (!(group && kind === 'follow-up')) upsert.run(kind, personId, now)
+  upsert.run(kind, personId, now)
 }
 
 /**
@@ -77,14 +87,14 @@ export function enqueueExisting(db: Db, now = Date.now(), source: string | null 
 
 /** Takes the next job that is due and may be done, including one whose worker died. One statement, so no two workers get the same. */
 export function claim(db: Db, now = Date.now(), source: string | null = null): Job | undefined {
-  // It crashed the worker every time, so stop trying.
+  // It crashed the worker every time, so stop trying, unless there is news since it started.
   db.prepare(
     `UPDATE jobs SET status = 'failed', lease = NULL, error = 'The worker stopped before finishing', updated_at = CURRENT_TIMESTAMP
-     WHERE status = 'running' AND run_at <= ? AND attempts >= ${MAX_ATTEMPTS}`,
+     WHERE status = 'running' AND run_at <= ? AND attempts >= ${MAX_ATTEMPTS} AND NOT rerun`,
   ).run(now)
   return db
     .prepare(
-      `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease = ?1, run_at = ?2, updated_at = CURRENT_TIMESTAMP
+      `UPDATE jobs SET status = 'running', attempts = CASE rerun WHEN 1 THEN 1 ELSE attempts + 1 END, rerun = 0, lease = ?1, run_at = ?2, updated_at = CURRENT_TIMESTAMP
        WHERE id = (SELECT id FROM ai_jobs WHERE status IN ('queued', 'running') AND run_at <= ?3 AND (?4 IS NULL OR person_id IN (SELECT id FROM people WHERE source = ?4)) ORDER BY run_at, id LIMIT 1)
        RETURNING id, kind, person_id AS personId, attempts, lease`,
     )
@@ -96,16 +106,22 @@ export function renew(db: Db, job: Job, now = Date.now()) {
   db.prepare('UPDATE jobs SET run_at = ? WHERE id = ? AND lease = ?').run(now + LEASE_MS, job.id, job.lease)
 }
 
-/** Marks a job done and saves its results together. Does nothing if another worker took the job over. */
+/** What a job used was paid for, also if another worker took it over or it may not go on. */
+const addUsage = (db: Db, job: Job, usage: Usage) => {
+  if (usage.tokens || usage.cost) db.prepare('UPDATE jobs SET tokens = tokens + ?, cost = cost + ? WHERE id = ?').run(usage.tokens, usage.cost, job.id)
+}
+
+/** Marks a job done and saves its results together. Only counts what it used if another worker took the job over. */
 export function finish(db: Db, job: Job, usage: Usage, save: () => void, now = Date.now()) {
   return transaction(db, () => {
+    addUsage(db, job, usage)
     const { changes } = db
       .prepare(
         `UPDATE jobs SET status = CASE rerun WHEN 1 THEN 'queued' ELSE 'done' END, rerun = 0, attempts = 0, lease = NULL,
-           run_at = ?, error = NULL, tokens = tokens + ?, cost = cost + ?, updated_at = CURRENT_TIMESTAMP
+           run_at = ?, error = NULL, updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND lease = ?`,
       )
-      .run(now, usage.tokens, usage.cost, job.id, job.lease)
+      .run(now, job.id, job.lease)
     if (changes) save()
     return changes > 0
   })
@@ -113,15 +129,18 @@ export function finish(db: Db, job: Job, usage: Usage, save: () => void, now = D
 
 /** Records an error and tries again later, up to MAX_ATTEMPTS. */
 export function fail(db: Db, job: Job, usage: Usage, error: string, now = Date.now()) {
-  const row = db
-    .prepare(
-      `UPDATE jobs SET status = CASE WHEN rerun = 1 OR attempts < ${MAX_ATTEMPTS} THEN 'queued' ELSE 'failed' END,
-         attempts = CASE rerun WHEN 1 THEN 0 ELSE attempts END, rerun = 0, lease = NULL,
-         run_at = ?, error = ?, tokens = tokens + ?, cost = cost + ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ? AND lease = ? RETURNING status`,
-    )
-    .get(now + BACKOFF_MS * 4 ** (job.attempts - 1), error.slice(0, 500), usage.tokens, usage.cost, job.id, job.lease)
-  return (row as { status: string } | undefined)?.status === 'queued'
+  return transaction(db, () => {
+    addUsage(db, job, usage)
+    const row = db
+      .prepare(
+        `UPDATE jobs SET status = CASE WHEN rerun = 1 OR attempts < ${MAX_ATTEMPTS} THEN 'queued' ELSE 'failed' END,
+           attempts = CASE rerun WHEN 1 THEN 0 ELSE attempts END, rerun = 0, lease = NULL,
+           run_at = ?, error = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND lease = ? RETURNING status`,
+      )
+      .get(now + BACKOFF_MS * 4 ** (job.attempts - 1), error.slice(0, 500), job.id, job.lease)
+    return (row as { status: string } | undefined)?.status === 'queued'
+  })
 }
 
 /** Notes which part of a job's usage is in Langfuse. See server/usage.ts. */
@@ -132,11 +151,13 @@ export function markTraced(db: Db, usage: { jobId: number; tokens: number; cost:
 
 /** Gives back a job we stopped on purpose. It doesn't count as an attempt. */
 export function release(db: Db, job: Job, usage: Usage, now = Date.now()) {
-  db.prepare(
-    `UPDATE jobs SET status = 'queued', attempts = attempts - 1, rerun = 0, lease = NULL, run_at = ?,
-       tokens = tokens + ?, cost = cost + ?, updated_at = CURRENT_TIMESTAMP
-     WHERE id = ? AND lease = ?`,
-  ).run(now, usage.tokens, usage.cost, job.id, job.lease)
+  transaction(db, () => {
+    addUsage(db, job, usage)
+    db.prepare(
+      `UPDATE jobs SET status = 'queued', attempts = attempts - 1, rerun = 0, lease = NULL, run_at = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND lease = ?`,
+    ).run(now, job.id, job.lease)
+  })
 }
 
 /** Without those a model may not work on. */

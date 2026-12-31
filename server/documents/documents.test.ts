@@ -1,11 +1,14 @@
 // @vitest-environment node
 import { createYoga } from 'graphql-yoga'
-import { beforeEach, expect, test } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '../db.ts'
 import { switchOn } from '../ai/fixtures.ts'
 import { setProps } from '../props.ts'
 import { buildSchema } from '../schema.ts'
-import { buildDocuments } from './build.ts'
+import { buildDocuments, rebuild } from './build.ts'
 import { personMarkdown } from './person.ts'
 import { estimateTokens, hideContacts, pieces } from './text.ts'
 
@@ -197,4 +200,56 @@ test('the API keeps documents in step with edits, and serves a person as Markdow
 test('token estimates err on the high side for every script', () => {
   expect(estimateTokens('hello world '.repeat(10))).toBeGreaterThan(20)
   expect(estimateTokens('こんにちは世界')).toBeGreaterThanOrEqual(5)
+})
+
+test('a new name is in all of somebody\'s chats and groups at once, and only changes theirs', () => {
+  db.exec("INSERT INTO groups (id, source, external_id, name) VALUES (1, 'telegram', 'g', 'Book club')")
+  say('We need a designer for our app. '.repeat(15), '2026-01-01T10:00:00Z')
+  say('Much later we need a developer too', '2026-06-01T10:00:00Z')
+  say('Ben has something to say as well', '2026-01-01T10:00:00Z', { person: 3 })
+  db.prepare('UPDATE messages SET group_id = 1 WHERE id IN (?, ?)').run(say('Which book is the next one', '2026-01-02T10:00:00Z'), say('A long one about whales', '2026-01-03T10:00:00Z', { person: 3 }))
+  buildDocuments(db)
+  embedAll()
+  const all = embedded().length
+  rebuild(db, 'PERSON', 2)
+  expect(embedded()).toHaveLength(all)
+  db.exec("UPDATE people SET name = 'Ada *New* Name' WHERE id = 2")
+  rebuild(db, 'PERSON', 2)
+  expect(JSON.stringify([docs(), docs('profile')])).not.toContain('Ada Example')
+  expect(docs().filter((d) => d.body.includes('**Ada New Name**'))).toHaveLength(3)
+  // Ben's chat is the only one that keeps its vector.
+  expect(embedded()).toEqual([docs().find((d) => d.title.includes('with Ben'))!.key])
+  expect(buildDocuments(db).changed).toBe(0)
+})
+
+test('others can write while documents are made, and what they wrote is in them', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-'))
+  const path = join(dir, 'brain.db')
+  const file = switchOn(openDb(path))
+  const other = openDb(path)
+  try {
+    file.exec("INSERT INTO people (id, name, source, external_id) VALUES (1, 'Ada', 't', 'a'); INSERT INTO messages (person_id, channel, body, clean_body, sent_at) VALUES (1, 't', 'x', 'We need a designer for our app', '2026-01-01')")
+    switchOn(file)
+    other.exec('PRAGMA busy_timeout = 0')
+    let wrote = 0
+    // Called for each statement, so in the middle of it.
+    const prepare = file.prepare.bind(file)
+    vi.spyOn(file, 'prepare').mockImplementation((sql: string) => {
+      if (sql.includes('FROM ai_insights') && !wrote++) other.exec("INSERT INTO messages (person_id, channel, body, clean_body, sent_at) VALUES (1, 't', 'x', 'And a developer who likes boats', '2026-01-02')")
+      return prepare(sql)
+    })
+    buildDocuments(file)
+    vi.restoreAllMocks()
+    expect(wrote).toBe(2)
+    expect(file.prepare("SELECT body FROM documents WHERE kind = 'conversation'").get()).toMatchObject({ body: expect.stringContaining('boats') })
+    // Nothing to change means nothing to wait for.
+    other.exec('BEGIN IMMEDIATE')
+    file.exec('PRAGMA busy_timeout = 0')
+    expect(buildDocuments(file)).toMatchObject({ changed: 0, removed: 0 })
+    other.exec('ROLLBACK')
+  } finally {
+    file.close()
+    other.close()
+    rmSync(dir, { recursive: true })
+  }
 })

@@ -373,7 +373,9 @@ test('marking takes effect at once: documents, vectors, jobs and what a model wr
   expect(count('vectors WHERE document_id NOT IN (SELECT id FROM documents)')).toBe(0)
   expect(count('documents WHERE insight_id = 4')).toBe(1)
   expect(db.prepare('SELECT kind, status, tokens FROM jobs WHERE person_id = ?').all(ZOE)).toEqual([{ kind: 'follow-up', status: 'done', tokens: 5 }])
-  expect(count(`jobs WHERE person_id = ${WALTER}`)).toBe(0)
+  // His wait, hidden, until his source is on again.
+  expect(count(`jobs WHERE person_id = ${WALTER} AND status <> 'queued'`)).toBe(0)
+  expect(count(`ai_jobs WHERE person_id = ${WALTER}`)).toBe(0)
   expect(db.prepare('SELECT DISTINCT origin FROM facts WHERE person_id = ?').all(ZOE)).toEqual([{ origin: 'rule' }])
   expect(count(`facts WHERE person_id = ${WALTER}`)).toBe(1)
   expect(count(`messages WHERE person_id = ${ZOE}`)).toBe(3)
@@ -593,14 +595,15 @@ test('agents: the client itself does not try again with what was taken away', as
   expect(sent).toHaveLength(1)
 }, 20_000)
 
-test('waiting jobs are dropped, and none are added for someone private', () => {
+test('waiting jobs are dropped or put on hold, and none are added for someone private', () => {
   enqueueExisting(db)
   hide()
   enqueueFor(db, ZOE, 'need')
   enqueueFor(db, WALTER, 'need')
   enqueueExisting(db)
   // However it got there.
-  db.exec(`INSERT INTO jobs (kind, person_id, run_at) VALUES ('matchmaker', ${ZOE}, 0), ('matchmaker', ${WALTER}, 0)`)
+  db.exec(`INSERT INTO jobs (kind, person_id, run_at) VALUES ('matchmaker', ${ZOE}, 0)`)
+  expect(count(`jobs WHERE person_id = ${WALTER} AND kind = 'matchmaker' AND status = 'queued'`)).toBe(1)
   const people = new Set<number>()
   for (let job; (job = claim(db)); ) {
     people.add(job.personId)
@@ -979,7 +982,9 @@ const IN_018 = ['ai_notes', 'ai_note_people', 'ai_documents', 'ai_events', 'note
 
 /** What 020 adds or replaces. Its own tests are in ingest/accounts.test.ts. */
 const IN_020 = ['ai_accounts', 'ai_person_accounts', 'notes_au']
-const olderThan18 = (s: Record<string, unknown>) => ![...IN_018, ...IN_020].includes(String(s.name))
+/** The same for 024, tested in agents/queue.test.ts. */
+const IN_024 = ['ai_sources_off', 'extract_failures_edited']
+const olderThan18 = (s: Record<string, unknown>) => ![...IN_018, ...IN_020, ...IN_024].includes(String(s.name))
 const withoutAccount = ({ account_id: _, ...row }: Record<string, unknown>) => row
 
 test('the migration for Notion runs on a database that has all the others, and leaves every view, trigger and choice as it was', () => {

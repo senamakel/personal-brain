@@ -110,6 +110,10 @@ docker compose run --rm worker --once --limit 10   # PAID pilot, 10 jobs
 docker compose run --rm worker --once              # PAID all jobs, roughly $0.0003 each. Finds the insights
 ```
 
+`ingest` stops at once if the key, the credit or the model is wrong: fix that and run it again. A message that the model refuses or can't answer
+properly is left out and reported as failed. A run tries it again after a day, then after a week, and after that only if it is edited or `LLM_MODEL` changes. Don't
+run `ingest` again and again for those: it changes nothing.
+
 ## 4. Check
 
 ```sh
@@ -118,6 +122,8 @@ curl -s http://127.0.0.1:4000/graphql -H 'content-type: application/json' -d '{"
 
 Every imported source is `active`, and nothing is `pending` in the stages you ran in full, except that new insights can leave a few
 documents for `embed`. Tell the user the totals and what was spent, and show them **Sources**, **Insights** and **Usage** in the dashboard.
+
+Messages the model could not read also stay `pending`, in `extract`. They are tried again later by themselves.
 
 ## 5. Import again later
 

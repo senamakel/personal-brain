@@ -4,15 +4,19 @@ import { contactWith } from '../events.ts'
 import { freshnessSql } from '../fresh.ts'
 import type { Embedder } from '../documents/client.ts'
 import { notesAbout } from '../documents/notes.ts'
-import { hideNames } from '../ai/access.ts'
+import { deep, hideNames } from '../ai/access.ts'
 import { embedQuery, searchDocuments } from '../documents/search.ts'
+import { cleaned, hideContacts, label, safe } from '../documents/text.ts'
 import { NO_TRACE, type Trace } from '../tracing.ts'
 import { isPrivate, parseProps } from '../props.ts'
 import { counts } from './insights.ts'
 import { isPlanted } from './planted.ts'
 import { iWroteTo, worthMatching, type AgentName, type Usage } from './queue.ts'
 
-/** What the agents may read: only the ai_ views, see ../ai/access.ts. Always clean_body, never the raw body, never contact details, and nothing from another source than the person's. */
+/**
+ * What the agents may read: only the ai_ views, see ../ai/access.ts. Always clean_body, never the raw body, and nothing from another source than the
+ * person's. Never contact details or planted orders: messages go through `safe`, and names, which others choose for themselves, through `label`.
+ */
 const MESSAGES = `SELECT m.id, m.person_id AS personId, p.name, m.from_me AS fromMe, m.sent_at AS sentAt, m.clean_body AS text, g.name AS groupName, ${accountLabel('m.account_id')} AS account
   FROM ai_messages m JOIN ai_people p ON p.id = m.person_id LEFT JOIN ai_groups g ON g.id = m.group_id`
 const READABLE = `m.channel = p.source AND m.clean_body IS NOT NULL AND m.clean_body <> '' AND NOT (p.source = 'manual' AND p.external_id IS 'me')`
@@ -43,19 +47,19 @@ const showMessage = (m: MessageRow, today: Date, maxChars = 800): Shown => ({
   message_id: m.id,
   date: m.sentAt.slice(0, 10),
   days_ago: daysAgo(m.sentAt, today),
-  ...(m.groupName === null ? { chat_with: { person_id: m.personId, name: m.name } } : { person_id: m.personId, written_to_a_group: m.groupName }),
+  ...(m.groupName === null ? { chat_with: { person_id: m.personId, name: label(m.name) } } : { person_id: m.personId, written_to_a_group: label(m.groupName) }),
   ...(m.account !== null && { through_account: m.account }),
-  written_by: m.fromMe ? 'the user' : m.name,
-  text: isPlanted(m.text) ? '[hidden]' : cut(m.text, maxChars),
+  written_by: m.fromMe ? 'the user' : label(m.name),
+  text: cut(safe(m.text), maxChars),
 })
 const trusted = (f: FactRow) => !isPlanted(f.text ?? '')
 const showFact = (f: FactRow, today: Date) => ({
   person_id: f.personId,
-  name: f.name,
+  name: label(f.name),
   kind: f.kind,
-  value: f.value,
+  value: safe(f.value),
   message_id: f.messageId,
-  ...(f.groupName !== null && { said_in_a_group: f.groupName }),
+  ...(f.groupName !== null && { said_in_a_group: label(f.groupName) }),
   days_ago: daysAgo(f.sentAt, today),
 })
 
@@ -79,7 +83,7 @@ export function searchFacts(db: Db, today: Date, options: { words: string; scope
        ORDER BY hits * ${freshnessSql('kind', 'sentAt', '?6')} DESC, sentAt DESC LIMIT ?4`,
     )
     .all(JSON.stringify(stems(words)), kinds?.length ? JSON.stringify(kinds) : null, not ?? null, limit, scope, today.toISOString())
-  return (rows as FactRow[]).filter(trusted).map((f) => ({ ...showFact(f, today), message: cut(f.text ?? '', 300) }))
+  return (rows as FactRow[]).filter(trusted).map((f) => ({ ...showFact(f, today), message: cut(safe(f.text ?? ''), 300) }))
 }
 
 /** Messages matching any of the words, best matches first. With a person, only the chat with them. */
@@ -131,7 +135,7 @@ export function readMessages(db: Db, today: Date, ids: number[], maxChars = 4_00
 export function readPerson(db: Db, today: Date, id: number, { maxMessages = PROFILE_MESSAGES, groups = false } = {}) {
   const person = db
     .prepare("SELECT id AS person_id, name, role, company FROM ai_people WHERE id = ? AND NOT (source = 'manual' AND external_id IS 'me')")
-    .get(id)
+    .get(id) as { person_id: number; name: string; role: string | null; company: string | null } | undefined
   if (!person) return null
   const facts = db.prepare(`${FACTS} AND f.person_id = ? ${groups ? '' : 'AND m.group_id IS NULL'} ORDER BY m.sent_at DESC LIMIT 40`).all(id) as FactRow[]
   const total = db.prepare(`SELECT count(*) AS n FROM ai_messages m JOIN ai_people p ON p.id = m.person_id WHERE m.person_id = ? AND m.group_id IS NULL AND ${READABLE}`).get(id) as { n: number }
@@ -150,7 +154,10 @@ export function readPerson(db: Db, today: Date, id: number, { maxMessages = PROF
   const met = contactWith(db, id, today)
   const notes = notesAbout(db, id, 3, 500).map(({ note_id: _, ...n }) => n)
   return {
-    ...person,
+    person_id: person.person_id,
+    name: label(person.name),
+    role: person.role && label(person.role),
+    company: person.company && label(person.company),
     facts: facts.filter(trusted).map((f) => showFact(f, today)).map(({ person_id: _, name: __, ...f }) => f),
     // Only for those it is true of, so that everyone else reads as before.
     ...(met && { meetings_and_calls: { meetings: met.meetings, calls: met.calls, ...(met.last && { last_date: met.last, days_ago: daysAgo(met.last, today) }), ...(met.next && { next_meeting: met.next }), ...(met.titles && { titles: met.titles }) } }),
@@ -166,7 +173,7 @@ export function readPerson(db: Db, today: Date, id: number, { maxMessages = PROF
  * that involve someone from another source.
  */
 export const readInsights = (db: Db, personIds: number[], agent: AgentName, before = '') =>
-  db
+  (db
     .prepare(
       `SELECT title, body, substr(created_at, 1, 10) AS created FROM ai_insights AS insights WHERE id IN
          (SELECT insight_id FROM insight_people WHERE person_id IN (SELECT value FROM json_each(?1)))
@@ -175,7 +182,7 @@ export const readInsights = (db: Db, personIds: number[], agent: AgentName, befo
              AND p.source NOT IN (SELECT source FROM people WHERE id IN (SELECT value FROM json_each(?1))))
        ORDER BY id DESC LIMIT 20`,
     )
-    .all(JSON.stringify(personIds), agent, before)
+    .all(JSON.stringify(personIds), agent, before) as { title: string; body: string; created: string }[]).map((i) => ({ ...i, title: label(i.title), body: cleaned(i.body) }))
 
 export const haveIWrittenTo = (db: Db, person: number) =>
   Boolean((db.prepare(`SELECT ${iWroteTo('?1')} AS yes`).get(person) as { yes: number }).yes)
@@ -201,7 +208,7 @@ export function readWorld(db: Db) {
     // The note's own fields last, so a property called "title" can't replace them.
     // Links are for you: a model can't open them, and they would take the place of other notes.
     const told = Object.fromEntries(Object.entries(props).filter(([, value]) => !(typeof value === 'string' && /^https?:\/\/\S+$/.test(value))))
-    const note = { ...told, kind, title, ...(body && { body: cut(body, 1_000) }) }
+    const note = deep({ ...told, kind, title, ...(body && { body: cut(hideContacts(body), 1_000) }) }, hideContacts)
     const length = JSON.stringify(note).length
     // One huge note shouldn't push out the others.
     if (size + length > WORLD_CHARS) continue

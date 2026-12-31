@@ -235,7 +235,7 @@ test('pnpm embed: a dry run sends nothing, then it embeds and can be continued',
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const run = (...args: string[]) =>
     new Promise<{ code: number | null; output: string }>((resolve) => {
-      const env = { PATH: process.env.PATH, BRAIN_DB: join(dir, 'brain.db'), EMBED_MODEL: 'fake', EMBED_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` }
+      const env = { PATH: process.env.PATH, BRAIN_DB: join(dir, 'brain.db'), SUPERBRAIN_CONFIG: join(dir, 'config.json'), EMBED_MODEL: 'fake', EMBED_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` }
       const child = spawn(process.execPath, [fileURLToPath(new URL('./cli.ts', import.meta.url)), ...args], { env })
       let output = ''
       child.stdout.on('data', (d) => (output += d))
@@ -258,3 +258,50 @@ test('pnpm embed: a dry run sends nothing, then it embeds and can be continued',
     rmSync(dir, { recursive: true })
   }
 }, 20_000)
+
+const refuse = (status: number, message: string, metadata?: object) => Response.json({ error: { message, metadata } }, { status })
+
+test('a flagged text only loses its own vector, a spent budget or unknown model stops everything', async () => {
+  for (let i = 0; i < 9; i++) add(`text ${i}`)
+  const bad = add('flagged text')
+  answer = (input) => (input.some((t) => t.includes('flagged')) ? refuse(403, 'Your input was flagged', { reasons: ['x'] }) : reply(input))
+  expect(await embedDocuments(db, embedder())).toMatchObject({ saved: 9, failed: 1, remaining: 1 })
+  expect(vectors().map((v) => v.id)).not.toContain(bad)
+  for (const [status, message] of [[403, 'Budget limit exceeded'], [400, 'x is not a valid model ID'], [404, 'Nobody has it']] as const) {
+    requests = []
+    answer = () => refuse(status, message)
+    for (let i = 0; i < 200; i++) add(`${message} ${i}`)
+    expect((await embedDocuments(db, embedder(), { concurrency: 1 })).saved).toBe(0)
+    expect(requests).toHaveLength(1)
+  }
+})
+
+test('vectors that arrive while something else writes are saved, not paid for again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-'))
+  const file = switchOn(openDb(join(dir, 'brain.db')))
+  const other = openDb(join(dir, 'brain.db'))
+  try {
+    add('one', { db: file })
+    switchOn(file)
+    file.exec('PRAGMA busy_timeout = 0')
+    answer = (input) => {
+      other.exec('BEGIN IMMEDIATE')
+      setTimeout(() => other.exec('COMMIT'), 400)
+      return reply(input)
+    }
+    expect(await embedDocuments(file, embedder())).toMatchObject({ saved: 1, failed: 0, skipped: 0, remaining: 0 })
+    expect(requests).toHaveLength(1)
+  } finally {
+    file.close()
+    other.close()
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a word nobody ever wrote does not hide the others', () => {
+  const id = add('Marisol knows about pottery')
+  for (let i = 0; i < 40; i++) add(`filler text ${i}`)
+  const found = (query: string) => searchDocuments(db, { query }, embedder(), new Float32Array([1, 0, 0])).map((h) => h.id)
+  expect(found('Marisol kubernetes')).toEqual([id])
+  expect(found('kubernetes')).toEqual([])
+})
