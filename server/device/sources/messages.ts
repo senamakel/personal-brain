@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { toBatch, type RawChat, type RawMessage } from '../chats.ts'
 import { toHandle } from '../people.ts'
-import { DeviceError, openCopy, requireColumns, type Copy } from '../snapshot.ts'
+import { columnsOf, DeviceError, openCopy, requireColumns, type Copy } from '../snapshot.ts'
 import { fromApple, type DeviceSource, type ReadOptions } from '../types.ts'
 
 const FILE = 'Library/Messages/chat.db'
@@ -47,6 +47,11 @@ function* messages(db: Copy['db'], options: ReadOptions, skipped: Record<string,
   const key = (r: { style: number; chat: string; identifier: string }) => (r.style === GROUP ? r.chat : toHandle(r.identifier, options.country) ?? r.identifier)
   const answered = new Set(rows.filter((r) => r.fromMe && r.style !== GROUP).map(key))
   const chats = new Map<string, RawChat>()
+  // Who is in a group. You are not on the list.
+  const members = new Map<string, Set<string>>()
+  if (['chat_id', 'handle_id'].every((c) => columnsOf(db, 'chat_handle_join').includes(c)))
+    for (const m of db.prepare(`SELECT c.guid AS chat, h.id AS handle FROM chat_handle_join j JOIN chat c ON c.ROWID = j.chat_id JOIN handle h ON h.ROWID = j.handle_id WHERE c.style = ${GROUP}`).all() as { chat: string; handle: string }[])
+      members.set(m.chat, (members.get(m.chat) ?? new Set()).add(toHandle(m.handle, options.country) ?? m.handle))
   const seen = new Set<string>()
   let unreadable = 0
   let read = 0
@@ -70,7 +75,7 @@ function* messages(db: Copy['db'], options: ReadOptions, skipped: Record<string,
         count(text === undefined && r.rich ? 'text that could not be read' : 'no text (media, calls)')
         continue
       }
-      if (!chats.has(id)) chats.set(id, { id, group, handle, name: r.name || null })
+      if (!chats.has(id)) chats.set(id, { id, group, handle, name: r.name || null, ...(group && members.has(id) && { memberCount: members.get(id)!.size + 1, members: [...members.get(id)!] }) })
       yield { id: r.guid, chat: chats.get(id)!, fromMe: r.fromMe === 1, sender: r.sender ? toHandle(r.sender, options.country) : undefined, body, sentAt: fromApple(r.at) }
     }
   }
