@@ -433,6 +433,21 @@ test('an answer that was paid for waits for the database instead of being lost',
   expect(status()).toBe('stopped')
 })
 
+test('an answer that is stored stays, also if showing it goes wrong', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  turns = [{ call: [['suggest_note', { kind: 'task', title: 'Call Ada' }]] }, { say: 'Please confirm.' }]
+  const prepare = db.prepare.bind(db)
+  const status = () => prepare("SELECT status FROM chat_messages WHERE role = 'assistant'").get()?.status
+  vi.spyOn(db, 'prepare').mockImplementation((sql) => {
+    if (status() === 'done' && sql.includes('FROM chat_changes')) throw new Error('broken')
+    return prepare(sql)
+  })
+  const { end } = await ask('Remind me')
+  expect(end.note).toContain('is stored')
+  vi.restoreAllMocks()
+  expect(prepare("SELECT status, parts, cost FROM chat_messages JOIN chat_usage u ON u.id = usage_id WHERE role = 'assistant'").get()).toMatchObject({ status: 'done', cost: 0.002, parts: expect.stringContaining('Please confirm.') })
+})
+
 test('a broken model setup is answered, not thrown out of the server', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   api = await serve({ model: () => { throw new Error('SECRET') } })

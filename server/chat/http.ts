@@ -85,6 +85,7 @@ export function chatHandler(db: Db, options: { model?: () => BaseChatModel | nul
     res.on('close', () => stop.abort())
     res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
     const send = (event: object) => void (res.destroyed || res.write(`${JSON.stringify(event)}\n`))
+    let stored = false
     try {
       send({ type: 'start', chatId: ids.chatId, title: findChat(db, ids.chatId)!.title, questionId: ids.questionId, answerId: ids.answerId })
       const trace = startTrace('chat', { stage: 'chat', source: 'chat', chatUsageId: ids.usageId })
@@ -95,11 +96,14 @@ export function chatHandler(db: Db, options: { model?: () => BaseChatModel | nul
       trace.end(result.status === 'failed' ? result.note : undefined)
       // It was paid for, so it waits for an import that is writing.
       await whenFree(() => saveAnswer(db, ids, result))
+      stored = true
       const { status, note, cost } = result
       send({ type: 'end', parts: showParts(db, result.parts), status, note, cost })
     } catch (err) {
       // Not the model: something here is broken. The answer must not stay "running".
       console.error(err)
+      // It is there, and must not be replaced by an empty one.
+      if (stored) return send({ type: 'end', parts: [], status: 'failed', note: 'Your answer is stored, but could not be shown. Load this page again.', cost: 0 })
       const note = isBusy(err) ? BUSY : 'Something went wrong here. The log says what.'
       send({ type: 'end', parts: [], status: 'failed', note, cost: 0 })
       await whenFree(() => saveAnswer(db, ids, { parts: [], status: 'failed', note, tokens: 0, cost: 0 }))
