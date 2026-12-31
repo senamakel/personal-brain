@@ -1,5 +1,6 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { Plus, X } from 'lucide-react'
+import { create } from 'zustand'
 import { CARD, LINK, Note, PageHeader, Scroll, Panel, ROW } from '@/components/panel'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceLabel } from '@/components/source-icon'
@@ -20,12 +21,43 @@ const KINDS = [
 ]
 const isMainKind = (kind: string) => KINDS.some((k) => k.kind === kind)
 
+/**
+ * The notes being edited, by id, with what is typed and not saved yet. A field nobody touched isn't in here and shows what is
+ * stored. Not in the editor itself, which is made anew whenever its panel moves to another column, such as when a phone is turned.
+ */
+type Draft = { title?: string; body?: string; /** Where the keyboard is */ field: 'title' | 'body' }
+const useDrafts = create<Record<string, Draft>>()(() => ({}))
+const edit = (id: string, change: Partial<Draft>) => useDrafts.setState((s) => ({ [id]: { ...(s[id] ?? { field: 'title' }), ...change } }))
+const close = (id: string) => useDrafts.setState(({ [id]: _, ...others }) => others, true)
+
+/** Saves only what was changed, or it would undo what was written elsewhere since. True if nothing is left to save. */
+async function save(id: string) {
+  const { notes, updateNote } = useBrain.getState()
+  const [draft, note] = [useDrafts.getState()[id], notes.find((n) => n.id === id)]
+  if (!draft || !note) return true
+  const { title, body } = draft
+  const split = !title?.trim() || title === note.title ? { title: note.title, tags: [] } : splitTags(title)
+  const input = { ...(split.title !== note.title && { title: split.title }), ...(body !== undefined && body !== note.body && { body }) }
+  // Without its tags at once, so that they aren't added twice.
+  if (title !== undefined) edit(id, { title: split.title })
+  const saved = (!Object.keys(input).length && !split.tags.length) || (await updateNote(id, input, split.tags))
+  const now = useDrafts.getState()[id]
+  // Whatever was typed meanwhile stays as it is.
+  if (now) edit(id, { ...(now.title === split.title && { title: saved ? undefined : title }), ...(saved && now.body === body && { body: undefined }) })
+  return saved
+}
+
 /** About how many notes fit in the height of a panel's title and edges */
 const HEADER_ROWS = 2
 
 /** What you are working on now. */
 export function World() {
   const notes = useBrain((s) => s.notes)
+  const load = useBrain((s) => s.load)
+  // The agents and other tabs can write here too.
+  useEffect(() => void load(), [load])
+  // Leaving with the Back button takes the focus out of no field. What can't be saved is still there when you come back.
+  useEffect(() => () => Object.keys(useDrafts.getState()).forEach((id) => void save(id).then((saved) => saved && close(id))), [])
   const [kind, setKind] = useState('task')
   const field = useRef<HTMLInputElement>(null)
   const open = notes.filter((n) => !n.done)
@@ -153,12 +185,12 @@ function AddNote({ kind, setKind, field }: AddProps) {
 
 function NoteRow({ note }: { note: NoteType }) {
   const updateNote = useBrain((s) => s.updateNote)
-  const [editing, setEditing] = useState(false)
+  const editing = useDrafts((s) => note.id in s)
   const row = useRef<HTMLLIElement>(null)
   const tags = tagsOf(note.props)
 
-  const close = () => {
-    setEditing(false)
+  const onClose = () => {
+    close(note.id)
     // Closing removes the focused field, so hand the keyboard back to the row.
     requestAnimationFrame(() => row.current?.querySelector<HTMLElement>('[data-open]')?.focus())
   }
@@ -176,9 +208,9 @@ function NoteRow({ note }: { note: NoteType }) {
         className={cn('mt-2.5 size-4 shrink-0 accent-foreground focus-visible:outline-2 focus-visible:outline-ring', editing && 'mt-2')}
       />
       {editing ? (
-        <NoteEditor note={note} onClose={close} />
+        <NoteEditor note={note} onClose={onClose} />
       ) : (
-        <button data-open type="button" aria-expanded={false} className={cn(ROW, 'min-w-0 flex-1 px-1.5 py-2 text-left text-sm')} onClick={() => setEditing(true)}>
+        <button data-open type="button" aria-expanded={false} className={cn(ROW, 'min-w-0 flex-1 px-1.5 py-2 text-left text-sm')} onClick={() => edit(note.id, {})}>
           <span className={cn('block break-words', note.done && 'line-through')}>{note.title}</span>
           {note.body && <span className="line-clamp-2 break-words whitespace-pre-line text-muted-foreground">{note.body}</span>}
           {(tags.length > 0 || !(isMainKind(note.kind) || note.kind === 'note')) && (
@@ -197,29 +229,26 @@ function NoteRow({ note }: { note: NoteType }) {
 
 /** Saves when you leave a field, so closing or switching away never loses text. */
 function NoteEditor({ note, onClose }: { note: NoteType; onClose: () => void }) {
-  const updateNote = useBrain((s) => s.updateNote)
+  const { id } = note
   const deleteNote = useBrain((s) => s.deleteNote)
-  const [title, setTitle] = useState(note.title)
-  const [body, setBody] = useState(note.body)
+  const draft = useDrafts((s) => s[id])
   const [sure, setSure] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const field = box.current!.querySelector<HTMLInputElement | HTMLTextAreaElement>(draft?.field === 'body' ? 'textarea' : 'input')!
+    field.focus()
+    field.setSelectionRange(field.value.length, field.value.length)
+  }, [])
 
-  const save = async () => {
-    const split = title === note.title || !title.trim() ? { title: note.title, tags: [] } : splitTags(title)
-    setTitle(split.title)
-    if (split.title === note.title && body === note.body && !split.tags.length) return true
-    const saved = await updateNote(note.id, { title: split.title, body }, split.tags)
-    if (!saved) setTitle(title)
-    return saved
-  }
   const saveAndClose = async () => {
-    if (await save()) onClose()
+    if (await save(id)) onClose()
   }
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') void saveAndClose()
   }
 
   return (
-    <div role="group" aria-label={`Edit ${note.title}`} className="flex min-w-0 flex-1 flex-col gap-2" onKeyDown={onKeyDown}>
+    <div ref={box} role="group" aria-label={`Edit ${note.title}`} className="flex min-w-0 flex-1 flex-col gap-2" onKeyDown={onKeyDown}>
       <form
         className="flex gap-1"
         onSubmit={(e) => {
@@ -227,18 +256,19 @@ function NoteEditor({ note, onClose }: { note: NoteType; onClose: () => void }) 
           void saveAndClose()
         }}
       >
-        <Input autoFocus aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => void save()} />
+        <Input aria-label="Title" value={draft?.title ?? note.title} onFocus={() => edit(id, { field: 'title' })} onChange={(e) => edit(id, { title: e.target.value })} onBlur={() => void save(id)} />
         <Button type="submit" variant="ghost" size="icon" aria-label="Save and close">
-          <X className="text-remove" />
+          <X />
         </Button>
       </form>
       <textarea
         aria-label="Details"
         placeholder="Details"
         rows={3}
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        onBlur={() => void save()}
+        value={draft?.body ?? note.body}
+        onFocus={() => edit(id, { field: 'body' })}
+        onChange={(e) => edit(id, { body: e.target.value })}
+        onBlur={() => void save(id)}
         className="field-sizing-content max-h-60 min-h-16 w-full border border-input bg-input/30 px-2.5 py-1.5 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
       />
       <PropsEditor on="NOTE" id={note.id} props={note.props} name={note.title} />
@@ -249,7 +279,7 @@ function NoteEditor({ note, onClose }: { note: NoteType; onClose: () => void }) 
         onBlur={() => setSure(false)}
         onClick={async () => {
           if (!sure) return setSure(true)
-          await deleteNote(note.id)
+          if (await deleteNote(id)) close(id)
         }}
       >
         {sure ? 'Delete for good?' : 'Delete'}
