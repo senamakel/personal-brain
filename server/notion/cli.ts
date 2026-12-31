@@ -28,7 +28,7 @@ const PREFIX = 'NOTION_TOKEN'
 export function tokenOf(env: NodeJS.ProcessEnv, name?: string) {
   const saved = Object.keys(env).filter((k) => (k === PREFIX || k.startsWith(`${PREFIX}_`)) && env[k]?.trim())
   const names = saved.filter((k) => k !== PREFIX).map((k) => k.slice(PREFIX.length + 1).toLowerCase())
-  if (!saved.length) throw new DeviceError('Put the token of your Notion integration on the Settings page of the dashboard first, or into .env as NOTION_TOKEN. How to get one: docs/notion.md')
+  if (!saved.length) throw new DeviceError('Put the token of your Notion integration into the dashboard first, under Sources, Keys for Notion and Slack, or into .env as NOTION_TOKEN. How to get one: docs/notion.md')
   const wanted = name ? `${PREFIX}_${name.toUpperCase()}` : saved.includes(PREFIX) ? PREFIX : saved.length === 1 ? saved[0] : undefined
   if (!wanted || !saved.includes(wanted)) throw new DeviceError(`${name ? 'There is no token with that name' : 'There are several Notion tokens'}. Say which one with --token: ${names.join(', ') || 'there is only the one without a name'}`)
   return env[wanted]!.trim()

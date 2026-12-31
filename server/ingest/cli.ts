@@ -8,6 +8,7 @@ import { nameAccounts, renameAccount } from '../accounts.ts'
 import { updateDocuments } from '../documents/update.ts'
 import { llmConfig } from '../llm-config.ts'
 import { flushOnSignal, flushTraces, startTracing, tracingProblem } from '../tracing.ts'
+import { recordUsage } from '../usage-log.ts'
 import { createExtractor } from './llm.ts'
 import { estimateLlm, runLlm, runRules } from './pipeline.ts'
 import { importFile } from './record.ts'
@@ -104,6 +105,7 @@ async function main() {
   const untraced = await tracingProblem()
   if (untraced) console.log(untraced)
   startTracing({ quiet: true })
+  recordUsage(db)
   flushOnSignal()
   const llm = await runLlm(db, extractor, {
     source,

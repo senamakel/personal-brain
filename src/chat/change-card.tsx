@@ -17,7 +17,7 @@ export function ChangeCard({ change }: { change: Change }) {
   }
   const pending = change.status === 'pending'
   return (
-    <section aria-label={`Suggested change: ${change.title}`} className="flex flex-col gap-2 border border-white/15 bg-card p-3">
+    <section aria-label={`Suggested change: ${change.title}`} className="flex flex-col gap-2 rounded-xl border border-star/15 bg-card p-3">
       <h3 className="font-medium break-words">{change.title}</h3>
       {change.details.map((d, i) => (
         <p key={i} className="break-words whitespace-pre-line text-muted-foreground">

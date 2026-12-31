@@ -6,11 +6,11 @@ import { cn } from '@/lib/utils'
 export const Switch = ({ className, ...props }: ComponentProps<typeof Radix.Root>) => (
   <Radix.Root
     className={cn(
-      'inline-flex h-5 w-9 shrink-0 items-center border border-white/30 p-0.5 transition-colors hover:border-foreground/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 data-[state=checked]:justify-end data-[state=checked]:border-foreground data-[state=checked]:bg-foreground',
+      'inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-input p-0.5 transition-colors hover:border-foreground/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 data-[state=checked]:justify-end data-[state=checked]:border-star data-[state=checked]:bg-star',
       className,
     )}
     {...props}
   >
-    <Radix.Thumb className="h-full w-3.5 bg-muted-foreground data-[state=checked]:bg-background" />
+    <Radix.Thumb className="aspect-square h-full rounded-full bg-muted-foreground data-[state=checked]:bg-background" />
   </Radix.Root>
 )

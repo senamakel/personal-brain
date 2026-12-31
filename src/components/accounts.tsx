@@ -24,9 +24,9 @@ const imported = (a: Account) => (a.lastImportAt ? `Imported ${ago(a.lastImportA
 
 /** Under a source with several, in Pipelines. One account is in the header instead. */
 export const AccountProgress = ({ accounts }: { accounts: Account[] }) => (
-  <ul aria-label="Accounts" className="border-t border-white/[0.07] px-4 py-1.5 text-xs text-muted-foreground md:px-5">
+  <ul aria-label="Accounts" className="border-t border-border px-4 py-1.5 text-xs text-muted-foreground md:px-5">
     {accounts.map((a) => (
-      <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-white/5 py-1.5 first:border-t-0">
+      <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-border py-1.5 first:border-t-0">
         <span className="min-w-0 basis-full truncate text-foreground sm:basis-52" title={a.handle ?? undefined}>{a.label}</span>
         <span className="min-w-0 sm:basis-56">{contents(a)}</span>
         {a.messages > 0 && (
@@ -49,10 +49,10 @@ export function Accounts({ source, name, accounts, unnamedGoogle, add }: { sourc
   // The one address book of this Mac is no choice.
   if (!add && accounts.length < 2) return null
   return (
-    <div className="border-t border-white/[0.07] px-4 text-xs text-muted-foreground">
+    <div className="border-t border-border px-4 text-xs text-muted-foreground">
       <ul aria-label={`Accounts of ${name}`}>
         {accounts.map((a) => (
-          <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/5 py-2 first:border-t-0">
+          <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border py-2 first:border-t-0">
             <AccountName account={a} />
             {accounts.length > 1 && (
               <a href={hrefTo('people', { account: a.id })} onClick={() => setScope(source)} className={LINK}>{contents(a)}</a>
@@ -63,7 +63,7 @@ export function Accounts({ source, name, accounts, unnamedGoogle, add }: { sourc
         ))}
       </ul>
       {add && (
-        <details className="group border-t border-white/5">
+        <details className="group border-t border-border">
           <summary className="flex cursor-pointer list-none items-center gap-2 py-2.5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden className="size-3 group-open:rotate-90" />
             Add another account

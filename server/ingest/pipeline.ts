@@ -357,7 +357,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
       }))
       const { source, groupId } = chunk[0]
       const personId = groupId === null ? chunk[0].personId : undefined
-      const trace = startTrace('fact-extractor', { stage: 'extract', source, personId })
+      const trace = startTrace('fact-extractor', { stage: 'extract', source, personId, items: chunk.length })
       try {
         const { facts, tokens, cost } = await checkedBy(check, () => extractor.extract(lines, trace))
         trace.end()

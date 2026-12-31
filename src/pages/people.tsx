@@ -3,12 +3,14 @@ import { ArrowDown, Lock } from 'lucide-react'
 import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
 import { Answer, CARD, Chip, FIT, HEAD, Note, PageHeader, Scroll } from '@/components/panel'
 import { OpenInLink } from '@/components/open-in'
-import { Initials, PersonLink } from '@/components/person'
+import { Orbit } from '@/components/orbit'
+import { PersonLink } from '@/components/person'
 import { moveTick, PrivacyResult, SelectionBar, useSelection } from '@/components/privacy-review'
 import { SourceIcon, SourceLabel, sourceName } from '@/components/source-icon'
 import type { Account, Contact, NameCount, OpenIn, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
 import { ago, isoOf, jobOf, plural, toDate } from '@/lib/format'
+import { ringOf } from '@/lib/orbit'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -75,7 +77,7 @@ export function People() {
 
   return (
     <>
-      <PageHeader title="People">Everyone your sources know about. Open someone to see what the brain knows and to add tags, or tick people to keep them away from AI.</PageHeader>
+      <PageHeader title="Everyone">Everybody from your apps. Click somebody to see what you know about them. Tick people to keep them away from your AI.</PageHeader>
       <div className="flex flex-wrap items-center gap-2">
         <FilterInput label="Name, company, role or #tag" />
         <select aria-label="Source" className={SELECT} value={scope ?? ''} onChange={(e) => setScope(e.target.value || null)}>
@@ -141,7 +143,7 @@ export function People() {
                         </th>
                         {heading('NAME', 'Name', 'md:w-[34%]')}
                         <th scope="col" className="hidden px-2 py-2.5 font-medium lg:table-cell">Tags</th>
-                        {heading('MESSAGES', 'Messages', 'w-24 text-right')}
+                        {heading('MESSAGES', 'Messages', 'w-24 text-right max-sm:hidden')}
                         {heading('RECENT', 'Last contact', 'w-28 pr-4 md:w-44 md:pl-6')}
                         <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium md:table-cell">Source</th>
                       </tr>
@@ -149,7 +151,7 @@ export function People() {
                     <tbody>
                       {people.map((p, index) => (
                         // The link covers its whole row.
-                        <tr key={p.id} className="relative border-t border-white/[0.05] transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
+                        <tr key={p.id} className="relative border-t border-border transition-colors first:border-t-0 focus-within:bg-star/[0.04] hover:bg-star/[0.04]">
                           <td className="relative z-10 pl-4 md:pl-5">
                             {!p.isMe && (
                               // The label makes the whole cell a target.
@@ -167,7 +169,7 @@ export function People() {
                           </td>
                           <td className="p-2">
                             <PersonLink id={p.id} className="flex items-center gap-3 after:absolute after:inset-0">
-                              <Initials name={p.name} className="max-sm:hidden" />
+                              <Orbit id={p.id} ring={ringOf(p)} className="max-sm:size-8" />
                               <span className="min-w-0">
                                 <span className="flex items-center gap-1.5 font-medium">
                                   <span className="truncate">{p.name}</span>
@@ -180,13 +182,13 @@ export function People() {
                           <td className="hidden px-2 lg:table-cell">
                             <span className="flex max-h-6 flex-wrap gap-1.5 overflow-hidden">
                               {p.tags.map((t) => (
-                                <span key={t} className="max-w-32 truncate bg-white/10 px-2 py-0.5 text-xs">
+                                <span key={t} className="max-w-32 truncate rounded-sm bg-star/10 px-2 py-0.5 text-xs">
                                   #{t}
                                 </span>
                               ))}
                             </span>
                           </td>
-                          <td className={cn('px-2 text-right tabular-nums', !p.messageCount && 'text-muted-foreground')}>{p.messageCount.toLocaleString('en')}</td>
+                          <td className={cn('px-2 text-right tabular-nums max-sm:hidden', !p.messageCount && 'text-muted-foreground')}>{p.messageCount.toLocaleString('en')}</td>
                           <td className="pr-4 pl-2 md:pl-6">
                             {p.lastContactAt && (
                               <time dateTime={isoOf(p.lastContactAt)} title={isoOf(p.lastContactAt) && toDate(p.lastContactAt).toLocaleString('en')} className="block">

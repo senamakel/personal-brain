@@ -1,7 +1,7 @@
 # Connect Claude, or another assistant
 
 Superbrain has an MCP server, through which an assistant such as Claude Code or Claude Desktop looks things up in your brain. It only
-reads. It is **off** until you turn it on, on the **MCP** page of the dashboard, and then nobody gets an answer without a key that you made there.
+reads. It is **off** until you turn it on, under **Settings, Assistants** in the dashboard, and then nobody gets an answer without a key that you made there.
 
 - *What did Ada and I last talk about?*
 - *Who do I know that could review this contract?*
@@ -10,7 +10,7 @@ reads. It is **off** until you turn it on, on the **MCP** page of the dashboard,
 ## Setting it up
 
 1. It starts with `pnpm stack`. Without Docker, keep `pnpm mcp` running next to `pnpm dev`.
-2. Open **MCP** in the dashboard, turn on **Assistants may use the MCP server**, and make a key for each place you will use. You see a key once. The page fills it into the commands until you leave it.
+2. Open **Settings, Assistants** in the dashboard, turn on **Assistants may look things up**, and make a key for each place you will use. You see a key once. The page fills it into the commands until you leave it.
 3. Copy the setup for your assistant:
 
 **Claude Code**, in a terminal. `/mcp` then shows whether it is connected.
@@ -70,12 +70,12 @@ own models follow, only hosts that keep nothing, **doesn't apply there**. Decide
 A key can be made without `ask`. The others are the chat's own tools. Left out are those that suggest changes, the one for contact details, those about pipelines and costs, and `query_database`: it takes any
 SELECT, which is more than an assistant from outside needs, and `ask` uses it for counting anyway.
 
-Questions through `ask` leave no conversation in your chat list. The Usage page counts them with the chat, under the source `mcp`.
+Questions through `ask` leave no conversation in your chat list. **Your data, Usage** counts them with the chat, under the source `mcp`.
 
 ## Where it listens
 
 By default only this computer can reach it. Nothing else of Superbrain can be opened by these settings: the dashboard, GraphQL and the chat have no sign-in, and stay on 127.0.0.1.
-The settings go into `.env`. Afterwards run `docker compose up -d mcp`, or stop `pnpm mcp` and start it again. The MCP page shows what it was started with.
+The settings go into `.env`. Afterwards run `docker compose up -d mcp`, or stop `pnpm mcp` and start it again. The Assistants page shows what it was started with.
 
 ### Your own devices, with Tailscale
 
@@ -114,7 +114,7 @@ To use a name instead of numbers, add it to `MCP_HOSTS`. `MCP_BIND` can also be 
 - **Limits:** 64 kB per request, 30 seconds per lookup, 6 lookups and 2 questions at the same time.
 - **Logs** never contain keys, questions or results. If Langfuse runs, the questions to `ask` are traced there like those in the chat. In Docker the MCP server gets only the two keys for that, not the passwords of Langfuse's databases, and can't reach them.
 
-If a key gets out, revoke it on the MCP page and make a new one.
+If a key gets out, revoke it under **Settings, Assistants** and make a new one.
 
 ## How it works
 

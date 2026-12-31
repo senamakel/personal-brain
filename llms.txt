@@ -27,7 +27,7 @@ git clone https://github.com/tinyhumansai/superbrain.git && cd superbrain
 pnpm install
 cp -n .env.example .env
 pnpm stack    # takes minutes the first time. Run it again after every change to .env
-# Stop here: the user opens http://localhost:5173/#/settings, pastes a key from https://openrouter.ai/settings/keys and presses Test
+# Stop here: the user opens http://localhost:5173/#/settings, chooses where the AI runs, follows the steps there, and presses "Check that it works"
 curl -s http://127.0.0.1:4000/graphql -H 'content-type: application/json' -d '{"query":"{ settings { ready service } }"}'    # ready: true
 ```
 
@@ -57,7 +57,7 @@ Ask which of these they want. Docker only sees files in `data/`, so exports go t
 | Reminders on this Mac | device export: `reminders`. Those tagged #private there stay private | `data/device/reminders.jsonl` |
 | Calls on this Mac | device export: `calls`. Only calls with people who are already imported, so do it last | `data/device/calls.jsonl` |
 | Notion | device export: `notion`. The Mac app has only part of it: for the rest the user follows [Notion](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/notion.md) and runs `pnpm ingest:notion` instead. Pages with #private in them stay private | `data/device/notion.jsonl` |
-| Slack | `pnpm ingest:slack --manifest` on the Mac, the user follows it and pastes the token on the Settings page, then `--dry-run`, then without it. More: docs/slack.md | `data/device/slack.jsonl` |
+| Slack | `pnpm ingest:slack --manifest` on the Mac, the user follows it and pastes the token in the dashboard under Sources, "Keys for Notion and Slack", then `--dry-run`, then without it. More: docs/slack.md | `data/device/slack.jsonl` |
 | Anything else | convert it to the format in `server/ingest/sources/jsonl.ts` | `data/<name>.jsonl` |
 
 **Several accounts:** a source can have several accounts of the user. Ask which ones they want, and import each file like the first. If an import stops and asks whose the file is, let the user
@@ -84,7 +84,7 @@ pnpm ingest:device --clean                       # after importing a device expo
 ## 3. Find things in it
 
 A new source is **off** for AI. Ask the user to open **Sources** in the dashboard, look at the numbers and switch on what a model may read. For chats,
-suggest that they first open **People**, sort by messages and keep private whom they want. For notes and reminders, suggest that they first look through **Notes** and keep private what no model should read: the switch opens all others,
+suggest that they first open **People**, sort by messages and keep private whom they want. For notes and reminders, suggest that they first look through **My world, Notes from apps** and keep private what no model should read: the switch opens all others,
 in full. For Calendar it opens the titles of meetings too, except of those marked private there. Until then the commands below skip that source and say so.
 
 Then estimate the fact extraction. This sends nothing, and prints the requests, messages and tokens, and what is skipped. Multiply the tokens by the input
@@ -121,7 +121,7 @@ curl -s http://127.0.0.1:4000/graphql -H 'content-type: application/json' -d '{"
 ```
 
 Every imported source is `active`, and nothing is `pending` in the stages you ran in full, except that new insights can leave a few
-documents for `embed`. Tell the user the totals and what was spent, and show them **Sources**, **Insights** and **Usage** in the dashboard.
+documents for `embed`. Tell the user the totals and what was spent, and show them **Today**, **Sources** and **Usage** in the dashboard.
 
 Messages the model could not read also stay `pending`, in `extract`. They are tried again later by themselves.
 
@@ -135,13 +135,14 @@ docker compose run --rm --entrypoint node ingest -e "import('./server/db.ts').th
 
 ## 6. Connect an assistant, if they want
 
-The MCP server lets Claude or another assistant read the brain. It runs with the stack, but is off and answers nobody until the user turns it on and makes a key on the **MCP** page of
+The MCP server lets Claude or another assistant read the brain. It runs with the stack, but is off and answers nobody until the user turns it on and makes a key under **Settings, Assistants** in
 the dashboard. The page has the command for Claude Code and the setup for others. **The user turns it on, makes the key and runs the command themselves:** never turn it on, make
 a key, ask for one, or print one. Tell them that what the assistant reads goes to its provider, and that the tool `ask` costs money.
 For other devices suggest `tailscale serve`, never `tailscale funnel`, and don't set `MCP_BIND=0.0.0.0` for them.
 
 ## More
 
+- [Docs of the app](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/app/README.md): every page explained for the user, also in the dashboard under Docs. Send them there with questions about the app
 - [Guide](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/guide.md): importing, models, costs, privacy, stopping and starting
 - [Data on this Mac](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/device.md): what the device export reads, and how to leave out chats
 - [Mail and Google](https://raw.githubusercontent.com/tinyhumansai/superbrain/main/docs/google.md): what is read from Gmail, Google and Apple Mail, and what is left out

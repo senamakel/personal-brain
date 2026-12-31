@@ -13,7 +13,10 @@ export type Embedded = {
 type Options = { use?: 'document' | 'query'; attempts?: number; timeout?: number; signal?: AbortSignal }
 
 /** The service says no to the request itself, so sending the same again is pointless. */
-class Refused extends Error {}
+class Refused extends Error {
+  /** For the Usage page, which gets only the error. */
+  problem = 'refused' as const
+}
 /** This will fail for every text: a bad key, no credit, or a model nobody offers. */
 export class Fatal extends Error {}
 

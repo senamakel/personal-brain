@@ -13,7 +13,7 @@ export const StarOnGitHub = () => (
     href={REPO}
     target="_blank"
     rel="noopener noreferrer"
-    className="group flex h-9 items-center gap-2 px-2.5 border border-white/15 text-sm font-medium transition-colors hover:border-[#ffd02e]/60 hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-ring"
+    className="group flex h-9 items-center gap-2 rounded-md border border-border px-2.5 text-sm font-medium transition-colors hover:border-[#ffd02e]/60 hover:bg-star/[0.05] focus-visible:outline-2 focus-visible:outline-ring"
   >
     <GitHubMark />
     <span className="whitespace-nowrap">Star on GitHub</span>

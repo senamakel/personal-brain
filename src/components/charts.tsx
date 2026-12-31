@@ -9,8 +9,8 @@ import { ROW } from '@/components/panel'
 import { cn } from '@/lib/utils'
 
 /** What you wrote stands out; what you got is context. */
-export const SENT = '#2f6bff'
-export const RECEIVED = '#5c5c5c'
+export const SENT = '#4d8dff'
+export const RECEIVED = 'var(--received)'
 export const COST = '#b04dff'
 
 const HEIGHT = 200
@@ -115,7 +115,7 @@ export function ColumnChart({ title, series, group, money = false }: ColumnChart
               <svg width={width} height={HEIGHT} aria-hidden className="block text-[11px]">
                 {ticks.map((t) => (
                   <g key={t}>
-                    <line x1={left} x2={width} y1={y(t)} y2={y(t)} stroke="#1f1f1f" />
+                    <line x1={left} x2={width} y1={y(t)} y2={y(t)} className="stroke-border" />
                     <text x={left - 10} y={y(t)} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
                       {tick(t)}
                     </text>
@@ -145,7 +145,7 @@ export function ColumnChart({ title, series, group, money = false }: ColumnChart
               </svg>
               <div
                 role="status"
-                className={cn('pointer-events-none absolute top-1 z-10 w-36 border border-white/10 bg-popover px-3 py-2 text-xs shadow-xl', !shown && 'hidden')}
+                className={cn('pointer-events-none absolute top-1 z-10 w-36 rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-xl', !shown && 'hidden')}
                 style={{ left: Math.min(Math.max(left + (active ?? 0) * slot + slot + 6, 0), Math.max(width - 146, 0)) }}
               >
                 {shown && (
@@ -184,7 +184,7 @@ const ColumnTable = ({ title, unit, columns, series, format }: ColumnTableProps)
       </thead>
       <tbody className="tabular-nums">
         {columns.toReversed().map((c) => (
-          <tr key={c.label} className="border-t border-white/5">
+          <tr key={c.label} className="border-t border-border">
             <td className="py-1.5">{c.label}</td>
             {c.values.toReversed().map((value, n) => (
               <td key={n} className="py-1.5 pr-2 text-right">{format(value)}</td>

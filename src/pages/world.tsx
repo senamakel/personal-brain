@@ -76,8 +76,8 @@ export function World() {
 
   return (
     <>
-      <PageHeader title="My world">
-        The agents read these notes to judge what matters to you. A note tagged #private is never sent to a model.
+      <PageHeader title="Goals and tasks">
+        Say what you are working on, and Superbrain knows which people matter for it. Add #private to a note and no AI ever reads it.
       </PageHeader>
       <AddNote kind={kind} setKind={setKind} field={field} />
       <FromOtherApps />
@@ -120,7 +120,7 @@ function FromOtherApps() {
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-muted-foreground">
       <span>From other apps:</span>
       {sources.map((s) => (
-        <a key={s.name} href={hrefTo('notes', { source: s.name })} className={cn(LINK, 'underline decoration-white/25 hover:text-foreground')}>
+        <a key={s.name} href={hrefTo('notes', { source: s.name })} className={cn(LINK, 'underline decoration-star/25 hover:text-foreground')}>
           <SourceLabel source={s.name} /> ({s.count.toLocaleString('en')})
         </a>
       ))}
@@ -198,7 +198,7 @@ function NoteRow({ note }: { note: NoteType }) {
   return (
     <li
       ref={row}
-      className={cn('flex items-start gap-2.5 px-2', editing && 'my-1 bg-white/5 py-2', note.done && !editing && 'opacity-50')}
+      className={cn('flex items-start gap-2.5 px-2', editing && 'my-1 bg-star/5 py-2', note.done && !editing && 'opacity-50')}
     >
       <input
         type="checkbox"

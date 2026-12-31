@@ -70,6 +70,18 @@ test('a process that was suspended while the other side took over does not carry
   expect(asleep.child.signalCode).toBe('SIGKILL')
 }, 20_000)
 
+test('deleting the whole folder is not taken for the other side, however slowly it goes', async () => {
+  const one = open('host')
+  await one.said
+  // The file goes first and the folder last. In between it looks as if the other side had taken over.
+  rmSync(join(`${path}-open`, files()[0]))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  rmSync(dir, { recursive: true })
+  await new Promise((resolve) => setTimeout(resolve, 1500))
+  expect(one.child.signalCode).toBeNull()
+  expect(one.child.exitCode).toBeNull()
+}, 20_000)
+
 test('in Docker the database leaves WAL mode', () => {
   const host = new DatabaseSync(path)
   host.exec('PRAGMA journal_mode = WAL; CREATE TABLE t (n); INSERT INTO t VALUES (1)')

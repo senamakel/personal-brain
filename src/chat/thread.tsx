@@ -68,9 +68,9 @@ function Empty() {
   if (!ready) {
     return (
       <div className="my-auto flex flex-col gap-3 py-8">
-        <h2 className="text-base font-semibold">The chat needs a model</h2>
+        <h2 className="text-2xl font-medium tracking-tight">Asking needs an AI</h2>
         <p className="text-pretty text-muted-foreground">
-          Choose one in <a href={hrefTo('settings')} className={`${LINK} text-foreground underline decoration-white/25`}>Settings</a>: with an OpenRouter key, or on this computer. It works right away.
+          Choose one in <a href={hrefTo('settings')} className={`${LINK} text-foreground underline decoration-star/25`}>Settings</a> first: one on this computer, or a service. Then ask who can help you, what somebody said, or what you forgot.
         </p>
       </div>
     )
@@ -78,16 +78,16 @@ function Empty() {
   return (
     <div className="my-auto flex flex-col gap-4 py-8">
       <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold">Ask your brain</h2>
+        <h2 className="text-2xl font-medium tracking-tight">Ask your brain</h2>
         <p className="text-pretty text-muted-foreground">It looks through your people, messages, facts, insights and notes, and links to what it found. It changes nothing unless you confirm it.</p>
       </div>
-      <ul className="flex flex-col border border-white/[0.07]">
+      <ul className="flex flex-col overflow-hidden rounded-xl bg-card">
         {SUGGESTIONS.map((text) => (
-          <li key={text} className="border-t border-white/[0.07] first:border-t-0">
+          <li key={text} className="border-t border-border first:border-t-0">
             <button
               type="button"
               onClick={() => void ask(text)}
-              className="w-full px-3 py-2.5 text-left transition-colors hover:bg-white/5 focus-visible:bg-white/5 focus-visible:outline-2 focus-visible:outline-ring"
+              className="w-full px-3 py-2.5 text-left transition-colors hover:bg-star/5 focus-visible:bg-star/5 focus-visible:outline-2 focus-visible:outline-ring"
             >
               {text}
             </button>
@@ -106,7 +106,7 @@ function Question() {
     <MessagePrimitive.Root className="group flex flex-col items-end gap-1 pt-5">
       <h3 className="sr-only">You asked</h3>
       <AuiIf condition={(s) => s.message.composer.isEditing}>
-        <ComposerPrimitive.Root className="flex w-full flex-col gap-2 border border-white/15 bg-card p-3">
+        <ComposerPrimitive.Root className="flex w-full flex-col gap-2 rounded-xl border border-star/15 bg-card p-3">
           <ComposerPrimitive.Input autoFocus maxLength={MAX_QUESTION} aria-label="Edit your question" className={FIELD} />
           <div className="flex items-center justify-end gap-2">
             <p className="mr-auto text-xs text-muted-foreground">Later messages are replaced.</p>
@@ -158,12 +158,12 @@ function Answer() {
       {waiting && <p className="text-xs text-muted-foreground motion-safe:animate-pulse">Thinking</p>}
       {status === 'stopped' && <p className="text-xs text-muted-foreground">{note ?? 'You stopped this answer.'}</p>}
       {status === 'failed' && (
-        <p role="alert" className="flex items-start gap-2 border border-destructive/30 px-3 py-2">
+        <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 px-3 py-2">
           <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
           <span className="min-w-0 break-words">{note}</span>
         </p>
       )}
-      {status === 'done' && note && <p className="border border-white/15 px-3 py-2 text-muted-foreground">{note}</p>}
+      {status === 'done' && note && <p className="rounded-lg border border-star/15 px-3 py-2 text-muted-foreground">{note}</p>}
       {status !== 'running' && (
         <ActionBarPrimitive.Root hideWhenRunning className="-ml-1.5 flex items-center gap-0.5">
           <ActionBarPrimitive.Copy asChild>
@@ -207,7 +207,7 @@ function Composer() {
   const scope = useBrain((s) => s.scope)
   return (
     <>
-      <ComposerPrimitive.Root className="flex items-end gap-2 border border-white/15 bg-card p-2 pl-3 focus-within:border-white/40">
+      <ComposerPrimitive.Root className="flex items-end gap-2 rounded-xl border border-input bg-card p-2 pl-3 focus-within:border-star/40">
         <ComposerPrimitive.Input
           ref={field}
           autoFocus

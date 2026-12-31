@@ -38,6 +38,9 @@ export function dayName(at: string) {
 export const timeOf = (at: string) => !isDate(at) ? NO_DATE : toDate(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 export const dateOf = (at: string) => !isDate(at) ? NO_DATE : toDate(at).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })
 
+/** "May 2026" */
+export const monthOf = (at: string) => !isDate(at) ? NO_DATE : toDate(at).toLocaleDateString('en', { month: 'short', year: 'numeric' })
+
 /** How many midnights ago it was. Yesterday evening is one, although it is only some hours. A day without a time is that day everywhere. */
 function midnightsSince(at: string) {
   const [then, now] = [toDate(at), new Date()]

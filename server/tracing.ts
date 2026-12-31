@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { LangfuseSpanProcessor } from '@langfuse/otel'
 import { setLangfuseTracerProvider, startObservation, type LangfuseAgent, type LangfuseChain, type LangfuseGeneration } from '@langfuse/tracing'
 import { ExportResultCode } from '@opentelemetry/core'
@@ -5,14 +6,16 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import { BasicTracerProvider, type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base'
 import { basicAuth, langfuseConfig } from './langfuse.ts'
 
-// Records every model call in the local Langfuse. Nothing here may break or hold up a run: spans are
-// sent in the background, and without Langfuse all of it does nothing.
+// Every model call is announced here. It goes to usage-log.ts, which writes down what it used, and to the local Langfuse if
+// there is one, which gets the texts too. Nothing here may break or hold up a run: spans are sent in the background.
 
 /** What a trace is about. Ids only: no names, so that a list of traces says nothing about anyone. */
 export type TraceInfo = {
   stage: 'extract' | 'embed' | 'search' | 'agents' | 'chat'
   source: string
   personId?: number
+  /** How many messages or texts it is about */
+  items?: number
   jobId?: number
   /** The row of chat_usage that pays for it */
   chatUsageId?: number
@@ -33,6 +36,13 @@ export type Trace = {
 type Observation = LangfuseAgent | LangfuseChain | LangfuseGeneration
 /** Model usage of one job, or one chat answer, that has safely arrived in Langfuse. */
 export type Arrived = { jobId: number; tokens: number; cost: number }
+
+/** One call when it is over, without its texts */
+export type FinishedCall = { info: TraceInfo; run: string; agent: string; model: string; startedAt: number; ms: number; result: CallResult; /** Undefined if all went well */ error?: unknown }
+type Keeper = { add: (call: FinishedCall) => void; flush: () => void }
+let keeper: Keeper | undefined
+/** For usage-log.ts alone. */
+export const keepCalls = (to: Keeper | undefined) => void (keeper = to)
 
 const TIMEOUT_S = 5
 const FLUSH_MS = 5_000
@@ -76,6 +86,7 @@ export async function tracingProblem(env = process.env) {
 
 /** Sends what is left, but never waits long. Call it before the process or thread ends. */
 export async function flushTraces(wait = FLUSH_MS) {
+  quietly(() => keeper?.flush())
   if (!processor) return
   const closing = processor.shutdown().catch(() => {})
   processor = undefined
@@ -114,9 +125,46 @@ function jobUsage({ attributes }: ReadableSpan): Arrived[] {
   return typeof jobId === 'number' && typeof tokens === 'number' ? [{ jobId, tokens, cost: Number(cost) }] : []
 }
 
+/** Counting must never break what is counted. */
+function quietly(run: () => void) {
+  try {
+    run()
+  } catch (err) {
+    console.warn('Could not count what a model used:', err instanceof Error ? err.message : err)
+  }
+}
+
+/** The same trace, with every call also given to the keeper. */
+function counted(trace: Trace, info: TraceInfo, agent: string, run: string): Trace {
+  return {
+    agent: (name) => counted(trace.agent(name), info, name, run),
+    call: (request) => {
+      const call = trace.call(request)
+      const [startedAt, start] = [Date.now(), performance.now()]
+      const over = (result: CallResult, error?: unknown) =>
+        quietly(() => keeper?.add({ info, run, agent, model: request.model, startedAt, ms: performance.now() - start, result, error }))
+      return {
+        done: (result) => {
+          call.done(result)
+          over(result)
+        },
+        fail: (error, result = {}) => {
+          call.fail(error, result)
+          over(result, error ?? new Error('Failed'))
+        },
+      }
+    },
+    end: trace.end,
+  }
+}
+
 /** Starts a trace. It groups the calls made for one job, or for one piece of a chat. */
 export function startTrace(name: string, info: TraceInfo): Trace {
-  if (!processor) return NO_TRACE
+  const trace = processor ? spansOf(name, info) : NO_TRACE
+  return keeper ? counted(trace, info, name, randomUUID()) : trace
+}
+
+function spansOf(name: string, info: TraceInfo): Trace {
   const { stage, source, personId, jobId, chatUsageId } = info
   const paidBy = jobId ?? chatUsageId
   // Langfuse filters and groups on these per call, so every observation carries them.

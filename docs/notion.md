@@ -20,7 +20,7 @@ The app only keeps pages it has shown or downloaded, so some are missing and oth
 
 1. Create an internal integration on [notion.so/profile/integrations](https://www.notion.so/profile/integrations) for your workspace. Under
    **Capabilities**, allow only **Read content** and **Read user information including email addresses**. You need to be an owner of the workspace.
-2. Paste its secret on the **Settings** page of the dashboard, under **Apps**, or into `.env` as `NOTION_TOKEN=...`. Never paste it in a chat.
+2. Paste its secret in the dashboard, under **Your data, Sources, Keys for Notion and Slack**, or into `.env` as `NOTION_TOKEN=...`. Never paste it in a chat.
 3. In Notion, open each page at the top of your sidebar, then **•••** > **Connections**, and add the integration. That includes all pages inside of it.
    It can't see anything else.
 

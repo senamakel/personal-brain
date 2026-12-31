@@ -22,7 +22,7 @@ export class Boundary extends Component<Props, { error: Error | null }> {
 }
 
 export const Broken = ({ what, again, error }: { what: string; again: () => void; error: Error }) => (
-  <div role="alert" className="flex flex-col items-start gap-3 border border-destructive/30 p-4 text-sm">
+  <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-destructive/30 p-4 text-sm">
     <p className="break-words">{what} ran into a problem. {error.message}</p>
     <Button variant="outline" size="sm" onClick={again}>
       <RotateCw className="text-again" /> Try again

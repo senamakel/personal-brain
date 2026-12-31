@@ -1059,6 +1059,8 @@ const IN_020 = ['ai_accounts', 'ai_person_accounts', 'notes_au']
 const IN_024 = ['ai_sources_off', 'extract_failures_edited']
 const olderThan18 = (s: Record<string, unknown>) => ![...IN_018, ...IN_020, ...IN_024].includes(String(s.name))
 const withoutAccount = ({ account_id: _, ...row }: Record<string, unknown>) => row
+// And what 025 adds, tested in usage-page.test.ts.
+IN_020.push('ai_model_calls', 'ai_usage_before')
 
 test('the migration for Notion runs on a database that has all the others, and leaves every view, trigger and choice as it was', () => {
   const path = join(dir, 'live.db')

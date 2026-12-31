@@ -11,6 +11,8 @@ x-app: &app
   volumes:
     - ./server:/app/server:ro
     - ./src:/app/src:ro
+    - ./docs:/app/docs:ro
+    - ./CHANGELOG.md:/app/CHANGELOG.md:ro
     - ./index.html:/app/index.html:ro
     - ./vite.config.ts:/app/vite.config.ts:ro
     - ./tsconfig.json:/app/tsconfig.json:ro
@@ -146,6 +148,9 @@ services:
     # Everything the page needs, and no data.
     volumes:
       - ./src:/app/src:ro
+      # The Docs page shows these
+      - ./docs:/app/docs:ro
+      - ./CHANGELOG.md:/app/CHANGELOG.md:ro
       - ./index.html:/app/index.html:ro
       - ./vite.config.ts:/app/vite.config.ts:ro
       - ./tsconfig.json:/app/tsconfig.json:ro

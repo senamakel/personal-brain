@@ -63,7 +63,7 @@ export function PrivacyResult({ selection: { done, addDone, closeDone, undo, bus
   const who = plural(done.people.length, 'person', 'people')
   const nobody = done.people.length === 0
   return (
-    <div role="status" className="flex flex-col gap-2 border border-white/15 bg-white/[0.04] p-3 text-sm">
+    <div role="status" className="flex flex-col gap-2 rounded-lg border border-star/15 bg-star/[0.04] p-3 text-sm">
       <div className="flex items-start gap-3">
         <p className="min-w-0 flex-1 text-pretty">
           {nobody ? (done.on ? 'They were kept away from AI already.' : 'None of them was kept away from AI, so they are as they were already.') : done.on ? `${who} kept away from AI.` : `AI may read ${who} again, if their source is switched on.`}{' '}
@@ -85,7 +85,7 @@ export function SelectionBar({ selection: { picked, mark, busy, clear } }: { sel
   const ids = [...picked.keys()]
   const messages = [...picked.values()].reduce((a, b) => a + b, 0)
   return (
-    <div role="region" aria-label="Selected people" className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-white/20 bg-popover px-4 py-2.5 text-sm md:px-5">
+    <div role="region" aria-label="Selected people" className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 rounded-lg border-t border-star/20 bg-popover px-4 py-2.5 text-sm md:px-5">
       <span role="status" className="mr-auto tabular-nums">
         {picked.size.toLocaleString('en')} selected<span className="text-muted-foreground">, {plural(messages, 'message')}</span>
       </span>

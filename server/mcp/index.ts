@@ -3,6 +3,7 @@ import { markChatTraced } from '../chat/store.ts'
 import { openDb } from '../db.ts'
 import { followSettings } from '../settings.ts'
 import { flushTraces, startTracing } from '../tracing.ts'
+import { recordUsage } from '../usage-log.ts'
 import { createMcpServer, parseHosts } from './http.ts'
 import { announce } from './status.ts'
 
@@ -16,6 +17,7 @@ function main() {
   const hosts = parseHosts(process.env.MCP_HOSTS)
   const db = openDb()
   startTracing({ onArrived: (usage) => markChatTraced(db, usage) })
+  recordUsage(db)
   const server = createMcpServer(db, { hosts })
   let leave = () => {}
   // An exit, not a kill, so that the database lock is given back. The last traces go out first.
@@ -34,7 +36,7 @@ function main() {
   // In Docker it listens inside its container, and compose.yaml publishes it on MCP_BIND.
   server.listen(port, process.env.BRAIN_HOST ?? bind, () => {
     leave = announce(db, { bind, port, hosts })
-    console.log(`MCP ready at http://${bind === '0.0.0.0' ? '127.0.0.1' : bind.includes(':') ? `[${bind}]` : bind}:${port}/mcp. It answers only to keys made on the MCP page.`)
+    console.log(`MCP ready at http://${bind === '0.0.0.0' ? '127.0.0.1' : bind.includes(':') ? `[${bind}]` : bind}:${port}/mcp. It answers only to keys made under Settings, Assistants.`)
     if (!/^(?:127\.|localhost$|::1$)/.test(bind)) console.warn(`It is open on ${bind} without encryption: others on that network could read the key and your data on the way.`)
   })
 }

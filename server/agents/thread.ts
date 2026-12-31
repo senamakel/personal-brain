@@ -6,6 +6,7 @@ import { isBusy, whenFree } from '../busy.ts'
 import { openDb } from '../db.ts'
 import { llmConfig } from '../llm-config.ts'
 import { flushTraces, startTrace, startTracing } from '../tracing.ts'
+import { recordUsage } from '../usage-log.ts'
 import { runJob } from './agents.ts'
 import { saveInsight } from './insights.ts'
 import { createModel } from './model.ts'
@@ -104,6 +105,7 @@ async function work(job: Job) {
   port.postMessage(report)
 }
 
+recordUsage(db)
 while (!stop.signal.aborted) {
   if (Atomics.sub(budget, 0, 1) <= 0) {
     Atomics.add(budget, 0, 1)

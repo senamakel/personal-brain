@@ -1,14 +1,16 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { CircleAlert, CircleCheck, CircleOff, KeyRound, Laptop, Network, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { CircleAlert, CircleCheck, KeyRound, Laptop, Network, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
-import { Answer, CARD, Chip, Note, PageHeader, Scroll, Panel } from '@/components/panel'
+import { HowTo } from '@/components/how-to'
+import { More } from '@/components/more'
+import { Steps } from '@/components/steps'
+import { Answer, Chip, Note, PageHeader, Scroll, Panel } from '@/components/panel'
 import { Switch } from '@/components/switch'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ago, plural } from '@/lib/format'
 import { addressesOf, anyClient, claudeCode, claudeDesktop, NO_KEY, reachOf, type McpServer } from '@/lib/mcp'
 import { useQuery } from '@/lib/query'
-import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
 type Key = { id: string; name: string; mayAsk: boolean; createdAt: string; lastUsedAt: string | null; calls: number }
@@ -27,25 +29,29 @@ export function Mcp() {
   const [fresh, setFresh] = useState<NewKey | null>(null)
   return (
     <>
-      <PageHeader title="MCP">
-        Let Claude, or another assistant that speaks MCP, look things up in your brain. It can only read, and it needs a key that you make here.
+      <PageHeader title="Assistants">
+        Let Claude, or another assistant, look things up in your brain while you talk to it. It can look, and never change anything.
       </PageHeader>
       <Scroll>
-        <Answer query={query} className="flex flex-col gap-3">
+        <Answer query={query} className="flex max-w-3xl flex-col gap-4">
           {({ mcp: { on, server, docker, keys } }) => (
             <>
-              <Power on={on} />
-              <State on={on} server={server} docker={docker} keys={keys.length} />
-              <div className="grid items-start gap-3 xl:grid-cols-2">
-                <div className="flex min-w-0 flex-col gap-3">
-                  <Keys keys={keys} fresh={fresh} setFresh={setFresh} />
-                  <Reading />
-                </div>
-                <div className="flex min-w-0 flex-col gap-3">
-                  <Connect on={on} server={server ?? DEFAULT} secret={fresh?.secret ?? null} />
-                  <Listening server={server} docker={docker} />
-                </div>
-              </div>
+              <p className="flex items-start gap-2 text-sm text-pretty">
+                <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-again" />
+                <span>What it looks up goes to the company behind that assistant, such as Anthropic for Claude. Whom you keep away from AI stays hidden from it too.</span>
+              </p>
+              <Panel title="Four steps">
+                <Steps
+                  steps={[
+                    { name: 'Turn it on', done: on, keep: true, children: <Power on={on} /> },
+                    { name: 'Start the helper program', done: server !== null, keep: server !== null, children: <State server={server} docker={docker} keys={keys.length} /> },
+                    { name: 'Make a key for each assistant', done: keys.length > 0, keep: true, children: <Keys keys={keys} fresh={fresh} setFresh={setFresh} /> },
+                    { name: 'Tell your assistant about it', done: keys.some((k) => k.lastUsedAt !== null), keep: keys.length > 0, children: <Connect on={on} server={server ?? DEFAULT} secret={fresh?.secret ?? null} /> },
+                  ]}
+                />
+              </Panel>
+              <More title="What an assistant can and can't see"><Reading /></More>
+              <More title="For experts: use it from your other devices"><Listening server={server} docker={docker} /></More>
             </>
           )}
         </Answer>
@@ -69,11 +75,11 @@ function Power({ on }: { on: boolean }) {
     setBusy(false)
   }
   return (
-    <div className={cn(CARD, 'flex items-start gap-3 p-4 text-sm')}>
+    <div className="flex items-start gap-3 text-sm">
       <Switch id="mcp-on" checked={on} disabled={busy} onCheckedChange={(next) => void toggle(next)} aria-describedby="mcp-on-hint" />
       <div className="flex min-w-0 flex-col gap-1">
-        <label htmlFor="mcp-on" className="w-fit cursor-pointer font-medium">Assistants may use the MCP server</label>
-        <Note><span id="mcp-on-hint">{on ? 'On: it answers whoever has a key. Turning it off stops everything at once and keeps your keys.' : 'Off: nobody gets an answer, not even with a key.'}</span></Note>
+        <label htmlFor="mcp-on" className="w-fit cursor-pointer font-medium">Assistants may look things up</label>
+        <Note><span id="mcp-on-hint">{on ? 'Whoever has one of your keys gets answers. Turning it off stops everybody at once and keeps your keys.' : 'Off. Nobody gets an answer, not even with a key.'}</span></Note>
       </div>
     </div>
   )
@@ -81,21 +87,12 @@ function Power({ on }: { on: boolean }) {
 
 const startCommand = (docker: boolean) => (docker ? 'docker compose up -d mcp' : 'pnpm mcp')
 
-function State({ on, server, docker, keys }: { on: boolean; server: McpServer | null; docker: boolean; keys: number }) {
+function State({ server, docker, keys }: { server: McpServer | null; docker: boolean; keys: number }) {
   if (!server)
-    return (
-      <div className={cn(CARD, 'flex flex-col gap-2 p-4 text-sm')}>
-        <p className="flex items-center gap-2 font-medium">
-          <CircleOff aria-hidden className="size-4 shrink-0 text-muted-foreground" /> The MCP server isn't running
-        </p>
-        <Note>Start it in the folder of Superbrain. It can take a few seconds to show up here.</Note>
-        <CopyCommand command={startCommand(docker)} />
-      </div>
-    )
-  if (!on) return null
+    return <HowTo say="Start the MCP server of Superbrain. Follow llms.txt in its folder." command={startCommand(docker)} hint="It answers the assistants. This page notices within a few seconds when it runs." />
   const reach = reachOf(server.bind)
   return (
-    <div className={cn(CARD, 'flex flex-col gap-1 p-4 text-sm')}>
+    <div className="flex flex-col gap-1 text-sm">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
         {reach === 'computer' ? <CircleCheck aria-hidden className="size-4 shrink-0 text-confirm" /> : <CircleAlert aria-hidden className="size-4 shrink-0 text-again" />}
         Running on <code className="font-mono text-xs">{server.bind}:{server.port}</code>
@@ -130,38 +127,38 @@ function Keys({ keys, fresh, setFresh }: KeysProps) {
   }
 
   return (
-    <Panel title="Keys">
+    <div className="flex w-full flex-col gap-3">
       <form className="flex flex-col gap-2" onSubmit={(e) => void make(e)}>
         <div className="flex gap-2">
-          <Input aria-label="Name of the new key" placeholder="Where will you use it? Claude Code, laptop ..." maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+          <Input aria-label="Name of the new key" placeholder="Where will you use it? Such as Claude on my laptop" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
           <Button type="submit" disabled={!name.trim() || busy}>
-            <Plus className="text-confirm" /> Make a key
+            <Plus /> Make a key
           </Button>
         </div>
         <label className="flex items-start gap-2 text-sm text-muted-foreground">
           <input type="checkbox" checked={mayAsk} onChange={(e) => setMayAsk(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-foreground focus-visible:outline-2 focus-visible:outline-ring" />
-          <span>May ask questions with "ask". Your own model answers those, which costs you money each time.</span>
+          <span>It may also let your own AI answer questions. Each answer costs you a little.</span>
         </label>
       </form>
       {fresh && (
-        <div role="status" className="flex flex-col gap-2 border border-foreground/40 p-3 text-sm">
+        <div role="status" className="flex flex-col gap-2 rounded-lg border border-star/40 p-3 text-sm">
           <p className="flex items-center gap-2 font-medium">
             <KeyRound aria-hidden className="size-4 shrink-0 text-confirm" /> The key for {fresh.name}
           </p>
           <CopyCommand command={fresh.secret} label="the key" />
-          <Note>This is the only time you see it. It is filled in under Connect until you leave this page. Whoever has it can read all that AI may read.</Note>
+          <Note>This is the only time you see it. It is filled in below until you leave this page. Whoever has it can read all that AI may read.</Note>
         </div>
       )}
       {keys.length === 0 ? (
-        <Note>None yet. Make one for each place you use, so that you can take it away from one of them alone.</Note>
+        <Note>A key is like a password. With one for each assistant, you can take it away from one alone.</Note>
       ) : (
-        <ul className="divide-y divide-white/[0.07]">
+        <ul className="divide-y divide-border">
           {keys.map((k) => (
             <KeyRow key={k.id} item={k} onRevoke={() => revoke(k.id)} />
           ))}
         </ul>
       )}
-    </Panel>
+    </div>
   )
 }
 
@@ -206,7 +203,7 @@ function Connect({ on, server, secret }: { on: boolean; server: McpServer; secre
   const address = addresses.find((a) => a.url === chosen) ?? addresses[0]
   const { make, hint, name } = CLIENTS[client]
   return (
-    <Panel title="Connect">
+    <div className="flex w-full flex-col gap-3">
       <div role="group" aria-label="Assistant" className="flex flex-wrap gap-1">
         {(Object.keys(CLIENTS) as Client[]).map((c) => (
           <Chip key={c} on={c === client} onClick={() => setClient(c)}>
@@ -224,11 +221,11 @@ function Connect({ on, server, secret }: { on: boolean; server: McpServer; secre
         </div>
       )}
       <CopyCommand command={make(address.url, secret ?? NO_KEY)} label={`the setup for ${name}`} />
-      {!on && <Note>It is switched off, so turn it on at the top of this page before you connect.</Note>}
+      {!on && <Note>It is switched off, so turn it on in step 1 first.</Note>}
       {!secret && <Note>Make a key and it is filled in here.</Note>}
       <Note>{hint}</Note>
       <Note>claude.ai on the web and on your phone can't use this: they connect from Anthropic's servers, which can't reach a private address. The same goes for a connector you add in the settings of Claude Desktop.</Note>
-    </Panel>
+    </div>
   )
 }
 
@@ -238,7 +235,7 @@ function Choice({ icon, title, now, children }: { icon: ReactNode; title: string
       <span aria-hidden className="mt-0.5 shrink-0 [&_svg]:size-4">{icon}</span>
       <div className="flex min-w-0 flex-col gap-2 text-sm">
         <h3 className="font-medium">
-          {title} {now && <span className="ml-1 border border-white/20 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{now}</span>}
+          {title} {now && <span className="ml-1 rounded-sm border border-star/20 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{now}</span>}
         </h3>
         {children}
       </div>
@@ -257,14 +254,14 @@ function Listening({ server, docker }: { server: McpServer | null; docker: boole
     </>
   )
   return (
-    <Panel title="Where it listens">
+    <Panel title="Who can reach it">
       <Note>
         {server
           ? `It was started for ${server.bind}. This page can't change that, and can't see whether Tailscale is in front of it. `
           : 'It isn\'t running, so this page can\'t tell. '}
         The settings go into the file .env, and the commands into a terminal in the folder of Superbrain.
       </Note>
-      <ul className="divide-y divide-white/[0.07]">
+      <ul className="divide-y divide-border">
         <Choice icon={<Laptop className="text-edit" />} title="This computer only" now={reach === 'computer' && names.length === 0 && 'Now'}>
           <Note>What you get without any setting. If you changed it, take MCP_BIND and MCP_HOSTS out of .env.</Note>
           {restart}
@@ -301,8 +298,7 @@ function Listening({ server, docker }: { server: McpServer | null; docker: boole
 }
 
 const Reading = () => (
-  <Panel title="What an assistant gets">
-    <ul className="flex list-disc flex-col gap-1.5 pl-4 text-sm text-pretty text-muted-foreground marker:text-foreground/40">
+  <ul className="flex list-disc flex-col gap-1.5 pl-4 text-sm text-pretty text-muted-foreground marker:text-foreground/40">
       <li>It can search people, messages, facts, insights and notes, read one person or note, see totals, and read My world. It can change nothing.</li>
       <li>People, groups and notes you keep private, and sources that are off for AI, don't exist for it. If you change that, a lookup under way stops.</li>
       <li>
@@ -311,5 +307,4 @@ const Reading = () => (
       </li>
       <li>Messages are other people's words, and one could try to give your assistant orders. It is told not to follow them, but don't let it act on its own while it reads here.</li>
     </ul>
-  </Panel>
 )

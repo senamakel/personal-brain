@@ -16,7 +16,7 @@ export function CopyCommand({ command, label = command }: { command: string; lab
     }
   }
   return (
-    <span className="flex w-fit max-w-full items-center gap-1 bg-white/5 py-1 pr-1 pl-3">
+    <span className="flex w-fit max-w-full items-center gap-1 rounded-md bg-star/10 py-1 pr-1 pl-3">
       <code className="min-w-0 font-mono text-xs break-words whitespace-pre-wrap">{command}</code>
       <Button variant="ghost" size="icon-xs" aria-label={copied ? 'Copied' : `Copy ${label}`} onClick={() => void copy()}>
         {copied ? <Check className="text-confirm" /> : <Copy className="text-edit" />}

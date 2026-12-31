@@ -1,6 +1,6 @@
 # How Superbrain works
 
-This is the path of a message from one of your apps to a find on your dashboard. The [guide](guide.md) has the settings, and [Getting started](getting-started.md) the commands.
+This is the path of a message from one of your apps to a find on your dashboard. The [technical guide](guide.md) has the settings, and [Getting started](getting-started.md) the commands.
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ search, links the people and messages behind each answer, and can suggest change
 - On OpenRouter, only hosts that don't keep requests or train on them. With a local model nothing leaves your computer.
 - Never a note tagged `#private`, or the title of a meeting that is marked private in your calendar.
 
-Every model call is recorded in a private [Langfuse](https://langfuse.com) on your computer if you run the Docker setup. The Usage page adds up what it cost.
+Every model call is counted in your database, without its texts. The Usage page, under **Your data**, shows them by model, agent, app and more. The Docker setup adds a private [Langfuse](https://langfuse.com) on your computer, which keeps the texts too.
 
 ## Where things are
 

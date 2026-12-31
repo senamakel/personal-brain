@@ -5,6 +5,7 @@ import { openDb } from '../db.ts'
 import { applySettings } from '../settings.ts'
 import { runRules } from '../ingest/pipeline.ts'
 import { flushOnSignal, flushTraces, startTracing, tracingProblem } from '../tracing.ts'
+import { recordUsage } from '../usage-log.ts'
 import { buildDocuments, sourceLabel } from './build.ts'
 import { createEmbedder } from './client.ts'
 import { embedConfig, type EmbedConfig } from './config.ts'
@@ -83,6 +84,7 @@ async function main() {
   const untraced = await tracingProblem()
   if (untraced) console.log(untraced)
   startTracing({ quiet: true })
+  recordUsage(db)
   flushOnSignal()
   const run = await embedDocuments(db, createEmbedder(config), {
     source,

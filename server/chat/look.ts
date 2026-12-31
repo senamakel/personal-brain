@@ -11,7 +11,7 @@ import { pipelines } from '../pipelines.ts'
 import { openGroup } from '../groups.ts'
 import { isPrivate, parseProps, tagsOf } from '../props.ts'
 import { topics } from '../topics.ts'
-import { usageResolvers } from '../usage.ts'
+import { readUsage, type UsageRange } from '../usage-page.ts'
 import { cut, day, findFacts, matcher, showMessage } from './find.ts'
 
 // Reading one thing in full, and the numbers behind the other pages of the dashboard.
@@ -212,10 +212,9 @@ export function pipelineStatus(db: Db) {
 }
 
 const round = (dollars: number) => Number(dollars.toPrecision(3))
-/** Everything the models cost, added up here so that the model doesn't have to. */
-export async function costs(db: Db, range: 'DAY' | 'WEEK' | 'MONTH' | 'ALL') {
-  const { traced, untraced, status, problem } = (await usageResolvers(db).Query.usage(null, { range })) as Row
-  const groups = (traced?.groups ?? []) as Row[]
+/** What the models were used for, added up here so that the model doesn't have to. */
+export function costs(db: Db, range: UsageRange) {
+  const { since, total, groups, before } = readUsage(db, range)
   const by = (key: string) => {
     const totals: Record<string, { dollars: number; tokens: number; calls: number; failed: number }> = {}
     for (const g of groups) {
@@ -223,21 +222,20 @@ export async function costs(db: Db, range: 'DAY' | 'WEEK' | 'MONTH' | 'ALL') {
       t.dollars += g.cost
       t.tokens += g.inputTokens + g.outputTokens
       t.calls += g.calls
-      t.failed += g.errors
+      t.failed += g.failed
     }
-    return Object.fromEntries(Object.entries(totals).map(([k, t]) => [k, { ...t, dollars: round(t.dollars) }]))
+    return Object.fromEntries(Object.entries(totals).sort(([, a], [, b]) => b.dollars - a.dollars || b.tokens - a.tokens).map(([k, t]) => [k, { ...t, dollars: round(t.dollars) }]))
   }
-  const recorded = groups.reduce((sum, g) => sum + g.cost, 0)
-  const other = untraced.cost + untraced.answersCost
   return {
     period: { DAY: 'last 24 hours', WEEK: 'last 7 days', MONTH: 'last 30 days', ALL: 'all time' }[range],
-    ...(traced
-      ? { recorded_dollars: round(recorded), by_stage: by('stage'), by_agent: by('agent'), by_model: by('model') }
-      : { recorded_dollars: null, why: { off: 'Langfuse, which records costs, is not set up', down: 'Langfuse, which records costs, is not running' }[status as string] ?? problem }),
-    not_recorded: { dollars: round(other), agent_jobs: { jobs: untraced.jobs, dollars: round(untraced.cost) }, chat_answers: { answers: untraced.answers, dollars: round(untraced.answersCost) }, when: 'all time, the dates are unknown' },
-    ...(range === 'ALL' && { total_known_dollars: round(recorded + other) }),
-    ...(untraced.messages > 0 && { unknown: `${untraced.messages} messages were read by the fact extractor before costs were recorded. What that cost is unknown.` }),
-    stages: 'extract finds facts in messages, agents look for insights, chat is this conversation and others like it.',
+    counted_since: since ?? 'nothing was counted yet',
+    dollars: round(total.cost),
+    calls: total.calls,
+    by_stage: by('stage'), by_agent: by('agent'), by_model: by('model'), by_place: by('place'),
+    ...(before && { not_counted: { dollars: round(before.cost), tokens: before.tokens, when: 'before counting began, the dates and models are unknown' } }),
+    ...(range === 'ALL' && { total_known_dollars: round(total.cost + (before?.cost ?? 0)) }),
+    ...((total.unpriced > 0 || before?.messages) && { unknown: [total.unpriced > 0 && `${total.unpriced} calls came back without a price and count as 0.`, before?.messages && `${before.messages} messages were read for facts before counting began, and nobody knows what that cost.`].filter(Boolean).join(' ') }),
+    stages: 'extract finds facts in messages, embed and search are for search by meaning, agents look for insights, chat is this conversation and others like it. The place local is a model on the user\'s own computer, which is free.',
   }
 }
 

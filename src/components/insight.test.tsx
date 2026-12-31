@@ -15,7 +15,7 @@ beforeEach(() => useBrain.setState((s) => ({ version: s.version + 1 })))
 test('shows every message behind it, also from a group, and says how many are gone', async () => {
   const user = userEvent.setup()
   api.reply = () => ({ messagesById: [message('1', 'Ada', 'I need a designer'), message('2', 'Ben', 'I design', { group: { id: '7', name: 'Design club' } }), message('3', 'Ada', 'Soon please')] })
-  await show(<ul><InsightRow insight={insight} onMoved={() => {}} /></ul>)
+  await show(<ul><InsightRow insight={insight} onMove={() => {}} /></ul>)
   await user.click(screen.getByRole('button', { name: '4 messages behind this' }))
   await pause()
   expect(api.asked).toEqual([{ query: expect.stringContaining('messagesById'), variables: { ids: ['1', '2', '3', '4'] } }])

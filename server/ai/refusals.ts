@@ -3,7 +3,7 @@ export type Refusal = 'everything' | 'input'
 
 /** Services say this with a 400 as well as a 404. */
 const NO_MODEL = /not a valid model|invalid model|unknown model|model\b.{0,120}\b(?:not found|does(?: not|n't) exist|is(?: not|n't) (?:available|supported))/i
-const NO_BUDGET = /budget|credit|quota|\blimit\b|\$\d/i
+export const NO_BUDGET = /budget|credit|quota|\blimit\b|\$\d/i
 /** A 403 is mostly about the key. These are the words of a content filter. */
 const FLAGGED = /flagged|moderat|content.?(?:filter|policy)|guardrail|\bblocked\b|prompt injection/i
 

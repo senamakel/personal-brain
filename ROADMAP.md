@@ -16,6 +16,7 @@ What we plan, without dates. The order can change. If you miss something, [open 
 
 - X (Twitter), from the archive you can download there.
 - One entry for a person you know from several apps. Today they are kept apart on purpose, and a wrong match would mix up two people's lives.
+- Buttons for importing and for letting the AI work. Now that takes a coding agent or a terminal.
 - Importing by itself every day. Now you run it when you want something new.
 
 ## Done

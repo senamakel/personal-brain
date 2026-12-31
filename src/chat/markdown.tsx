@@ -51,19 +51,19 @@ const COMPONENTS: ComponentProps<typeof MarkdownTextPrimitive>['components'] = {
     </div>
   ),
   th: ({ children, style }) => (
-    <th style={style} className="border-b border-white/15 py-1.5 pr-5 text-xs font-medium text-muted-foreground last:pr-0">
+    <th style={style} className="border-b border-star/15 py-1.5 pr-5 text-xs font-medium text-muted-foreground last:pr-0">
       {children}
     </th>
   ),
   td: ({ children, style }) => (
-    <td style={style} className="border-b border-white/[0.07] py-1.5 pr-5 align-top last:pr-0">
+    <td style={style} className="border-b border-border py-1.5 pr-5 align-top last:pr-0">
       {children}
     </td>
   ),
-  blockquote: ({ children }) => <blockquote className="border-l-2 border-white/15 pl-3 text-muted-foreground">{children}</blockquote>,
-  code: ({ children }) => <code className="bg-white/5 px-1 font-mono text-[0.9em] break-words">{children}</code>,
-  pre: ({ children }) => <pre className="max-w-full overflow-x-auto bg-white/5 p-3 text-xs">{children}</pre>,
-  hr: () => <hr className="border-white/[0.07]" />,
+  blockquote: ({ children }) => <blockquote className="border-l-2 border-star/15 pl-3 text-muted-foreground">{children}</blockquote>,
+  code: ({ children }) => <code className="bg-star/5 px-1 font-mono text-[0.9em] break-words">{children}</code>,
+  pre: ({ children }) => <pre className="max-w-full overflow-x-auto bg-star/5 p-3 text-xs">{children}</pre>,
+  hr: () => <hr className="border-border" />,
 }
 
 export const Markdown = () => (
