@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { openDb } from '../db.ts'
+import { openDb, type Db } from '../db.ts'
 import { chatList, maybeSameJson } from '../device/cli.ts'
 import { emptyDeviceBatch } from '../device/types.ts'
 import { addressBook } from '../device/people.ts'
@@ -375,7 +375,7 @@ test('reads contacts once each, without notes, and leaves out addresses Google s
   const files = entries([{ name: 'a.vcf', data: vcards }, { name: 'b.vcf', data: vcards }])
   const { batch } = readGoogleContacts(files, {})
   expect(batch.people).toEqual([
-    { source: 'google-contacts', id: 'ada@orbit.example', name: 'Ada Example', nameSource: 'contacts', company: 'Orbit, Inc', role: 'Founder', email: 'ada@orbit.example', phones: ['+14155550100'], emails: ['ada@orbit.example', 'ada.home@gmail.com'], aliases: ['ada.home@gmail.com', '+14155550100'] },
+    { source: 'google-contacts', id: 'ada@orbit.example', name: 'Ada Example', nameSource: 'contacts', company: 'Orbit, Inc', role: 'Founder', email: 'ada@orbit.example', phones: ['+14155550100'], emails: ['ada@orbit.example', 'ada.home@gmail.com'], aliases: ['ada.home@gmail.com', '+14155550100', expect.stringMatching(/^name-/)] },
     { source: 'google-contacts', id: expect.stringMatching(/^name-/), name: 'Bo Sample with a name that goes on in the next line', nameSource: 'contacts', phones: [], emails: [], email: undefined, aliases: [] },
   ])
   expect(batch.skipped).toEqual({ 'phone number without a country code (see --country)': 1, 'address Google saved by itself, not you (see --wide)': 1 })
@@ -517,4 +517,80 @@ test('explains what is wrong', async () => {
   await expect(main([folder, '--since', 'May'], dir, dir)).rejects.toThrow('--since')
   await expect(main([join(dir, 'nowhere')], dir, dir)).rejects.toThrow('no such')
   await expect(main([join(folder, 'takeout-1.zip'), 'gmail'], dir, dir)).rejects.toThrow('nothing from Gmail')
+})
+
+// Languages, other folders and broken files
+
+const german = (extra: Buffer[] = []) => {
+  const folder = join(dir, 'nordic')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'mail.mbox'), mbox([mail({ 'X-Gmail-Labels': 'Innboks' }, 'We need a designer'), mail({ From: `Me <${ME}>`, To: 'ada@orbit.example', 'X-Gmail-Labels': 'Lahetetty' }, 'I know one'), ...extra]))
+  return folder
+}
+test('mail whose labels are in an unknown language is read with --me, and never keeps the rest from being read', async () => {
+  const folder = german()
+  await expect(main([folder], dir, join(dir, 'device'))).rejects.toThrow('--me')
+  writeFileSync(join(folder, 'takeout-1.zip'), zip([{ name: 'Takeout/Contacts/All/All.vcf', data: vcards }]))
+  await expect(main([folder, 'gmail'], dir, join(dir, 'device'))).rejects.toThrow('--me')
+  await main([folder], dir, join(dir, 'device'))
+  expect(printed.join('\n')).toMatch(/Gmail is left out[^]*Google Contacts\n {2}2 people/)
+  expect(readdirSync(join(dir, 'device')).filter((f) => f.endsWith('.jsonl'))).toEqual(['google-contacts.jsonl'])
+  await main([folder, '--me', ME], dir, join(dir, 'device'))
+  const lines = readFileSync(join(dir, 'device/gmail.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  expect(lines.filter((l) => l.type === 'message').map((l) => [l.personId, l.fromMe])).toEqual([['ada@orbit.example', false], ['ada@orbit.example', true]])
+  expect(printed.join('\n')).toContain('Drafts and trash may be in here')
+})
+test.each([['Verzonden', 'sent'], ['Skickat', 'sent'], ['Отправленные', 'sent'], ['送信済み', 'sent'], ['Prullenbak', 'trash'], ['Черновики', 'draft']])('knows the label %s', (label, what) => {
+  const place = placeOf(new Mail(mail({ 'X-Gmail-Labels': `=?UTF-8?B?${Buffer.from(label).toString('base64')}?=` })))
+  expect(what === 'sent' ? place.sent : place.leftOut).toEqual(what === 'sent' ? true : what === 'trash' ? expect.any(String) : 'draft')
+})
+
+const unzip = (root: string, files: ZipFile[]) => {
+  for (const f of files) {
+    mkdirSync(join(root, f.name, '..'), { recursive: true })
+    writeFileSync(join(root, f.name), f.data)
+  }
+}
+test('an unzipped export is read in every language, like a zip', () => {
+  const files: ZipFile[] = [
+    { name: 'Takeout/Kontakte/Alle/Alle.vcf', data: vcards }, { name: 'Takeout/E-Mail/Alle.mbox', data: '' }, { name: 'Takeout/Google Notizen/a.json', data: '{}' }, { name: 'Takeout/Google Notizen/a.html', data: '' },
+    { name: 'Takeout/Google Drive/Deep/er/a.txt', data: 'x' }, { name: 'Takeout/Google Fotos/2024/a.jpg', data: '' }, ...chatFiles,
+  ]
+  const count = (path: string) => Object.fromEntries(Object.entries(openTakeout(path)).map(([k, list]) => [k, list.length]))
+  const all = { mboxes: 1, contacts: 1, chat: 5, keep: 1, drive: 1 }
+  expect(count(zipped(files))).toEqual(all)
+  unzip(join(dir, 'open'), files)
+  expect(count(join(dir, 'open'))).toEqual(all)
+  expect(count(join(dir, 'open/Takeout'))).toEqual(all)
+  // A second one that a Mac unpacked next to the first.
+  unzip(join(dir, 'open/x'), [{ name: 'Takeout/Kontakte/Freunde/Freunde.vcf', data: vcards }])
+  renameSync(join(dir, 'open/x/Takeout'), join(dir, 'open/Takeout 2'))
+  expect(count(join(dir, 'open'))).toEqual({ ...all, contacts: 2 })
+  // Any other folder with folders in it is no export.
+  unzip(join(dir, 'home'), [{ name: 'Backup/phone/all.vcf', data: vcards }])
+  expect(() => openTakeout(join(dir, 'home'))).toThrow('No mail')
+})
+test('an empty file that is stored as it is gives an empty stream', async () => {
+  const pieces = []
+  for await (const piece of readZip(zipped([{ name: 'a.txt', data: '', stored: true }, { name: 'b.txt', data: 'b' }]))[0].stream()) pieces.push(piece)
+  expect(pieces).toEqual([])
+})
+
+const card = (name: string, ...lines: string[]) => ['BEGIN:VCARD', 'VERSION:3.0', `FN:${name}`, ...lines, 'CATEGORIES:myContacts', 'END:VCARD', ''].join('\r\n')
+const stored = (db: Db, data: string, country?: string) => {
+  importBatch(db, readGoogleContacts(entries([{ name: 'a.vcf', data }]), { country }).batch, { account: ME })
+  return db.prepare("SELECT name, external_id AS id FROM people WHERE source = 'google-contacts' ORDER BY id").all().map((r) => ({ ...r }))
+}
+test('a contact who gets an address, or a number that can be read, stays one person', () => {
+  const db = openDb(':memory:')
+  expect(stored(db, card('Bo Sample', 'TEL:030 5550123') + card('Cy Demo'))).toHaveLength(2)
+  expect(stored(db, card('Bo Sample', 'TEL:030 5550123') + card('Cy Demo', 'EMAIL:cy@demo.example'), 'DE')).toHaveLength(2)
+  expect(stored(db, card('Bo Sample', 'TEL:030 5550123') + card('Cy Demo', 'EMAIL:cy@demo.example'), 'DE')).toHaveLength(2)
+  db.close()
+})
+test('two contacts with the same name are never made one', () => {
+  const db = openDb(':memory:')
+  expect(stored(db, card('Bo Sample'))).toHaveLength(1)
+  expect(stored(db, card('Bo Sample', 'EMAIL:a@demo.example') + card('Bo Sample', 'EMAIL:b@demo.example'))).toHaveLength(3)
+  db.close()
 })

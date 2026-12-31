@@ -44,8 +44,8 @@ that should never be read `#private` on the **Groups** page, and keep people awa
 The dry run also says what the other choices for `--groups` would bring.
 
 Slack allows an app you made for yourself about 50 requests a minute, with up to 200 messages in each, and every thread takes one more. So the first run takes a while. You can stop it at any
-time: what was read is kept in `data/device/slack-cache/`, and the next run goes on from there. Later runs read what is new and the 30 days before that again. Edits and replies to
-older messages need `--fresh`.
+time: what was read is kept in `data/device/slack-cache/`, and the next run goes on from there. Later runs read what is new and the 30 days before that again, and threads with a reply in the last 7 days. Edits and replies to
+older messages need `--fresh`. After an update the first run can read everything once more: older versions could miss weeks when `--since` was used after a run without it. What Slack no longer shows is kept.
 
 ## What is imported
 

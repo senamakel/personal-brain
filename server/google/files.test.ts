@@ -249,3 +249,49 @@ test('--since leaves out what was not edited since, and an unzipped export works
   await main([join(dir, 'open'), '--since', '2025-01-01', '--dry-run'], dir, dir)
   expect(printed.join('\n')).toMatch(/1 notes[^]*left out 1: not edited since --since/)
 })
+
+// What the title says about the text
+
+const kept = (title: string, more: object) => { const [n] = keep(keepNote('a', { title, ...more })).notes!; return n && `${n.title}\n${n.body}` }
+const list = (...texts: string[]) => ({ listContent: texts.map((text) => ({ text, isChecked: false })) })
+test.each([
+  ['Wifi password', { textContent: 'hunter22' }, /hunter22/],
+  ['', { textContent: 'Netflix password\nsunshine9' }, /sunshine9/],
+  ['Passwords', list('netflix sunshine9', 'gmail rainbow7', 'bank thunder3'), /sunshine9|rainbow7|thunder3/],
+  ['PIN', { textContent: '4821' }, /4821/],
+  ['Bank PIN', { textContent: '4821' }, /4821/],
+  ['Backup codes', list('1234 5678', 'ab12-cd34'), /5678|cd34/],
+])('Keep: a secret under the title "%s" is never kept', (title, note, secret) => expect(kept(title, note) ?? '').not.toMatch(secret))
+test.each([
+  ['Password manager comparison', { textContent: 'The first one costs 3 dollars a month and syncs everywhere.\nThe second is free' }],
+  ['The key to pasta', { textContent: 'salt' }],
+  ['Trip', list('Milk', 'Room 4821')],
+])('Keep: "%s" keeps its text', (title, note) => {
+  expect(kept(title, note)).not.toContain('[secret]')
+  expect(kept(title, note)).toContain(title)
+})
+
+test('of two notes with the same text, one private is enough', () => {
+  const twins = (first: object, second: object) => keep(keepNote('a', { title: 'Shed', textContent: 'Behind the house', ...first }), keepNote('b', { title: 'Shed', textContent: 'Behind the house', createdTimestampUsec: usec('2024-01-01T00:00:00Z'), ...second })).notes!
+  const hidden = { labels: [{ name: 'Private' }] }
+  for (const [a, b] of [[hidden, {}], [{}, hidden]]) expect(twins(a, b)).toMatchObject([{ private: true }])
+  expect(twins({}, {})).toMatchObject([{ private: false }])
+})
+
+test('numbers in a table keep all their digits', () => {
+  const body = bodyOf('a.xlsx', xlsx({ One: [['Id', 'Sum'], ['<c><v>1234567890123</v></c>', '<c><v>0.30000000000000004</v></c>'], ['<c><v>123456789012345</v></c>', '<c><v>1234567.891</v></c>']] }))
+  expect(body).toContain('| 1234567890123 | 0.3 |')
+  expect(body).toContain('| 123456789012345 | 1234567.891 |')
+})
+
+test('a key at the end of a long cell is not cut in half', () => {
+  const body = bodyOf('a.csv', `Name,Text\nAda,${'word '.repeat(57)}${KEY}\n`)
+  expect(body).not.toContain(KEY.slice(0, 10))
+})
+
+test('says how many sheets and slides are missing', () => {
+  const sheets = Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`S${i + 1}`, [['a', 'b'], ['1', '2']]]))
+  expect(bodyOf('a.xlsx', xlsx(sheets))).toContain('(3 more sheets only in the file)')
+  const slides = Array.from({ length: 502 }, (_, i) => ({ name: `ppt/slides/slide${i + 1}.xml`, data: '<p:sld><a:p><a:r><a:t>x</a:t></a:r></a:p></p:sld>' }))
+  expect(bodyOf('a.pptx', zip([{ name: 'ppt/presentation.xml', data: '' }, ...slides]))).toContain('(2 more slides only in the file)')
+})

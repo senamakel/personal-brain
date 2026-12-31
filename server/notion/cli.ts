@@ -52,9 +52,13 @@ export async function main(args: string[], env = process.env, home = homedir(), 
   )
   const skipped = { ...app?.skipped }
   for (const [why, n] of Object.entries(found.skipped)) skipped[why] = (skipped[why] ?? 0) + n
+  const trash = 'page in the trash'
+  if (found.restored && !(skipped[trash] -= found.restored)) delete skipped[trash]
+  if (found.stopped && found.stopped.left === found.asked) throw new DeviceError(found.stopped.why)
   const batch = toBatch(found.pages, { since, shared, contacts: values.people }, new Set([...(app?.own ?? []), ...found.own]), skipped, new Map([...(app?.workspaces ?? []), ...found.workspaces]))
   report({ label: 'Notion' }, batch)
   console.log(`  ${found.requests.toLocaleString('en')} requests to Notion. ${found.reused.toLocaleString('en')} pages were already complete on this Mac`)
+  if (found.stopped) console.log(`  STOPPED EARLY: ${found.stopped.left.toLocaleString('en')} pages were not read. ${found.stopped.why} What was read is kept, and importing it is safe`)
   if (values['dry-run']) return
   writePrivate(join(dir, 'notion.jsonl'), toJsonl(batch))
   howToImport(['data/device/notion.jsonl'])

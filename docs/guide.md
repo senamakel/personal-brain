@@ -40,6 +40,8 @@ docker compose stop
 ```
 
 Langfuse is on http://localhost:3300. Sign in as `me@brain.local` with the password in `.env.langfuse.local`.
+`pnpm stack` also writes `.env.langfuse-mcp.local`, with only the keys the MCP server needs to record its calls. After updating from an older version, run it once:
+until then `docker compose up` works, but questions to `ask` over MCP are not recorded.
 `docker compose down -v` deletes its traces, and never touches `data/`. If a port is taken, set `WEB_PORT`, `API_PORT` or
 `LANGFUSE_PORT` in `.env`.
 

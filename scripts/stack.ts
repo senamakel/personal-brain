@@ -1,15 +1,17 @@
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { cgroupOf, forMcp, onHost } from './host.ts'
 
 // "pnpm stack": creates Langfuse's passwords the first time, checks that nothing on the host has the
 // database open, and starts everything in Docker. Extra arguments go to "docker compose up".
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const SECRETS = join(root, '.env.langfuse.local')
+const MCP_SECRETS = join(root, '.env.langfuse-mcp.local')
 
 function createSecrets() {
   const hex = (bytes = 24) => randomBytes(bytes).toString('hex')
@@ -52,10 +54,7 @@ LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY=${minio}
 function hostUsers(path: string) {
   if (!existsSync(path)) return []
   const { stdout } = spawnSync('lsof', ['-F', 'pc', '--', realpathSync(path)], { encoding: 'utf8' })
-  return [...(stdout ?? '').matchAll(/^p(\d+)\nc(.*)$/gm)]
-    .map(([, pid, name]) => ({ pid, name }))
-    // Docker's own file sharing, which means a container has it open.
-    .filter(({ name }) => !/^com\.docke|^com\.apple\.Virt/.test(name))
+  return onHost(stdout ?? '', cgroupOf)
 }
 
 const run = (...args: string[]) => spawnSync('docker', ['compose', ...args], { cwd: root, stdio: 'inherit' }).status ?? 1
@@ -63,6 +62,9 @@ const run = (...args: string[]) => spawnSync('docker', ['compose', ...args], { c
 function main() {
   if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) throw new Error('Docker is not running. Start Docker Desktop and try again.')
   if (!existsSync(SECRETS)) createSecrets()
+  // Every time, so that it also exists for a Langfuse made by an older version, and follows a changed key.
+  writeFileSync(MCP_SECRETS, forMcp(readFileSync(SECRETS, 'utf8')), { mode: 0o600 })
+  chmodSync(MCP_SECRETS, 0o600)
   // Or Docker makes it, and on Linux it would belong to root.
   mkdirSync(process.env.SUPERBRAIN_CONFIG_DIR ?? join(homedir(), '.config', 'superbrain'), { recursive: true, mode: 0o700 })
   const db = resolve(root, process.env.BRAIN_DATA ?? 'data', 'brain.db')
