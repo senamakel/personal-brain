@@ -13,7 +13,7 @@ Once for each workspace:
 4. Paste it on the **Settings** page of the dashboard, under **Apps**, with any name for the workspace. Or put it into `.env`: `SLACK_TOKEN_WORK=xoxp-...`
 5. `pnpm ingest:slack --check`
 
-Members may install apps unless an owner has switched on app approval, which is usual in companies. Then Slack offers to send a request instead. A free workspace
+Only one user of a workspace can be read. Members may install apps unless an owner has switched on app approval, which is usual in companies. Then Slack offers to send a request instead. A free workspace
 can have 10 apps. If this is your employer's workspace, ask whether you may keep a copy of it and let a model read it, also if Slack lets you. [Slack's API terms](https://slack.com/terms-of-service/api) restrict bulk exports too.
 
 The [manifest](../server/slack/manifest.json) asks for `channels`, `groups`, `im` and `mpim` with `:read` and `:history`, `users:read` and `users:read.email`. To take the access away again,
