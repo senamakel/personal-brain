@@ -78,14 +78,14 @@ export function createMcpServer(db: Db, { hosts = [], model = () => createModel(
     if (req.headers['tailscale-funnel-request'] !== undefined) return refuse(403, 'This came from the public internet through Tailscale Funnel, which is not allowed. Use "tailscale serve".')
 
     // Before any key is looked at: while it is off, nobody learns whether theirs is right.
-    if (!isOn(db)) return refuse(503, 'The MCP server is switched off. Its owner can turn it on, on the MCP page of Superbrain.')
+    if (!isOn(db)) return refuse(503, 'The MCP server is switched off. Its owner can turn it on, in Superbrain under Settings, Assistants.')
 
     const secret = req.headers.authorization?.match(/^Bearer +(\S+) *$/i)?.[1]
-    if (!secret) return refuse(401, 'A key is needed. Make one on the MCP page of your Superbrain.', { 'www-authenticate': 'Bearer realm="Superbrain"' })
+    if (!secret) return refuse(401, 'A key is needed. Make one in your Superbrain under Settings, Assistants.', { 'www-authenticate': 'Bearer realm="Superbrain"' })
     const key = findKey(db, secret)
     if (!key) {
       if (!(await slowDown())) return refuse(429, 'Too many wrong keys. Wait a little.', { 'retry-after': '10' })
-      return refuse(401, 'This key is wrong or was revoked. Make a new one on the MCP page of your Superbrain.', { 'www-authenticate': 'Bearer realm="Superbrain", error="invalid_token"' })
+      return refuse(401, 'This key is wrong or was revoked. Make a new one in your Superbrain under Settings, Assistants.', { 'www-authenticate': 'Bearer realm="Superbrain", error="invalid_token"' })
     }
 
     if (req.url?.split('?')[0] !== '/mcp') return refuse(404, 'The address ends in /mcp')

@@ -114,7 +114,7 @@ source have it, neither is linked. After importing another source, import `calen
 
 ## Notes and reminders in the dashboard
 
-They have a page that My world and Sources link to. It is not in the menu, and nothing of it is in My world unless you copy it there.
+They are under **My world, Notes from apps**. Nothing of them is among your goals and tasks unless you copy it there.
 The copy is private, unless you choose to let the agents read it. A reminder you finish in the app is finished here after the next import, never the other way round.
 
 ## Running it again

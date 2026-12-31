@@ -2,13 +2,14 @@ import { useEffect, useMemo } from 'react'
 import { EVENT, EventList } from '@/components/events'
 import { InsightCard } from '@/components/insight-card'
 import { KindIcon } from '@/components/kind-icon'
+import { MovedNotice, useMoved } from '@/components/moved'
 import { Orbit } from '@/components/orbit'
 import { Answer, LINK, Note, Panel, ROW } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { Setup, type SetupState } from '@/components/setup'
 import { When } from '@/components/when'
 import { INSIGHT, type BrainEvent, type FactWithPerson, type Insight, type PersonRef } from '@/lib/api'
-import { ago, plural } from '@/lib/format'
+import { monthOf, plural } from '@/lib/format'
 import { drifting, ringOf } from '@/lib/orbit'
 import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
@@ -20,12 +21,13 @@ type Lead = Pick<FactWithPerson, 'id' | 'kind' | 'value' | 'saidAt'> & { person:
 type Data = { stats: { people: number }; insights: Insight[]; insightTotals: { id: string }[]; needs: Lead[]; offers: Lead[]; plans: Lead[]; events: BrainEvent[] }
 const FIRST = 5
 const LEAD = 'id kind value saidAt person { id name: displayName }'
-const leads = (name: string, kind: SignalKind) => `${name}: facts(scope: $scope, kinds: ["${kind}"], talkedTo: true, limit: 4) { ${LEAD} }`
 const QUERY = `query ($scope: String) {
   stats(scope: $scope) { people }
   insights(scope: $scope, status: "open", limit: ${FIRST}) { ${INSIGHT} }
   insightTotals: insights(scope: $scope, status: "open", limit: 100) { id }
-  ${leads('needs', 'need')} ${leads('offers', 'offer')} ${leads('plans', 'plan')}
+  needs: facts(scope: $scope, kinds: ["need"], talkedTo: true, limit: 4) { ${LEAD} }
+  offers: facts(scope: $scope, kinds: ["offer"], talkedTo: true, limit: 4) { ${LEAD} }
+  plans: facts(scope: $scope, kinds: ["plan"], talkedTo: true, limit: 4) { ${LEAD} }
   events(scope: $scope, upcoming: true, limit: 5) { ${EVENT} }
 }`
 const SETUP = '{ settings { ready } aiSources { source on people notes messages } }'
@@ -40,6 +42,7 @@ export function Today() {
   const loadGraph = useBrain((s) => s.loadGraph)
   const query = useQuery<Data>(QUERY, { scope })
   const setup = useQuery<SetupState>(SETUP, {})
+  const moves = useMoved()
   const { data } = query
   useEffect(() => void loadGraph(), [loadGraph])
 
@@ -67,7 +70,7 @@ export function Today() {
               <Note>Introductions, promises and messages you left open show up here once the agents have read your conversations. Until then, look at what people need below.</Note>
             ) : (
               <ul aria-label="Worth your time" className="flex flex-col">
-                {insights.map((i) => <InsightCard key={i.id} insight={i} />)}
+                {insights.map((i) => <InsightCard key={i.id} insight={i} onMove={(insight, to) => void moves.move(insight, to)} />)}
               </ul>
             )
           }
@@ -91,6 +94,7 @@ export function Today() {
         <Drifting />
         <Goals />
       </aside>
+      <MovedNotice {...moves} />
     </div>
   )
 }
@@ -131,7 +135,7 @@ function Drifting() {
               <Orbit id={p.id} ring={ringOf(p)} />
               <span className="min-w-0 text-sm">
                 <span className="block truncate font-medium">{p.name}</span>
-                <span className="block text-xs text-muted-foreground">{plural(p.messageCount, 'message')}, the last {ago(p.lastContactAt!)}</span>
+                <span className="block text-xs text-muted-foreground">Quiet since {monthOf(p.lastContactAt!)}, after {plural(p.messageCount, 'message')}</span>
               </span>
             </PersonLink>
           </li>

@@ -15,7 +15,7 @@ function inline(text: string): ReactNode[] {
     const [all, code, alt, label, href, url, bold, italic, struck] = m
     if (m.index > from) out.push(text.slice(from, m.index))
     const key = m.index
-    if (code) out.push(<code key={key} className="bg-white/5 px-1 font-mono text-[0.9em]">{code.slice(1, -1)}</code>)
+    if (code) out.push(<code key={key} className="bg-star/5 px-1 font-mono text-[0.9em]">{code.slice(1, -1)}</code>)
     else if (alt !== undefined) out.push(<span key={key} className="text-muted-foreground">[picture{alt && `: ${alt}`}]</span>)
     // The address is shown too, because the text of a link can claim to be another one.
     else if (href) out.push(<span key={key}>{label} (<WebLink href={href}>{href}</WebLink>)</span>)
@@ -37,7 +37,7 @@ const cells = (line: string) => line.trim().replace(/^\||(?<!\\)\|$/g, '').split
 const depth = (indent: string) => Math.min(Math.floor(indent.replace(/\t/g, '  ').length / 2), 4)
 
 function Table({ rows: [head, ...rows] }: { rows: string[][] }) {
-  const cell = 'border border-white/10 px-2 py-1 text-left align-top'
+  const cell = 'border border-border px-2 py-1 text-left align-top'
   return (
     <div className="max-w-full overflow-x-auto [overflow-wrap:normal]">
       <table className="border-collapse text-xs">
@@ -61,7 +61,7 @@ function blocks(text: string): ReactNode[] {
       const [indent] = line.match(/^\s*/)!
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i].startsWith(indent) ? lines[i].slice(indent.length) : lines[i])
       i++
-      out.push(<pre key={key} className="max-w-full overflow-x-auto bg-white/5 p-3 text-xs">{code.join('\n')}</pre>)
+      out.push(<pre key={key} className="max-w-full overflow-x-auto bg-star/5 p-3 text-xs">{code.join('\n')}</pre>)
     } else if (/^\s*\|/.test(line) && DIVIDER.test(lines[i + 1] ?? '')) {
       const rows = [cells(line)]
       for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) rows.push(cells(lines[i]))
@@ -70,12 +70,12 @@ function blocks(text: string): ReactNode[] {
       out.push(<h3 key={key} className="font-semibold">{inline(line.replace(/^#+\s+/, ''))}</h3>)
       i++
     } else if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-      out.push(<hr key={key} className="border-white/[0.07]" />)
+      out.push(<hr key={key} className="border-border" />)
       i++
     } else if (/^\s*>/.test(line)) {
       const quoted: string[] = []
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quoted.push(lines[i].replace(/^\s*>\s?/, ''))
-      out.push(<blockquote key={key} className="flex flex-col gap-3 border-l-2 border-white/15 pl-3 text-muted-foreground">{blocks(quoted.join('\n'))}</blockquote>)
+      out.push(<blockquote key={key} className="flex flex-col gap-3 border-l-2 border-star/15 pl-3 text-muted-foreground">{blocks(quoted.join('\n'))}</blockquote>)
     } else if (ITEM.test(line)) {
       const items: ReactNode[] = []
       for (; i < lines.length; i++) {

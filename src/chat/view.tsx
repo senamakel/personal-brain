@@ -27,7 +27,7 @@ export default function ChatView({ panel = false }: { panel?: boolean }) {
     <ChatRuntime>
       <div className="flex h-full min-h-0">
         {!panel && (
-          <div className="hidden w-60 shrink-0 flex-col gap-2 border-r border-white/[0.07] p-2 lg:flex">
+          <div className="hidden w-60 shrink-0 flex-col gap-2 border-r border-border p-2 lg:flex">
             <Button variant="outline" className="justify-start" onClick={begin}>
               <Plus className="text-confirm" /> New chat
             </Button>
@@ -37,7 +37,7 @@ export default function ChatView({ panel = false }: { panel?: boolean }) {
           </div>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className={`flex h-12 shrink-0 items-center gap-1 border-b border-white/[0.07] pr-2 pl-4 ${panel ? 'md:h-14' : 'lg:hidden'}`}>
+          <header className={`flex h-12 shrink-0 items-center gap-1 border-b border-border pr-2 pl-4 ${panel ? 'md:h-14' : 'lg:hidden'}`}>
             {panel ? <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title ?? 'New chat'}</h2> : <p className="min-w-0 flex-1 truncate text-sm font-semibold">{title ?? 'New chat'}</p>}
             <Button variant="ghost" size="icon" aria-label="New chat" title="New chat" onClick={begin}>
               <Plus className="text-confirm" />

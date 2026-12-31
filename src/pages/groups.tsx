@@ -47,7 +47,7 @@ export function Groups() {
                     <tbody>
                       {groups.map((g) => (
                         // The link covers its whole row.
-                        <tr key={g.id} className="relative border-t border-white/[0.05] transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
+                        <tr key={g.id} className="relative border-t border-border transition-colors first:border-t-0 focus-within:bg-star/[0.04] hover:bg-star/[0.04]">
                           <td className="py-2.5 pr-2 pl-4 md:pl-5">
                             <GroupLink id={g.id} className="block truncate font-medium after:absolute after:inset-0">
                               {g.name}

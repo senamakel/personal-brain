@@ -22,8 +22,8 @@ export function UpdateNotice() {
   }
   return (
     <Dialog.Root>
-      <div className="flex items-stretch border border-confirm/40 bg-confirm/[0.07]">
-        <Dialog.Trigger className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left text-sm font-medium hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-ring">
+      <div className="flex items-stretch overflow-hidden rounded-md border border-confirm/40 bg-confirm/[0.07]">
+        <Dialog.Trigger className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left text-sm font-medium hover:bg-star/[0.05] focus-visible:outline-2 focus-visible:outline-ring">
           <ArrowUpCircle aria-hidden className="size-[18px] shrink-0 text-confirm" />
           <span className="whitespace-nowrap">{version} is out</span>
         </Dialog.Trigger>
@@ -33,7 +33,7 @@ export function UpdateNotice() {
       </div>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/60" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-[70] flex max-h-[90dvh] w-[min(30rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto border border-white/10 bg-popover p-4 text-sm">
+        <Dialog.Content className="fixed top-1/2 left-1/2 z-[70] flex max-h-[90dvh] w-[min(30rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-popover p-4 text-sm">
           <Dialog.Title className="pr-8 text-base font-medium">Superbrain {version} is out</Dialog.Title>
           <Dialog.Description className="text-muted-foreground">You have {data.version}. Run this in the folder of Superbrain. Your data stays where it is.</Dialog.Description>
           <CopyCommand label="the commands to update" command={`git pull\npnpm install\n${data.mcp.docker ? 'pnpm stack' : 'pnpm dev'}`} />

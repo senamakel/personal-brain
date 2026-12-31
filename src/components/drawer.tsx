@@ -42,7 +42,7 @@ export function Drawer({ id, onClose, children }: { id: string | null; onClose: 
           // Clicking someone else on the page switches to them instead of closing.
           onInteractOutside={(e) => e.preventDefault()}
           className={cn(
-            'fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-white/10 bg-popover shadow-2xl shadow-black/60 outline-none motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-right-8 motion-safe:fade-in md:w-[460px]',
+            'fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-popover shadow-2xl shadow-black/60 outline-none motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-right-8 motion-safe:fade-in md:w-[480px]',
             // Next to the chat, so that you can go through the people of an answer.
             beside && 'lg:right-[400px]',
           )}
@@ -66,15 +66,15 @@ export function Drawer({ id, onClose, children }: { id: string | null; onClose: 
   )
 }
 
-export const Title = ({ children }: { children: string }) => <h3 className="mb-2 text-xs font-medium text-muted-foreground">{children}</h3>
+export const Title = ({ children }: { children: string }) => <h3 className="mb-2 text-base font-medium">{children}</h3>
 
 export function DrawerHeader({ icon, title, action, children }: { icon: ReactNode; title: string; action?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex items-start gap-3 border-b border-white/[0.07] p-4 md:p-5">
+    <header className="flex items-start gap-3 border-b border-border p-4 md:p-5">
       {icon}
       <div className="min-w-0 flex-1">
         <Dialog.Title className="text-xl leading-tight font-semibold tracking-tight break-words">{title}</Dialog.Title>
-        {children && <p className="mt-0.5 text-sm break-words text-muted-foreground">{children}</p>}
+        {children && <div className="mt-0.5 text-sm break-words text-muted-foreground">{children}</div>}
       </div>
       {action}
       <Dialog.Close asChild>

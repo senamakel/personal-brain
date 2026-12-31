@@ -6,7 +6,7 @@ import { sourceName } from '@/lib/format'
 import { hrefTo } from '@/lib/router'
 import { useBrain } from '@/store'
 
-const ITEM = 'flex cursor-default items-center gap-3 px-2.5 py-2 text-sm outline-none data-highlighted:bg-white/10'
+const ITEM = 'flex cursor-default items-center gap-3 px-2.5 py-2 text-sm outline-none data-highlighted:bg-star/10'
 
 export function ScopeSwitcher() {
   const scopes = useBrain((s) => s.scopes)
@@ -23,7 +23,7 @@ export function ScopeSwitcher() {
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 max-h-[70dvh] w-64 overflow-y-auto border border-white/10 bg-popover p-1.5 shadow-2xl shadow-black/60">
+        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 max-h-[70dvh] w-64 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-2xl shadow-black/60">
           <DropdownMenu.RadioGroup value={scope ?? ''} onValueChange={(value) => setScope(value || null)}>
             {[{ name: '', people: scopes.reduce((sum, s) => sum + s.people, 0) }, ...scopes].map((s) => (
               <DropdownMenu.RadioItem key={s.name} value={s.name} className={ITEM}>
@@ -41,7 +41,7 @@ export function ScopeSwitcher() {
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>
-          <DropdownMenu.Separator className="my-1.5 h-px bg-white/10" />
+          <DropdownMenu.Separator className="my-1.5 h-px bg-star/10" />
           <DropdownMenu.Item asChild>
             <a href={hrefTo('world')} className={ITEM}>
               <span className="size-4" />

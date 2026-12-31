@@ -7,7 +7,7 @@ import { Answer, CARD, LINK, Meter, Note, PageHeader, Scroll } from '@/component
 import { SourceLabel } from '@/components/source-icon'
 import { ACCOUNT, type Account } from '@/lib/api'
 import type { Destination } from '@/lib/ai'
-import { ago, dateOf, isoOf, NO_DATE, plural, toDate } from '@/lib/format'
+import { NO_DATE, ago, dateOf, isoOf, monthOf, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -57,7 +57,6 @@ const QUERY = `{
 const REFRESH_MS = 15_000
 
 const full = (n: number) => n.toLocaleString('en')
-const month = (at: string) => !isoOf(at) ? NO_DATE : toDate(at).toLocaleDateString('en', { month: 'short', year: 'numeric' })
 /** "1 May 2026", or both ends when they differ. */
 const span = (from: string, to: string, format: (at: string) => string) => (format(from) === format(to) ? format(from) : `${format(from)} to ${format(to)}`)
 
@@ -109,7 +108,7 @@ function Lists({ sources, strayImports, scopes, aiSources, aiDestinations }: Dat
 function ScopeLink({ to, params, scope, label, children }: { to: string; params?: Record<string, string>; scope: string; label?: string; children: ReactNode }) {
   const setScope = useBrain((s) => s.setScope)
   return (
-    <a href={hrefTo(to, params)} aria-label={label} onClick={() => setScope(scope)} className={cn(LINK, 'underline decoration-white/25 hover:decoration-current')}>
+    <a href={hrefTo(to, params)} aria-label={label} onClick={() => setScope(scope)} className={cn(LINK, 'underline decoration-star/25 hover:decoration-current')}>
       {children}
     </a>
   )
@@ -134,8 +133,8 @@ function SourceCard({ source: s, inScope, ai, destinations, unnamedGoogle }: { u
         </div>
         {/* Notes don't go through it. */}
         {s.people + messages > 0 && (
-          <a href={hrefTo('pipelines', { source: s.source })} className={cn(LINK, 'shrink-0 underline decoration-white/25 hover:text-foreground')}>
-            Pipeline<span className="sr-only"> of {s.label}</span>
+          <a href={hrefTo('pipelines', { source: s.source })} className={cn(LINK, 'shrink-0 underline decoration-star/25 hover:text-foreground')}>
+            Progress<span className="sr-only"> of {s.label}</span>
           </a>
         )}
       </header>
@@ -145,23 +144,23 @@ function SourceCard({ source: s, inScope, ai, destinations, unnamedGoogle }: { u
           {messages > 0 && `${full(s.received)} received, ${full(s.sent)} sent`}
         </Figure>
         {s.notes > 0 && (
-          <Figure name={s.source === 'reminders' ? 'Reminders' : 'Notes'} value={<a href={hrefTo('notes', { source: s.source })} aria-label={`${plural(s.notes, 'note')} from ${s.label}`} className={cn(LINK, 'underline decoration-white/25 hover:decoration-current')}>{full(s.notes)}</a>}>
+          <Figure name={s.source === 'reminders' ? 'Reminders' : 'Notes'} value={<a href={hrefTo('notes', { source: s.source })} aria-label={`${plural(s.notes, 'note')} from ${s.label}`} className={cn(LINK, 'underline decoration-star/25 hover:decoration-current')}>{full(s.notes)}</a>}>
             {ai && ai.privateNotes > 0 && `${full(ai.privateNotes)} private`}
           </Figure>
         )}
         {s.events > 0 && <Figure name={s.source === 'calls' ? 'Calls' : 'Meetings'} value={full(s.events)}>{s.source === 'calls' ? 'With people you know' : 'A repeating one counts once'}</Figure>}
         {s.events > 0 && !messages && s.firstEventAt && s.lastEventAt && (
-          <Figure name="Period" value={<span className="text-sm">{span(s.firstEventAt, s.lastEventAt, month)}</span>}>
+          <Figure name="Period" value={<span className="text-sm">{span(s.firstEventAt, s.lastEventAt, monthOf)}</span>}>
             Latest {ago(s.lastEventAt)}
           </Figure>
         )}
         {s.firstMessageAt && s.lastMessageAt && (
-          <Figure name="Period" value={<span className="text-sm">{span(s.firstMessageAt, s.lastMessageAt, month)}</span>}>
+          <Figure name="Period" value={<span className="text-sm">{span(s.firstMessageAt, s.lastMessageAt, monthOf)}</span>}>
             Latest message {ago(s.lastMessageAt)}
           </Figure>
         )}
         {messages > 0 && (
-          <Figure name="Read by a model" value={percent(s.read, messages)}>
+          <Figure name="Read by AI" value={percent(s.read, messages)}>
             <Meter value={s.read / messages} label={`Share of ${s.label} messages read by a model`} className="my-1 max-w-32" />
             {!ai ? s.read < messages && `${full(messages - s.read)} to go` : !ai.on ? 'Switched off' : ai.waiting > 0 ? `${full(ai.waiting)} to go` : 'Up to date'}
           </Figure>
@@ -176,7 +175,7 @@ function SourceCard({ source: s, inScope, ai, destinations, unnamedGoogle }: { u
       </dl>
       <Accounts source={s.source} name={s.label} accounts={s.accounts} unnamedGoogle={unnamedGoogle} add={s.addAccount} />
       {ai && <SourceAccess ai={ai} name={s.label} destinations={destinations} />}
-      <details className="group border-t border-white/[0.07]">
+      <details className="group border-t border-border">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <ChevronRight aria-hidden className="size-3 group-open:rotate-90" />
           Import history
@@ -231,7 +230,7 @@ function History({ imports, named, accounts = [] }: { imports: Import[]; named?:
   return (
     <ul className="max-h-72 overflow-y-auto text-sm [scrollbar-width:thin]">
       {imports.map((i) => (
-        <li key={i.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 border-t border-white/5 py-2 first:border-t-0">
+        <li key={i.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 border-t border-border py-2 first:border-t-0">
           <span className="w-28 shrink-0 text-xs text-muted-foreground">
             <When at={i.startedAt}>{ago(i.startedAt)}</When>
           </span>
@@ -272,7 +271,7 @@ function ByHand({ scope, ai, destinations }: { scope?: Data['scopes'][number]; a
         </ScopeLink>
       )}
       {notes > 0 && (
-        <a href={hrefTo('world')} className={cn(LINK, 'underline decoration-white/25 hover:decoration-current')}>
+        <a href={hrefTo('world')} className={cn(LINK, 'underline decoration-star/25 hover:decoration-current')}>
           {plural(notes, 'note')} in My world
         </a>
       )}
@@ -287,7 +286,7 @@ const Others = ({ sources }: { sources: Source[] }) => (
     <h2 className="text-xs font-medium text-muted-foreground">Not imported yet</h2>
     <ul className="mt-1 text-sm text-muted-foreground">
       {sources.map((s) => (
-        <li key={s.source} className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-white/5 py-1.5 first:border-t-0">
+        <li key={s.source} className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border py-1.5 first:border-t-0">
           <span><SourceLabel source={s.source} name={s.label} /></span>
           {s.command ? <CopyCommand command={s.command} /> : <span className="text-xs">Planned</span>}
         </li>

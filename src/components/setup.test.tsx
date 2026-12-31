@@ -1,4 +1,5 @@
-// @vitest-environment node
+// @vitest-environment jsdom
+import '@/test/dom'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { Setup, stepsOf, type SetupState } from '@/components/setup'

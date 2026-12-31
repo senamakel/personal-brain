@@ -50,7 +50,7 @@ export function Signals() {
 
   return (
     <>
-      <PageHeader title="Signals">What people need, offer and plan, and everything else the brain picked up from their messages.</PageHeader>
+      <PageHeader title="Needs and offers">What people need, offer and plan, and everything else the brain picked up from their messages.</PageHeader>
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Kind" className="flex flex-wrap gap-2">
           <Chip on={!kind} onClick={() => show(null)}>
@@ -117,7 +117,7 @@ export function Signals() {
                     </thead>
                     <tbody>
                       {facts.map((f) => (
-                        <tr key={f.id} className="relative border-t border-white/[0.05] align-top transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
+                        <tr key={f.id} className="relative border-t border-border align-top transition-colors first:border-t-0 focus-within:bg-star/[0.04] hover:bg-star/[0.04]">
                           <td className="py-2.5 pr-2 pl-4 md:pl-5"><Score value={f.weight} label="Weight" /></td>
                           <td className="px-2 py-2.5">
                             <span className="flex items-center gap-2 text-muted-foreground capitalize">

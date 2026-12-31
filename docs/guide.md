@@ -13,7 +13,9 @@ pnpm mcp    # lets Claude and others read it, see mcp.md
 pnpm demo   # the same with a made-up network, on http://localhost:5174 (separate database)
 ```
 
-The logos around you in the galaxy are your sources: click one to see only its people, or its notes if it has no people.
+The dashboard opens on **Today**: what is worth doing now, with a button to write to the person, what people told you, and who is drifting away. Why each page is the way it is, is in [Design](design.md).
+
+**People, Map** shows everyone as a galaxy. The logos around you are your sources: click one to see only its people, or its notes if it has no people.
 You are the star in the middle and the sooner you last talked to someone, the closer
 they are. People with something in common share an arm, joined as a constellation: click its name to
 light it up. Give someone a `topic: Climate` property to put them in a constellation of your own.
@@ -129,7 +131,7 @@ and your notes in My world are not a source, so they are listed on a line of the
 ### Several accounts of the same source
 
 You can have two Gmail addresses, three Telegram accounts, and so on. Import each like the first: an account has its own imports, progress and counts under
-**Pipelines** and **Sources**, and somebody you know through two of them is still one person whose messages say which account they came through.
+**Progress** and **Sources**, and somebody you know through two of them is still one person whose messages say which account they came through.
 
 | Source | How the account is known |
 | --- | --- |
@@ -256,7 +258,7 @@ through them:
   pitches and points out anyone worth a reply. Only people you have written to, or who passed the
   second look, are matched with others.
 - The **critic** rereads the cited messages and rejects whatever they don't support. Only what
-  it approves shows up under Insights.
+  it approves shows up on **Today** and under **Opportunities**.
 
 The worker uses the same provider settings and privacy limits as stage 3, only sends cleaned text, and
 keeps LangChain's own tracing off. It costs money, so neither `pnpm dev` nor `pnpm stack` ever starts it. With the default model a
@@ -268,7 +270,7 @@ ingest stage. Expect some weak insights: these are small models.
 
 ## What it costs
 
-The **Usage** page shows the cost, tokens, errors and latency of every model call, by stage, agent, model and source, with
+The **Cost** page, under **Your data**, shows the cost, tokens, errors and latency of every model call, by stage, agent, model and source, with
 links to the full prompts and answers in Langfuse. Its first line says whether calls are being recorded, how
 many failed in the last 24 hours and when the last one was. It needs the Docker setup above. Without Langfuse everything
 else works the same, only untraced: agent jobs then keep just their total, which the page lists separately, and fact

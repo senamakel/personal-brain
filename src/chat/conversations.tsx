@@ -50,7 +50,7 @@ function Row({ chat, onOpen }: { chat: Conversation; onOpen?: () => void }) {
   }
   if (mode === 'delete') {
     return (
-      <li className="flex flex-col gap-2 border border-white/15 p-2.5 text-sm">
+      <li className="flex flex-col gap-2 rounded-lg border border-star/15 p-2.5 text-sm">
         <p className="break-words">Delete “{chat.title}”?</p>
         <div className="flex gap-2">
           <Button autoFocus size="sm" variant="destructive" onClick={() => void remove(chat.id)}>
@@ -64,7 +64,7 @@ function Row({ chat, onOpen }: { chat: Conversation; onOpen?: () => void }) {
     )
   }
   return (
-    <li className={cn('group flex items-center', current && 'bg-white/[0.08]')}>
+    <li className={cn('group flex items-center', current && 'bg-star/[0.08]')}>
       <button
         type="button"
         aria-current={current ? 'true' : undefined}

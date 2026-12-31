@@ -34,7 +34,7 @@ function main() {
   // In Docker it listens inside its container, and compose.yaml publishes it on MCP_BIND.
   server.listen(port, process.env.BRAIN_HOST ?? bind, () => {
     leave = announce(db, { bind, port, hosts })
-    console.log(`MCP ready at http://${bind === '0.0.0.0' ? '127.0.0.1' : bind.includes(':') ? `[${bind}]` : bind}:${port}/mcp. It answers only to keys made on the MCP page.`)
+    console.log(`MCP ready at http://${bind === '0.0.0.0' ? '127.0.0.1' : bind.includes(':') ? `[${bind}]` : bind}:${port}/mcp. It answers only to keys made under Settings, Assistants.`)
     if (!/^(?:127\.|localhost$|::1$)/.test(bind)) console.warn(`It is open on ${bind} without encryption: others on that network could read the key and your data on the way.`)
   })
 }

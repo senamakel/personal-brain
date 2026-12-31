@@ -56,8 +56,8 @@ export function Notes() {
       <div className={cn('flex flex-col gap-2', open && 'max-lg:hidden')}>
         <PageHeader title="Notes from other apps">
           What you wrote elsewhere, to look things up. AI reads it only from apps you switched on under{' '}
-          <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-white/25')}>Sources</a>, and never a note with a <Lock aria-label="lock" className="inline size-3 align-baseline" />. Copy what matters now to{' '}
-          <a href={hrefTo('world')} className={cn(LINK, 'underline decoration-white/25')}>My world</a>.
+          <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-star/25')}>Sources</a>, and never a note with a <Lock aria-label="lock" className="inline size-3 align-baseline" />. Copy what matters now to{' '}
+          <a href={hrefTo('world')} className={cn(LINK, 'underline decoration-star/25')}>My world</a>.
         </PageHeader>
         {!nothing && (
           <div className="flex flex-wrap items-center gap-2">
@@ -81,7 +81,7 @@ export function Notes() {
         <div className={cn(CARD, 'flex flex-col gap-1 p-5')}>
           <h2 className="text-sm font-semibold">No notes yet</h2>
           <Note>
-            Notion, Apple Notes, Reminders, and Google Keep and Drive show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>Sources</a>.
+            Notion, Apple Notes, Reminders, and Google Keep and Drive show up here once they are imported. Copy their commands from <a href={hrefTo('sources')} className={cn(LINK, 'text-foreground underline decoration-star/25')}>Sources</a>.
           </Note>
         </div>
       ) : (
@@ -94,8 +94,8 @@ export function Notes() {
                     {total === 0 && <div className="p-5"><Note>{search ? 'No note has all of these words.' : 'There are none.'}</Note></div>}
                     <ul>
                       {notes.map((n) => (
-                        <li key={n.id} className="border-t border-white/[0.05] first:border-t-0">
-                          <a href={hrefWith({ note: n.id })} aria-current={n.id === open || undefined} className={cn(ROW, 'flex gap-3 px-4 py-2.5 text-sm', n.id === open && 'bg-white/[0.08]')}>
+                        <li key={n.id} className="border-t border-border first:border-t-0">
+                          <a href={hrefWith({ note: n.id })} aria-current={n.id === open || undefined} className={cn(ROW, 'flex gap-3 px-4 py-2.5 text-sm', n.id === open && 'bg-star/[0.08]')}>
                             <SourceIcon source={n.scope} alone className="mt-0.5 size-4" />
                             <span className="min-w-0 flex-1">
                               <span className={cn('block truncate font-medium', n.done && 'text-muted-foreground line-through')}>{n.title}</span>
@@ -174,7 +174,7 @@ function NoteAccess({ note }: { note: ImportedNote }) {
   const id = useId()
   const why = note.privateBecause
   return (
-    <section className="flex items-start gap-3 border border-white/[0.07] p-3">
+    <section className="flex items-start gap-3 rounded-lg border border-border p-3">
       <Switch id={id} checked={why !== null} disabled={why === 'APP' || why === 'TEXT'} onCheckedChange={(on) => void setNotePrivate(note.id, on)} className="mt-0.5" />
       <div className="flex min-w-0 flex-col gap-1.5 text-xs text-pretty text-muted-foreground">
         <label htmlFor={id} className="flex w-fit cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground">
@@ -182,7 +182,7 @@ function NoteAccess({ note }: { note: ImportedNote }) {
         </label>
         <p>
           {why ? KEPT[why] : note.aiReads ? <>AI may read this note. {CANT_CALL_BACK}</> : (
-            <>No model reads it now, because <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-white/25')}>{sourceName(note.scope)}</a> is switched off. This keeps it private even if you turn that on.</>
+            <>No model reads it now, because <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-star/25')}>{sourceName(note.scope)}</a> is switched off. This keeps it private even if you turn that on.</>
           )}
         </p>
       </div>
@@ -197,8 +197,8 @@ function CopyToWorld({ note }: { note: ImportedNote }) {
   const [busy, setBusy] = useState(false)
   if (note.copyId)
     return (
-      <p className="flex items-center gap-2 border-t border-white/[0.07] pt-4 text-sm text-muted-foreground">
-        <Check aria-hidden className="size-4" /> <span>There is a copy in <a href={hrefTo('world')} className={cn(LINK, 'text-foreground underline decoration-white/25')}>My world</a>.</span>
+      <p className="flex items-center gap-2 border-t border-border pt-4 text-sm text-muted-foreground">
+        <Check aria-hidden className="size-4" /> <span>There is a copy in <a href={hrefTo('world')} className={cn(LINK, 'text-foreground underline decoration-star/25')}>My world</a>.</span>
       </p>
     )
   const copy = async (shared: boolean) => {
@@ -207,7 +207,7 @@ function CopyToWorld({ note }: { note: ImportedNote }) {
     setBusy(false)
   }
   return (
-    <div className="flex flex-col items-start gap-3 border-t border-white/[0.07] pt-4">
+    <div className="flex flex-col items-start gap-3 border-t border-border pt-4">
       {asking ? (
         <div role="group" aria-label="Copy to My world" className="flex flex-col gap-3">
           <Note>May the agents read the copy? If so, its whole text is sent to a model each time they look for something. Whether AI reads this note itself doesn't change.</Note>

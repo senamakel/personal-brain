@@ -42,14 +42,14 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
   const met = ai.source === 'calls' ? 'when you had calls' : 'when you met and the titles'
   const toCome = estimate && (estimate.tokens > 0 ? `${roughly(estimate.tokens)} tokens, ${price(estimate.cost)}` : 'nothing')
   return (
-    <div className="flex items-start gap-3 border-t border-white/[0.07] px-4 py-3">
+    <div className="flex items-start gap-3 border-t border-border px-4 py-3">
       <Switch id={id} checked={ai.on} onCheckedChange={(on) => (on ? setAsking(true) : void setAiSource(ai.source, false))} className="mt-0.5" />
       <div className="flex min-w-0 flex-col gap-1 text-xs text-pretty text-muted-foreground tabular-nums">
         <label htmlFor={id} className="w-fit cursor-pointer text-sm font-medium text-foreground">AI may read this</label>
         {ai.on ? (
           <p>
             {events && `When somebody is looked up, models see ${met}, from ${events}. `}
-            {estimate ? (estimate.tokens > 0 ? <>Still to be sent, when you run the commands: {toCome}.</> : events ? '' : ai.events > 0 && !ai.messages && !ai.notes ? 'Models see nothing of it yet, because everybody in it is kept private or from a source that is off.' : 'Everything has been read.') : 'Counting what is still to be sent.'}
+            {estimate ? (estimate.tokens > 0 ? <>Still to be read, the next time you start it: {toCome}.</> : events ? '' : ai.events > 0 && !ai.messages && !ai.notes ? 'Models see nothing of it yet, because everybody in it is kept private or from a source that is off.' : 'Everything has been read.') : 'Counting what is still to be sent.'}
           </p>
         ) : (
           <p>
@@ -66,7 +66,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
           <p className="flex items-start gap-1.5">
             <Lock aria-hidden className="mt-0.5 size-3 shrink-0" />
             <span>
-              <a href={hrefTo('notes', { source: ai.source, private: '1' })} className={`${LINK} underline decoration-white/25`}>{plural(ai.privateNotes, 'private note')}</a> stay{ai.privateNotes === 1 && 's'} away from AI, on or off.
+              <a href={hrefTo('notes', { source: ai.source, private: '1' })} className={`${LINK} underline decoration-star/25`}>{plural(ai.privateNotes, 'private note')}</a> stay{ai.privateNotes === 1 && 's'} away from AI, on or off.
               {ai.uncheckedNotes > 0 && ` For ${ai.uncheckedNotes.toLocaleString('en')} of them that is until you import them again, which tells whether they are tagged #private in the app.`}
             </span>
           </p>
@@ -75,7 +75,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
           <p className="flex items-center gap-1.5">
             <Lock aria-hidden className="size-3" />
             <span>
-              <a href={hrefTo('people', { ai: 'private' })} onClick={() => setScope(ai.source)} className={`${LINK} underline decoration-white/25`}>
+              <a href={hrefTo('people', { ai: 'private' })} onClick={() => setScope(ai.source)} className={`${LINK} underline decoration-star/25`}>
                 {plural(ai.privatePeople, 'person', 'people')}
               </a>{' '}
               kept away from AI. With groups tagged #private that is {plural(ai.privateMessages, 'message')}, not counted above.
@@ -91,7 +91,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
               e.preventDefault()
               document.getElementById(id)?.focus({ preventScroll: true })
             }}
-            className="fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto border border-white/15 bg-popover p-5 text-sm outline-none"
+            className="fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto border border-star/15 bg-popover p-5 text-sm outline-none"
           >
             <AlertDialog.Title className="text-base font-semibold">Let AI read {name}?</AlertDialog.Title>
             {estimate && (
@@ -123,9 +123,9 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
               </div>
             </AlertDialog.Description>
             {ai.notes > 0 && !ai.people ? (
-              <a href={hrefTo('notes', { source: ai.source })} className={`${LINK} w-fit underline decoration-white/25`}>First choose which notes to keep private</a>
+              <a href={hrefTo('notes', { source: ai.source })} className={`${LINK} w-fit underline decoration-star/25`}>First choose which notes to keep private</a>
             ) : (
-              <a href={hrefTo('people', { sort: 'MESSAGES' })} onClick={() => setScope(ai.people ? ai.source : null)} className={`${LINK} w-fit underline decoration-white/25`}>
+              <a href={hrefTo('people', { sort: 'MESSAGES' })} onClick={() => setScope(ai.people ? ai.source : null)} className={`${LINK} w-fit underline decoration-star/25`}>
                 First choose who to keep private, biggest chats first
               </a>
             )}
@@ -176,7 +176,7 @@ export function PersonAccess({ person: p }: { person: { id: string; name: string
   const id = useId()
   const setScope = useBrain((s) => s.setScope)
   return (
-    <section className="flex items-start gap-3 border border-white/[0.07] p-3">
+    <section className="flex items-start gap-3 rounded-lg bg-star/[0.06] p-3">
       <Switch id={id} checked={p.aiPrivate} onCheckedChange={(on) => void setAiPrivate([p.id], on)} className="mt-0.5" />
       <div className="flex min-w-0 flex-col gap-1.5 text-xs text-pretty text-muted-foreground">
         <label htmlFor={id} className="flex w-fit cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground">
@@ -192,7 +192,7 @@ export function PersonAccess({ person: p }: { person: { id: string; name: string
           <p>
             {!p.aiReads && (
               <>
-                No model reads them now, because their <a href={hrefTo('sources')} onClick={() => setScope(p.source)} className={`${LINK} underline decoration-white/25`}>source</a> is switched off. This keeps them private even if you turn it on.{' '}
+                No model reads them now, because their <a href={hrefTo('sources')} onClick={() => setScope(p.source)} className={`${LINK} underline decoration-star/25`}>source</a> is switched off. This keeps them private even if you turn it on.{' '}
               </>
             )}
             {p.modelFacts > 0 ? `Deletes the ${plural(p.modelFacts, 'fact')} a model found about them. Facts found by simple rules stay. ` : ''}

@@ -232,7 +232,7 @@ export function GlobalSearch() {
         hidden={!showing}
         // Keeps the focus in the field, so a click isn't lost to its blur.
         onMouseDown={(e) => e.preventDefault()}
-        className="absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[min(28rem,60dvh)] overflow-y-auto border border-white/10 bg-popover p-1.5 text-sm shadow-2xl shadow-black/60 max-sm:fixed max-sm:inset-x-3 max-sm:top-16"
+        className="absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[min(28rem,60dvh)] overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-sm shadow-2xl shadow-black/60 max-sm:fixed max-sm:inset-x-3 max-sm:top-16"
       >
         {options.length === 0 && <p className="px-2.5 py-2 text-muted-foreground">{nothing}</p>}
         {options.map((o, i) => (
@@ -249,7 +249,7 @@ export function GlobalSearch() {
               ref={i === current ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onClick={o.run}
               onMouseMove={() => i !== current && setActive(i)}
-              className={cn('cursor-default px-2.5 py-1.5', i === current && 'bg-white/10')}
+              className={cn('cursor-default px-2.5 py-1.5', i === current && 'bg-star/10')}
             >
               {o.content}
             </div>

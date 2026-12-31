@@ -3,7 +3,7 @@ import { Color } from 'three'
 import { createScene, type Intro } from '@/components/galaxy-scene'
 import { SourceIcon, sourceName } from '@/components/source-icon'
 import type { NameCount } from '@/lib/api'
-import type { Lead } from '@/pages/overview'
+import type { Lead } from '@/pages/map'
 import { ago, plural } from '@/lib/format'
 import { inTouch, layOut, orbit, type Star } from '@/lib/galaxy'
 import { hrefTo, openPerson, useRoute } from '@/lib/router'
@@ -242,7 +242,7 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
       </div>
       {tip && tipAt && !tip.isMe && (
         <p
-          className="pointer-events-none absolute top-0 left-0 border border-white/10 bg-popover/95 px-2.5 py-1.5 text-xs whitespace-nowrap"
+          className="pointer-events-none absolute top-0 left-0 rounded-md border border-border bg-popover/95 px-2.5 py-1.5 text-xs whitespace-nowrap"
           style={{ transform: `translate(${tipAt.x}px, ${tipAt.y}px) translate(-50%, calc(-100% - 12px))` }}
         >
           <span className="block font-medium">{tip.name}</span>

@@ -99,16 +99,22 @@ You can also [connect it to Claude](docs/mcp.md). That is off until you turn it 
 Agents go through your conversations for people who should meet, promises you forgot and messages you should have answered. The number says how much it's worth your time.
 A second agent checks every find against the messages and throws out what they don't support. Small models still make mistakes, so expect a few weak ones.
 
+### Know what to do today
+
+<img src="docs/assets/today.webp" alt="Today: three introductions worth making, each with a button to write to the person, next to people who are drifting away and your goals." width="940" />
+
+The dashboard opens with what is worth your time, and a button that takes you to the right chat.
+
 ### Everyone you know, on one map
 
-<img src="docs/assets/overview.webp" alt="The overview: the galaxy with its constellations, the best insights next to it, and messages over time below." width="940" />
+<img src="docs/assets/overview.webp" alt="The map: everyone you know as a galaxy with its constellations, and the logos of your apps around you." width="940" />
 
 The sooner you last talked to someone, the closer they are to you. People with something in common form a constellation. If a star is orange, that
 person needs something. Green means they offer something, and pink means they have plans.
 
 ### Fly to anyone
 
-<img src="docs/assets/person.webp" alt="The camera has flown to one person. A panel shows what they offer, the insight about them and the conversation." width="940" />
+<img src="docs/assets/person.webp" alt="A person: how long ago you talked, what they need, the insight about them and the conversation." width="940" />
 
 You see what they need and what they offer, next to everything you ever wrote to each other. One click opens their LinkedIn profile or your WhatsApp
 chat, and you carry on there.

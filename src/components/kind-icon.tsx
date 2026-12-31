@@ -22,8 +22,8 @@ export function KindIcon({ kind, className }: { kind: string; className?: string
 }
 
 /** What an insight suggests, going by the agent that made it. */
-export function InsightIcon({ createdBy }: { createdBy: string }) {
+export function InsightIcon({ createdBy, className }: { createdBy: string; className?: string }) {
   if (!Object.hasOwn(INSIGHTS, createdBy)) return null
   const [Icon, color] = INSIGHTS[createdBy]
-  return <Icon aria-hidden color={color} className="size-3 shrink-0" />
+  return <Icon aria-hidden color={color} className={cn('size-3 shrink-0', className)} />
 }

@@ -31,12 +31,12 @@ const PIPELINES = `{ pipelines {
 } }`
 const REFRESH_MS = 5000
 
-const STAGES: Record<StageKey, { icon: LucideIcon; color: string; unit: string; output: string; about: string; command?: string }> = {
-  import: { icon: Download, color: '#3da5ff', unit: 'item', output: '', about: 'Reads the export and stores its people and messages. Importing the same export twice adds nothing twice.' },
-  clean: { icon: WandSparkles, color: '#22d3ee', unit: 'message', output: 'fact', about: 'Runs on this computer only. Tidies each message and picks out what simple rules can find.', command: 'pnpm ingest --no-llm' },
-  extract: { icon: FileSearch, color: '#ffa800', unit: 'message', output: 'fact', about: 'A model reads the cleaned messages and writes down what they say about people.', command: 'pnpm ingest' },
-  embed: { icon: ScanText, color: '#00dc82', unit: 'document', output: '', about: 'Chats, people and insights become short Markdown documents on this computer. An embedding model then makes them searchable by meaning, for you and the agents.', command: 'pnpm embed' },
-  agents: { icon: Sparkles, color: '#a78bfa', unit: 'job', output: 'insight', about: 'Agents look at one person at a time for something worth your attention.', command: 'pnpm worker' },
+const STAGES: Record<StageKey, { name: string; icon: LucideIcon; color: string; unit: string; output: string; about: string; command?: string }> = {
+  import: { name: 'Bring in', icon: Download, color: '#3da5ff', unit: 'item', output: '', about: 'Reads the export and stores its people and messages. Importing the same export twice adds nothing twice.' },
+  clean: { name: 'Tidy up', icon: WandSparkles, color: '#22d3ee', unit: 'message', output: 'fact', about: 'Runs on this computer only. Tidies each message and picks out what simple rules can find.', command: 'pnpm ingest --no-llm' },
+  extract: { name: 'Find facts', icon: FileSearch, color: '#ffa800', unit: 'message', output: 'fact', about: 'A model reads the cleaned messages and writes down what they say about people.', command: 'pnpm ingest' },
+  embed: { name: 'Make searchable', icon: ScanText, color: '#00dc82', unit: 'document', output: '', about: 'Chats, people and insights become short Markdown documents on this computer. An embedding model then makes them searchable by meaning, for you and the agents.', command: 'pnpm embed' },
+  agents: { name: 'Find opportunities', icon: Sparkles, color: '#a78bfa', unit: 'job', output: 'insight', about: 'Agents look at one person at a time for something worth your attention.', command: 'pnpm worker' },
 }
 
 const count = (n: number, unit: string) => `${short(n)} ${unit}${n === 1 ? '' : 's'}`
@@ -44,8 +44,8 @@ export function Pipelines() {
   const query = useQuery<{ pipelines: Pipeline[] }>(PIPELINES, {}, REFRESH_MS)
   return (
     <>
-      <PageHeader title="Pipelines">
-        Your sources, the stages each one goes through, and what works on every stage. Everything runs from your terminal; this page only watches.
+      <PageHeader title="Progress">
+        How far each of your apps has come on the way to an opportunity. Click a step for what happens there and the command that starts it.
       </PageHeader>
       <Scroll>
         <Answer query={query} className="flex flex-col gap-4 md:gap-5">
@@ -77,15 +77,15 @@ function Lanes({ pipelines }: { pipelines: Pipeline[] }) {
           </div>
           <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {planned.map((p) => (
-              <li key={p.source} className="flex flex-col gap-2 border border-dashed border-white/10 px-5 py-4 text-muted-foreground">
+              <li key={p.source} className="flex flex-col gap-2 rounded-xl border border-dashed border-border px-5 py-4 text-muted-foreground">
                 <p className="flex items-baseline justify-between text-sm">
                   <span><SourceLabel source={p.source} name={p.label} /></span> <span className="text-xs">Planned</span>
                 </p>
                 <p className="flex flex-wrap items-center gap-2 text-xs opacity-70">
                   {p.stages.map((s, i) => (
                     <span key={s.key} className="flex items-center gap-2">
-                      {i > 0 && <span aria-hidden className="w-3 border-t border-dashed border-white/25" />}
-                      {s.label}
+                      {i > 0 && <span aria-hidden className="w-3 border-t border-dashed border-star/25" />}
+                      {STAGES[s.key].name}
                     </span>
                   ))}
                 </p>
@@ -108,7 +108,7 @@ function Lane({ pipeline, inScope, open }: { pipeline: Pipeline; inScope: boolea
         <header className="xl:w-52 xl:shrink-0">
           <div className="flex items-center gap-2.5">
             <h2 className="text-lg font-semibold tracking-tight"><SourceLabel source={source} name={label} /></h2>
-            <span className={cn(' px-2 py-0.5 text-xs', active ? 'bg-foreground/15 text-foreground' : 'bg-white/[0.07] text-muted-foreground')}>
+            <span className={cn('rounded-sm px-2 py-0.5 text-xs', active ? 'bg-foreground/15 text-foreground' : 'bg-star/[0.07] text-muted-foreground')}>
               {active ? 'Active' : 'Ready'}
             </span>
           </div>
@@ -144,7 +144,7 @@ const Pipe = ({ flowing }: { flowing: boolean }) => (
   <span
     aria-hidden
     className={cn(
-      'relative ml-7 h-5 w-0.5 shrink-0 self-start bg-white/10 md:ml-0 md:h-0.5 md:w-6 md:self-center lg:w-9',
+      'relative ml-7 h-5 w-0.5 shrink-0 self-start bg-star/10 md:ml-0 md:h-0.5 md:w-6 md:self-center lg:w-9',
       flowing && 'bg-foreground/35',
     )}
   >
@@ -160,7 +160,7 @@ const Pipe = ({ flowing }: { flowing: boolean }) => (
 )
 
 function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeline; open: boolean }) {
-  const { icon: Icon, color, unit, output } = STAGES[stage.key]
+  const { name, icon: Icon, color, unit, output } = STAGES[stage.key]
   const all = stage.done + stage.pending + stage.failed
   const finished = all > 0 && stage.done === all
   return (
@@ -169,16 +169,16 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
       aria-expanded={open}
       onClick={() => setParams({ source: pipeline.source, stage: open ? 'none' : stage.key }, true)}
       className={cn(
-        'flex min-w-0 flex-1 flex-col gap-2 border border-white/10 bg-white/[0.03] p-3 text-left transition-colors hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-ring',
+        'flex min-w-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-star/[0.03] p-3 text-left transition-colors hover:border-star/20 hover:bg-star/[0.06] focus-visible:outline-2 focus-visible:outline-ring',
         open && 'border-foreground/60 bg-foreground/10 hover:border-foreground/60 hover:bg-foreground/15',
       )}
     >
       <span className="flex w-full items-center gap-2 text-sm font-medium">
         <Icon aria-hidden color={color} className="size-4 shrink-0" />
-        <span className="truncate">{stage.label}</span>
+        <span className="truncate">{name}</span>
         {finished && <Check aria-label="Up to date" className="ml-auto size-3.5 shrink-0 text-confirm" />}
       </span>
-      <span aria-hidden className="flex h-1.5 w-full gap-0.5 overflow-hidden">
+      <span aria-hidden className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full">
         {stage.done > 0 && <span className="bg-foreground" style={{ flexGrow: stage.done }} />}
         {stage.failed > 0 && <span className="min-w-1.5 bg-destructive" style={{ flexGrow: stage.failed }} />}
         {(stage.pending > 0 || all === 0) && <span className="min-w-1.5 bg-foreground/20" style={{ flexGrow: stage.pending || 1 }} />}
@@ -207,32 +207,24 @@ function StageButton({ stage, pipeline, open }: { stage: Stage; pipeline: Pipeli
           </>
         )}
       </span>
-      <span className="flex w-full flex-col gap-0.5 border-t border-white/[0.07] pt-2 text-xs">
-        {stage.tools.map((t) => (
-          <span key={t.name} className="flex items-center gap-1.5">
-            {t.kind === 'agent' ? <Bot aria-label="Agent" className="size-3 shrink-0 text-agent" /> : <span aria-hidden className="mx-1 size-1 shrink-0 bg-muted-foreground" />}
-            <span className={cn('min-w-0 break-words', t.kind !== 'agent' && 'text-muted-foreground')}>{t.name}</span>
-          </span>
-        ))}
-      </span>
     </button>
   )
 }
 
 function StageDetail({ stage, command }: { stage: Stage; command: string | null }) {
-  const { about, unit, output } = STAGES[stage.key]
+  const { name, about, unit, output } = STAGES[stage.key]
   return (
-    <div className="flex flex-col gap-5 border-t border-white/[0.07] bg-white/[0.02] p-4 md:p-5">
+    <div className="flex flex-col gap-5 border-t border-border bg-star/[0.02] p-4 md:p-5">
       <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
         <div className="min-w-0 flex-1 basis-72">
-          <h3 className="text-sm font-semibold">{stage.label}</h3>
+          <h3 className="text-sm font-semibold">{name}</h3>
           <Note>{about}</Note>
           {stage.key !== 'import' && (
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <Counts done={stage.done} pending={stage.pending} failed={stage.key === 'agents' ? stage.failed : null} output={stage.output} unit={unit} outputUnit={output} />
               {stage.skipped > 0 && (
                 <span>
-                  {count(stage.skipped, 'message')} skipped: kept private, or the source is <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-white/25')}>switched off</a>
+                  {count(stage.skipped, 'message')} skipped: kept private, or the source is <a href={hrefTo('sources')} className={cn(LINK, 'underline decoration-star/25')}>switched off</a>
                 </span>
               )}
             </p>
@@ -245,9 +237,9 @@ function StageDetail({ stage, command }: { stage: Stage; command: string | null 
           </div>
         )}
       </div>
-      <ul aria-label={`Tools in ${stage.label}`} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <ul aria-label={`Tools for “${name}”`} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {stage.tools.map((t) => (
-          <li key={t.name} className="flex min-w-0 flex-col gap-1.5 border border-white/[0.07] bg-card p-3.5 text-sm">
+          <li key={t.name} className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-star/[0.06] p-3.5 text-sm">
             <p className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 font-medium break-words">{t.name}</span>
               <span className="shrink-0 text-xs text-muted-foreground capitalize">{t.kind}</span>

@@ -52,7 +52,7 @@ export function Usage() {
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageHeader title="Usage">What the models cost{scope && <> for <SourceLabel source={scope} /></>}, from the traces in your own Langfuse.</PageHeader>
+        <PageHeader title="Cost">What the models cost{scope && <> for <SourceLabel source={scope} /></>}, from the traces in your own Langfuse.</PageHeader>
         <div role="group" aria-label="Time range" className="flex gap-1">
           {(Object.keys(RANGES) as Range[]).map((r) => (
             <Chip key={r} on={r === range} onClick={() => setParams({ range: r }, true)}>

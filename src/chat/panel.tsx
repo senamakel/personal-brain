@@ -45,7 +45,7 @@ export function ChatPanel() {
   }, [open])
   if (!open) return null
   return (
-    <aside aria-label="Chat" className="z-40 bg-background max-lg:fixed max-lg:inset-0 lg:w-[400px] lg:shrink-0 lg:border-l lg:border-white/[0.07]">
+    <aside aria-label="Chat" className="z-40 bg-background max-lg:fixed max-lg:inset-0 lg:w-[400px] lg:shrink-0 lg:border-l lg:border-border">
       <Boundary
         fallback={(again, error) => (
           <div className="flex flex-col items-start gap-3 p-4">

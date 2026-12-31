@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, RotateCcw, X } from 'lucide-react'
 import { LinkedText } from '@/components/linked-text'
 import { Bubble } from '@/components/bubble'
+import { WriteTo } from '@/components/insight-card'
 import { InsightIcon } from '@/components/kind-icon'
 import { Answer, Meter, Note } from '@/components/panel'
 import { OpenInLink } from '@/components/open-in'
@@ -13,9 +14,9 @@ import { When } from '@/components/when'
 import type { Group, Insight, Message, OpenIn, PersonRef } from '@/lib/api'
 import { ago, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
+import { useRoute } from '@/lib/router'
 import { tagsOf } from '@/lib/tags'
 import { cn } from '@/lib/utils'
-import { useBrain } from '@/store'
 
 /** Everyone in an insight, after the source they are from. */
 export const People = ({ people }: { people: Insight['people'] }) => (
@@ -49,24 +50,25 @@ export function Score({ value, label = 'Score' }: { value: number; label?: strin
   )
 }
 
-export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (insight: Insight, status: string | null) => void }) {
-  const editProps = useBrain((s) => s.editProps)
-  const [open, setOpen] = useState(false)
+export function InsightRow({ insight, onMove }: { insight: Insight; onMove: (insight: Insight, status: string | null) => void }) {
   const { id, title, body, score, createdBy, createdAt, evidenceAt, messageIds, people, props } = insight
+  // "See why" on Today leads here.
+  const asked = useRoute().params.get('open') === id
+  const [open, setOpen] = useState(asked)
+  const row = useRef<HTMLLIElement>(null)
+  useEffect(() => void (asked && row.current?.scrollIntoView({ block: 'start' })), [asked])
   const status = typeof props.status === 'string' ? props.status : null
-  const move = async (to: string | null) => {
-    if (await editProps('INSIGHT', id, () => ({ status: to }))) onMoved(insight, to)
-  }
+  const move = (to: string | null) => onMove(insight, to)
 
   return (
-    <li className="flex flex-col gap-3 border-t border-white/[0.07] py-4 first:border-t-0">
+    <li ref={row} className="flex flex-col gap-3 border-t border-border py-4 first:border-t-0">
       <div className="flex gap-3 md:gap-4">
         <Score value={score} />
         <div className="min-w-0 flex-1">
-          <h3 className="font-medium text-pretty break-words">{title}</h3>
-          <p className="mt-0.5 max-w-3xl text-sm text-pretty break-words text-muted-foreground"><LinkedText>{body}</LinkedText></p>
+          <h2 className="text-lg leading-snug font-medium text-pretty break-words">{title}</h2>
+          <p className="mt-0.5 max-w-prose text-pretty break-words text-muted-foreground"><LinkedText>{body}</LinkedText></p>
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 bg-white/[0.07] px-1.5 py-0.5 text-foreground"><InsightIcon createdBy={createdBy} />{typeName(createdBy)}</span>
+            <span className="inline-flex items-center gap-1.5 rounded-sm bg-star/10 px-1.5 py-0.5 text-foreground"><InsightIcon createdBy={createdBy} />{typeName(createdBy)}</span>
             {people.length > 0 && (
               <span>
                 <People people={people} />
@@ -78,22 +80,23 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
               <span key={t}>#{t}</span>
             ))}
           </p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-start">
+        <div className="flex flex-wrap items-center gap-2 pt-3">
           {status ? (
-            <Button variant="outline" size="sm" onClick={() => void move(null)} aria-label={`Reopen: ${title}`}>
+            <Button variant="outline" size="sm" onClick={() => move(null)} aria-label={`Reopen: ${title}`}>
               <RotateCcw className="text-again" /> Reopen
             </Button>
           ) : (
             <>
-              <Button variant="outline" size="sm" onClick={() => void move('done')} aria-label={`Mark as done: ${title}`}>
+              <WriteTo people={people} />
+              <Button variant="outline" size="sm" onClick={() => move('done')} aria-label={`Mark as done: ${title}`}>
                 <Check className="text-confirm" /> Done
               </Button>
-              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => void move('dismissed')} aria-label={`Dismiss: ${title}`}>
-                <X className="text-remove" /> Dismiss
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => move('dismissed')} aria-label={`Not useful: ${title}`}>
+                <X className="text-remove" /> Not useful
               </Button>
             </>
           )}
+        </div>
         </div>
       </div>
       <div className="md:pl-14">
@@ -107,7 +110,7 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
           {messageIds.length ? `${plural(messageIds.length, 'message')} behind this` : 'Tags and properties'}
         </button>
         {open && (
-          <div className="mt-3 grid gap-5 bg-white/[0.03] p-4 lg:grid-cols-[1fr_18rem]">
+          <div className="mt-3 grid gap-5 rounded-lg bg-card p-4 lg:grid-cols-[1fr_18rem]">
             <div className="flex min-w-0 flex-col gap-4">
               {messageIds.length === 0 && <Note>No messages are linked to this one.</Note>}
               {messageIds.length > 0 && <Evidence ids={messageIds} />}

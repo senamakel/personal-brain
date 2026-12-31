@@ -126,13 +126,16 @@ It never pushes; that is still up to you.
 
 ## Interface style
 
-- Square corners: no `rounded-*` classes.
-- Compact and minimal. Spacing comes from Tailwind's scale, which `src/index.css` tightens on wide screens.
+Who the dashboard is for and why it looks the way it does is in `docs/design.md`: read it before you change a page.
+
+- Pages belong to seven places, in `src/lib/places.ts`. A new page is a tab of one of them. Old addresses keep working.
+- Colours come from the tokens in `src/index.css`: night blue surfaces, and `star` for where you are and the one main action of a page. No `white/…`, no greys and no hex values in components, except on the map, which is black.
+- Corners: `rounded-md` for controls, `rounded-xl` for surfaces. Few boxes: a list lies on the page, a surface (`CARD`) is for a panel, a table or a form.
+- Compact. Spacing comes from Tailwind's scale, which `src/index.css` tightens on wide screens.
 - On a screen with room (`fit:`), a page's header and filters stay and the rest scrolls: put it in `Scroll`, and `FIT` on everything between the page and it (`src/components/panel.tsx`). A phone scrolls the whole page.
-- Surfaces, borders and text are black, grey and white, using the theme's tokens. Icons are colourful: each page and stage has
-  its own colour, and actions use `text-remove` (red: delete, dismiss), `text-confirm` (green: done, add), `text-edit` (blue),
-  `text-again` (orange: retry, undo) and `text-agent` (violet). Closing a panel stays grey. Colour never says something alone.
-  Otherwise saturated colour is only for data that means something: needs, offers, plans, errors, chart series and the people in the galaxy
-  (`src/lib/signals.ts`, `src/components/charts.tsx`, `HUES` in `src/lib/galaxy.ts`).
+- A person has an `Orbit` (`src/components/orbit.tsx`), never initials. Next to it, words say the same.
+- Orange, green and pink only mean needs, offers and plans (`src/lib/signals.ts`). Other saturated colour is for errors, chart series (`src/components/charts.tsx`) and people on the map (`HUES` in `src/lib/galaxy.ts`).
+  Icons of actions use `text-remove` (red: delete, not useful), `text-confirm` (green: done, add), `text-edit` (blue), `text-again` (orange: retry, undo) and `text-agent` (violet). Closing a panel stays grey. Colour never says something alone.
+- Words somebody would use who doesn't program: "Find facts", not "Extract". An empty page says what to do next.
 - What the user wrote themselves is on `bg-bubble`, in the colour they chose under Appearance (`src/lib/appearance.ts`). Before something moves in code, ask `isStill()`.
 - Brand colours are used for source logos. Show a source with `src/components/source-icon.tsx`.

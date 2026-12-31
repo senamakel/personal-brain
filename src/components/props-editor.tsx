@@ -32,7 +32,7 @@ export function PropsEditor({ on, id, props, name }: { on: Taggable; id: string;
       {tags.length > 0 && (
         <ul aria-label={`Tags of ${name}`} className="flex flex-wrap gap-1.5">
           {tags.map((tag) => (
-            <li key={tag} className="flex max-w-full items-center bg-white/10 pl-2.5 text-xs">
+            <li key={tag} className="flex max-w-full items-center bg-star/10 pl-2.5 text-xs">
               <span className="truncate">#{tag}</span>
               <Button
                 variant="ghost"

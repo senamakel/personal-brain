@@ -55,7 +55,7 @@ export function Setup({ state, empty = false }: { state: SetupState | undefined 
       </ol>
       {empty && (
         <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-          Or look around a made-up network first: <CopyCommand>pnpm demo</CopyCommand>
+          Or look around a made-up network first: <CopyCommand command="pnpm demo" />
         </div>
       )}
     </section>

@@ -27,7 +27,7 @@ export function Mcp() {
   const [fresh, setFresh] = useState<NewKey | null>(null)
   return (
     <>
-      <PageHeader title="MCP">
+      <PageHeader title="Assistants">
         Let Claude, or another assistant that speaks MCP, look things up in your brain. It can only read, and it needs a key that you make here.
       </PageHeader>
       <Scroll>
@@ -144,7 +144,7 @@ function Keys({ keys, fresh, setFresh }: KeysProps) {
         </label>
       </form>
       {fresh && (
-        <div role="status" className="flex flex-col gap-2 border border-foreground/40 p-3 text-sm">
+        <div role="status" className="flex flex-col gap-2 rounded-lg border border-foreground/40 p-3 text-sm">
           <p className="flex items-center gap-2 font-medium">
             <KeyRound aria-hidden className="size-4 shrink-0 text-confirm" /> The key for {fresh.name}
           </p>
@@ -238,7 +238,7 @@ function Choice({ icon, title, now, children }: { icon: ReactNode; title: string
       <span aria-hidden className="mt-0.5 shrink-0 [&_svg]:size-4">{icon}</span>
       <div className="flex min-w-0 flex-col gap-2 text-sm">
         <h3 className="font-medium">
-          {title} {now && <span className="ml-1 border border-white/20 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{now}</span>}
+          {title} {now && <span className="ml-1 rounded-sm border border-star/20 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{now}</span>}
         </h3>
         {children}
       </div>

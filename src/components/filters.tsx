@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { setParams, useRoute } from '@/lib/router'
 
 export const SELECT =
-  'h-8 max-w-44 border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring'
+  'h-8 max-w-44 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring'
 
 /** Searches what is on the page, and keeps it in the address as `q`. */
 export function FilterInput({ label }: { label: string }) {
@@ -44,7 +44,7 @@ export function Pager({ page, total }: { page: number; total: number }) {
     document.querySelector('main')?.scrollTo({ top: 0 })
   }
   return (
-    <nav aria-label="Pages of results" className="flex items-center justify-between gap-3 border-t border-white/[0.07] px-4 py-3 text-sm text-muted-foreground md:px-5">
+    <nav aria-label="Pages of results" className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm text-muted-foreground md:px-5">
       <span className="tabular-nums">
         {page > last ? 'Past the last page' : `${((page - 1) * PAGE_SIZE + 1).toLocaleString('en')} to ${Math.min(page * PAGE_SIZE, total).toLocaleString('en')} of ${total.toLocaleString('en')}`}
       </span>

@@ -13,8 +13,8 @@ export function Bubble({ message, from, open }: { message: Message; from?: React
       {from && <div className="px-1 text-xs text-muted-foreground">{from}</div>}
       <p
         className={cn(
-          'max-w-full px-3 py-2 text-sm break-words whitespace-pre-wrap',
-          message.fromMe ? 'bg-bubble text-white' : 'bg-white/10',
+          'max-w-full rounded-lg px-3 py-2 text-sm break-words whitespace-pre-wrap',
+          message.fromMe ? 'bg-bubble text-white' : 'bg-star/10',
         )}
       >
         <span className="sr-only">{message.fromMe ? 'Me: ' : 'Them: '}</span>

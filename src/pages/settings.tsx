@@ -129,7 +129,7 @@ function Service({ settings: { service, baseUrl, warning, keys } }: { settings: 
     <Panel title="Where the AI runs">
       <div role="radiogroup" aria-label="Where the AI runs" className="grid gap-2 sm:grid-cols-3">
         {SERVICES.map(({ id, name, icon: Icon, color, text }) => (
-          <label key={id} className={cn('flex cursor-pointer flex-col gap-1 border border-white/10 p-3 text-sm hover:bg-white/5 has-focus-visible:outline-2 has-focus-visible:outline-ring', shown === id && 'border-foreground/70 bg-white/[0.06]')}>
+          <label key={id} className={cn('flex cursor-pointer flex-col gap-1 rounded-lg border border-border p-3 text-sm hover:bg-star/5 has-focus-visible:outline-2 has-focus-visible:outline-ring', shown === id && 'border-foreground/70 bg-star/[0.06]')}>
             <span className="flex items-center gap-2 font-medium">
               <input type="radio" name="service" checked={shown === id} onChange={() => choose(id)} className="sr-only" />
               <Icon aria-hidden className={cn('size-4 shrink-0', color)} /> {name}
@@ -193,7 +193,7 @@ function Model({ use, name, text, setting, settings }: (typeof USES)[number] & {
   // An empty text and not null: "Default" has to win over .env as well.
   const pick = (id: string | null) => void save({ [`${use}_MODEL`]: id ?? '', [`${use}_PROVIDER`]: '', ...(use === 'EMBED' && { EMBED_DIMENSIONS: '' }) })
   const several = host !== null && !choice?.hosts.some((h) => h.id === host)
-  const shown = sameAs ? `Same as ${nameOf(sameAs)}: ${choice?.name ?? model}` : `${choice?.name ?? model}${from ? '' : ' (default)'}`
+  const shown = sameAs ? `Same as ${nameOf(sameAs)}: ${choice?.name ?? model}` : `${choice?.name ?? model ?? 'None'}${from ? '' : model ? ' (default)' : ', until there is a key or a model on this computer'}`
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-1 last:pb-0">
       <div>
@@ -227,7 +227,7 @@ function Model({ use, name, text, setting, settings }: (typeof USES)[number] & {
 
 const LOOKS: { key: keyof Appearance; name: string; options: [string, string][] }[] = [
   { key: 'text', name: 'Text size', options: [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']] },
-  { key: 'galaxy', name: 'People in the galaxy', options: [['colours', 'In the colour of their constellation'], ['white', 'White']] },
+  { key: 'galaxy', name: 'People on the map', options: [['colours', 'In the colour of their constellation'], ['white', 'White']] },
   { key: 'motion', name: 'Movement', options: [['on', 'On, unless your system asks for less'], ['off', 'Off']] },
 ]
 
@@ -250,8 +250,8 @@ function Look() {
           ))}
         </div>
         <div aria-hidden className="flex flex-col gap-1.5 bg-background p-3 text-sm">
-          <p className="w-fit bg-white/10 px-3 py-2">Did you ever send that deck?</p>
-          <p className="ml-auto w-fit bg-bubble px-3 py-2 text-white">On my way to it right now</p>
+          <p className="w-fit bg-star/10 px-3 py-2">Did you ever send that deck?</p>
+          <p className="ml-auto w-fit rounded-lg bg-bubble px-3 py-2 text-white">On my way to it right now</p>
         </div>
       </fieldset>
       {LOOKS.map(({ key, name, options }) => (
