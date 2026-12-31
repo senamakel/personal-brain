@@ -91,8 +91,8 @@ test('an answer that cannot be used is traced as an error, with what it cost', a
   vi.unstubAllGlobals()
   await flushTraces()
   const calls = spans.filter(isCall)
-  // Every try was paid for.
-  expect(calls).toHaveLength(4)
+  // Every try is paid for, so there are only two.
+  expect(calls).toHaveLength(2)
   expect(calls[0].attributes['langfuse.observation.level']).toBe('ERROR')
   expect(json(calls[0], 'cost_details')).toEqual({ total: 0.001 })
 })

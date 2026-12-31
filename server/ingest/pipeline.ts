@@ -1,10 +1,13 @@
 import { enqueueFor } from '../agents/queue.ts'
 import { AS_IF_ON, hideNames, inheritPrivate, unchanged } from '../ai/access.ts'
 import { checkedBy, KeptPrivate } from '../ai/model-fetch.ts'
+import { MAX_IN_A_ROW } from '../ai/refusals.ts'
+import { whenFree } from '../busy.ts'
 import { transaction, type Db } from '../db.ts'
+import { llmConfig } from '../llm-config.ts'
 import { startTrace } from '../tracing.ts'
 import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
-import type { ChatLine, Extractor } from './llm.ts'
+import type { ChatLine, ExtractionError, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
 import { hideSecrets } from './secrets.ts'
 import { isSensitiveIn } from './sensitive.ts'
@@ -174,15 +177,19 @@ export function runRules(db: Db) {
 
 type Pending = { id: number; personId: number; groupId: number | null; source: string; fromMe: number; sentAt: string; text: string }
 
-/** Cuts unprocessed messages into chunks small enough for one request, each from one chat or one group, latest conversations first. */
-function pendingChunks(db: Db, source: string | null = null, asIfOn = false): Pending[][] {
+/**
+ * Cuts unprocessed messages into chunks small enough for one request, each from one chat or one group, latest conversations first. Leaves out
+ * what this model could not read a short while ago, or several times. What was only put back comes last, so that it holds nothing up.
+ */
+function pendingChunks(db: Db, source: string | null = null, asIfOn = false, model = llmConfig()?.model ?? ''): Pending[][] {
   const rows = db
     .prepare(
       `SELECT id, person_id AS personId, group_id AS groupId, channel AS source, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
        FROM ${asIfOn ? AS_IF_ON : 'ai_messages'} WHERE extracted_at IS NULL AND clean_body IS NOT NULL AND (?1 IS NULL OR channel = ?1)
+         AND id NOT IN (SELECT message_id FROM extract_failures WHERE model = ?2 AND retry_at > ?3)
        ORDER BY max(sent_at) OVER (PARTITION BY group_id, iif(group_id IS NULL, person_id, NULL)) DESC, group_id, iif(group_id IS NULL, person_id, NULL), coalesce(thread_at, sent_at), sent_at, id`,
     )
-    .iterate(source) as Iterable<Pending>
+    .iterate(source, model, Date.now()) as Iterable<Pending>
   const chunks: Pending[][] = []
   let size = 0
   for (const row of rows) {
@@ -196,7 +203,34 @@ function pendingChunks(db: Db, source: string | null = null, asIfOn = false): Pe
       size += row.text.length
     }
   }
-  return chunks
+  const failed = new Set((db.prepare('SELECT message_id AS id FROM extract_failures WHERE model = ?').all(model) as { id: number }[]).map((r) => r.id))
+  if (!failed.size) return chunks
+  const last = (chunk: Pending[]) => Number(chunk.some((m) => failed.has(m.id)))
+  return chunks.sort((a, b) => last(a) - last(b))
+}
+
+const DAY_MS = 86_400_000
+/** How long to wait after each failure before paying for another try. After the last one, only an edit or another model gives a new one. */
+const RETRY_AFTER_DAYS = [1, 7]
+const NEVER = Date.UTC(9999, 0)
+
+/**
+ * Notes that these messages could not be read. `skipped` ones only wait behind the others. Neither is it a failure yet the first time in `doubt`:
+ * then nothing else was read either, so it can be the settings, and nobody should have to wait a day once those are right.
+ */
+function rememberFailure(db: Db, chunk: Pending[], model: string, why: 'failed' | 'doubt' | 'skipped', now = Date.now()) {
+  const known = db.prepare('SELECT failures FROM extract_failures WHERE message_id = ? AND model = ?')
+  const upsert = db.prepare(`INSERT INTO extract_failures VALUES (?, ?, ?, ?) ON CONFLICT (message_id) DO UPDATE SET
+    model = excluded.model, failures = excluded.failures, retry_at = excluded.retry_at`)
+  transaction(db, () => {
+    for (const { id } of chunk) {
+      const row = known.get(id, model) as { failures: number } | undefined
+      const before = row?.failures ?? 0
+      const later = why === 'skipped' || (why === 'doubt' && !row)
+      const days = RETRY_AFTER_DAYS[before]
+      upsert.run(id, model, later ? before : before + 1, later ? 0 : days === undefined ? NEVER : now + days * DAY_MS)
+    }
+  })
 }
 
 /** Whether a chunk has any real words from the other person. */
@@ -222,13 +256,20 @@ export type ExtractOptions = {
   onProgress?: (done: number, total: number) => void
 }
 
-/** Stage 3: asks the LLM for facts. Failed chunks stay pending, so running again resumes. */
+/** An answer that can't be used is paid for, so a chunk is only cut in half this often to find out what the matter is. */
+const MAX_PAID_CUTS = 2
+
+/**
+ * Stage 3: asks the LLM for facts. Failed chunks stay pending, so running again resumes. A chunk that the model refuses or can't answer is cut in
+ * half until the rest of it is read, and what is left is remembered, so that it neither stops the others nor costs something on every run.
+ */
 export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptions = {}) {
   const { source = null, limit = Infinity, concurrency = 6, onProgress } = options
   const insertFact = addFact(db)
   const markDone = db.prepare('UPDATE messages SET extracted_at = CURRENT_TIMESTAMP WHERE id = ?')
 
-  const all = pendingChunks(db, source)
+  const { model } = extractor
+  const all = pendingChunks(db, source, false, model)
   const useful = all.filter(worthReading)
   transaction(db, () => {
     for (const chunk of all) if (!worthReading(chunk)) for (const m of chunk) markDone.run(m.id)
@@ -245,9 +286,19 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
   let next = 0
   let done = 0
   let stop = false
+  let sent = 0
+  let read = 0
+  let failedInARow = 0
+  /** How often a chunk was cut out of a bigger one */
+  const cuts = new WeakMap<Pending[], number>()
+  const refused: Pending[] = []
+  const skipped: Pending[] = []
+  const forgetFailure = db.prepare('DELETE FROM extract_failures WHERE message_id = ?')
   const worker = async () => {
-    while (!stop && next < queue.length) {
+    // The pieces of a chunk are requests too, and the limit is what somebody wants to pay for.
+    while (!stop && next < queue.length && sent < limit) {
       let chunk = queue[next++]
+      const cut = cuts.get(chunk) ?? 0
       const check = unchanged(db)
       // Of a group, what the others wrote is still wanted.
       chunk = readable(chunk)
@@ -256,6 +307,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
         onProgress?.(++done, queue.length)
         continue
       }
+      sent++
       const hide = hideNames(db)
       const writers = [...new Set(chunk.filter((m) => !m.fromMe).map((m) => m.personId))]
       const lines: ChatLine[] = chunk.map((m) => ({
@@ -269,40 +321,68 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
         trace.end()
         result.tokens += tokens
         result.cost += cost
-        const stored = transaction(db, () => {
+        read++
+        failedInARow = 0
+        const stored = await whenFree(() => transaction(db, () => {
           // It was on its way when you kept somebody in it private. Nothing of it is stored.
           if (readable(chunk).length < chunk.length) return false
+          let found = 0
           for (const f of facts) {
             const { personId, id, fromMe, groupId } = chunk[f.line]
             // In a group, my messages are not in anybody's chat.
             if (groupId !== null && fromMe) continue
             const { changes } = insertFact.run(personId, id, f.kind, f.value, extractor.model)
-            result.facts += Number(changes)
+            found += Number(changes)
             if (changes) enqueueFor(db, personId, f.kind, Date.now(), groupId !== null)
           }
-          for (const m of chunk) markDone.run(m.id)
-          return true
-        })
+          for (const m of chunk) {
+            markDone.run(m.id)
+            forgetFailure.run(m.id)
+          }
+          return { found }
+        }))
         if (!stored) {
           queue.push(chunk)
           continue
         }
-      } catch (err) {
+        result.facts += stored.found
+      } catch (thrown) {
+        const err = thrown as ExtractionError
         trace.end(err)
+        // Every try was paid for, also those that led to nothing.
+        result.tokens += err?.tokens ?? 0
+        result.cost += err?.cost ?? 0
         if (err instanceof KeptPrivate) {
           // Stopped before a retry. Looks again whether it was about this chat.
           queue.push(chunk)
           continue
         }
-        result.failed++
-        result.error ||= err instanceof Error ? err.message : String(err)
-        // A bad key or model name will fail every time, so don't work through the queue.
-        if ((err as { fatal?: boolean })?.fatal) stop = true
+        // A bad key or model name will fail every time, so don't work through the queue. Many failures with nothing in between mean the same.
+        const problem = err?.problem
+        // That the pieces of an unusable chunk fail as well says nothing new.
+        if (!(problem === 'unusable' && cut)) failedInARow++
+        if (err?.fatal || failedInARow >= MAX_IN_A_ROW) stop = true
+        if (!stop && problem && chunk.length > 1 && (problem === 'refused' || cut < MAX_PAID_CUTS)) {
+          const half = Math.ceil(chunk.length / 2)
+          for (const piece of [chunk.slice(0, half), chunk.slice(half)]) {
+            cuts.set(piece, cut + 1)
+            queue.push(piece)
+          }
+        } else {
+          result.failed++
+          result.error ||= err instanceof Error ? err.message : String(err)
+          if (problem === 'unusable') await whenFree(() => rememberFailure(db, chunk, model, 'failed'))
+          else if (problem) (chunk.length > 1 ? skipped : refused).push(...chunk)
+        }
       }
       onProgress?.(++done, queue.length)
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker))
-  result.remaining = pendingChunks(db, source).length
+  // Pieces that were not sent any more. Their chat comes last next time, or it would hold up the others again.
+  skipped.push(...queue.slice(next).filter((chunk) => cuts.has(chunk)).flat())
+  if (skipped.length) await whenFree(() => rememberFailure(db, skipped, model, 'skipped'))
+  if (refused.length) await whenFree(() => rememberFailure(db, refused, model, read ? 'failed' : 'doubt'))
+  result.remaining = pendingChunks(db, source, false, model).length
   return result
 }

@@ -1,4 +1,6 @@
+import { isPlanted } from '../agents/planted.ts'
 import { KeptPrivate, modelFetch } from '../ai/model-fetch.ts'
+import { refusalOf } from '../ai/refusals.ts'
 import { llmConfig } from '../llm-config.ts'
 import { NO_TRACE, type CallResult, type Trace } from '../tracing.ts'
 import type { Fact } from './rules.ts'
@@ -12,6 +14,16 @@ export type ChatLine = {
 }
 export type ExtractedFact = Fact & { /** Index into the lines passed in. */ line: number }
 export type Extraction = { facts: ExtractedFact[]; tokens: number; cost: number }
+/** What an extractor may say about an error it throws. Without any of it, the service was just not there. */
+export type ExtractionError = Error & {
+  /** This will fail for every request: a bad key, no credit, an unknown model. */
+  fatal?: boolean
+  /** It is about these lines, so sending them again unchanged is pointless. `refused` was not paid for, `unusable` was. */
+  problem?: 'refused' | 'unusable'
+  /** What all the tries cost. */
+  tokens?: number
+  cost?: number
+}
 export type Extractor = { model: string; extract: (lines: ChatLine[], trace?: Trace) => Promise<Extraction> }
 
 const KINDS = {
@@ -84,7 +96,25 @@ export function parseFacts(content: string, lineCount: number): ExtractedFact[] 
   })
 }
 
+/** Everything that starts a new line somewhere, also in how a model may read it. */
+const LINE_BREAK = /[\n\v\f\r\x1c-\x1e\x85\u2028\u2029]+/
+/** How our own lines start. */
+const LINE_START = /\[(\s*\d+\s*)\](?=\s*\d{4}-\d)/g
+/** One message on one line, or it could add lines that seem to be from somebody else. */
+const oneLine = (text: string) =>
+  isPlanted(text) ? '[hidden]' : text.split(LINE_BREAK).map((part) => part.trim()).filter(Boolean).join(' / ').replace(LINE_START, '($1)')
+
+/** The service is busy or can't be reached. */
 const ATTEMPTS = 4
+/** It answered, and was paid, but not with facts. At temperature 0 it mostly says the same again. */
+const PAID_ATTEMPTS = 2
+
+function failure(status: number, body: any): ExtractionError {
+  const refusal = refusalOf(status, body)
+  // Only what the service says itself. Next to it can be the piece of a chat that it didn't like.
+  const said = String(body?.error?.message ?? (typeof body === 'string' ? body : '')).slice(0, 300)
+  return Object.assign(new Error(`LLM request failed (HTTP ${status})${said && `: ${said}`}`), { fatal: refusal === 'everything', ...(refusal === 'input' && { problem: 'refused' as const }) })
+}
 
 /** An extractor for any OpenAI-compatible API, or null if no key is configured. */
 export function createExtractor(env = process.env): Extractor | null {
@@ -92,20 +122,26 @@ export function createExtractor(env = process.env): Extractor | null {
   if (!config) return null
   const { baseUrl, model, headers, extraBody } = config
 
-  async function request(lines: ChatLine[], trace: Trace): Promise<Extraction> {
+  /** Fills in `result`, also if it fails. */
+  async function request(lines: ChatLine[], trace: Trace, result: CallResult): Promise<ExtractedFact[]> {
     const messages = [
       { role: 'system', content: lines.some((l) => l.writer) ? GROUP_PROMPT : PROMPT },
       {
         role: 'user',
-        content: lines.map((l, i) => `[${i + 1}] ${l.sentAt.slice(0, 10)} ${l.fromMe ? 'ME' : l.writer ? `P${l.writer}` : 'THEM'}: ${l.text}`).join('\n'),
+        content: lines.map((l, i) => `[${i + 1}] ${l.sentAt.slice(0, 10)} ${l.fromMe ? 'ME' : l.writer ? `P${l.writer}` : 'THEM'}: ${oneLine(l.text)}`).join('\n'),
       },
     ]
     const call = trace.call({ model, input: messages })
-    const result: CallResult = {}
     try {
-      const facts = parseFacts(await complete(messages, result), lines.length)
+      const { content, cutOff } = await complete(messages, result)
+      let facts: ExtractedFact[]
+      try {
+        facts = parseFacts(content, lines.length)
+      } catch (err) {
+        throw Object.assign(err as Error, { problem: 'unusable', cutOff })
+      }
       call.done(result)
-      return { facts, tokens: (result.inputTokens ?? 0) + (result.outputTokens ?? 0), cost: result.cost ?? 0 }
+      return facts
     } catch (err) {
       call.fail(err, result)
       throw err
@@ -113,7 +149,7 @@ export function createExtractor(env = process.env): Extractor | null {
   }
 
   /** Fills in `result` as soon as it knows more, because an answer we can't use is paid for too. */
-  async function complete(messages: object[], result: CallResult): Promise<string> {
+  async function complete(messages: object[], result: CallResult): Promise<{ content: string; cutOff: boolean }> {
     const res = await modelFetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       signal: AbortSignal.timeout(120_000),
@@ -128,26 +164,47 @@ export function createExtractor(env = process.env): Extractor | null {
       }),
     })
     if (!res.ok) {
-      const error = new Error(`LLM request failed (HTTP ${res.status}): ${(await res.text()).slice(0, 300)}`)
-      const retryable = res.status === 429 || res.status >= 500
-      throw Object.assign(error, { fatal: !retryable })
+      const text = await res.text()
+      let body: any = text
+      try {
+        body = JSON.parse(text)
+      } catch {
+        // Not every service explains itself in JSON.
+      }
+      throw failure(res.status, body)
     }
     const data: any = await res.json()
+    // Some errors come with a 200.
+    if (data.error && !data.choices?.length) throw failure(Number(data.error.code) || 500, data)
     const content = data.choices?.[0]?.message?.content
+    const cutOff = data.choices?.[0]?.finish_reason === 'length'
     const { prompt_tokens, completion_tokens, cost } = data.usage ?? {}
     Object.assign(result, { output: content, inputTokens: prompt_tokens, outputTokens: completion_tokens, cost })
-    if (!content) throw new Error(`LLM returned no content: ${JSON.stringify(data.error ?? {}).slice(0, 300)}`)
-    return content
+    if (!content) throw Object.assign(new Error(`LLM returned no content${cutOff ? ', because the answer got too long' : ''}`), { problem: 'unusable', cutOff })
+    return { content, cutOff }
   }
 
   return {
     model,
     async extract(lines, trace = NO_TRACE) {
+      const spent = { tokens: 0, cost: 0 }
+      let unusable = 0
       for (let attempt = 1; ; attempt++) {
+        const result: CallResult = {}
+        const count = () => {
+          spent.tokens += (result.inputTokens ?? 0) + (result.outputTokens ?? 0)
+          spent.cost += result.cost ?? 0
+        }
         try {
-          return await request(lines, trace)
+          const facts = await request(lines, trace, result)
+          count()
+          return { facts, ...spent }
         } catch (err) {
-          if (err instanceof KeptPrivate || (err as { fatal?: boolean }).fatal || attempt === ATTEMPTS) throw err
+          count()
+          const { fatal, problem, cutOff } = err as ExtractionError & { cutOff?: boolean }
+          if (problem === 'unusable') unusable++
+          if (err instanceof KeptPrivate || fatal || problem === 'refused' || cutOff || unusable === PAID_ATTEMPTS || attempt === ATTEMPTS)
+            throw Object.assign(err as Error, spent)
           await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1) * (0.5 + Math.random())))
         }
       }
