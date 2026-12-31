@@ -70,6 +70,7 @@ const NAMES: Record<string, string[]> = {
   'my-world': ['Copy to My world'],
   'your-apps': ['My AI may read this', 'Details', 'Add an app', 'Keys for Notion and Slack'],
   progress: ['Everything is up to date', 'Tidy up messages', 'Read them for needs, offers and plans', 'Make them easy to find', 'Look for opportunities'],
+  usage: ['Models', 'Helpers', 'Kind of work', 'Where it ran', 'Apps', 'People it worked on most', 'Every request', 'On this computer', 'Free', 'No price', 'Reader', 'Indexer', 'Search', 'Matchmaker', 'Follow-up', 'Second look', 'Critic', 'Ask', '24 hours', '7 days', '30 days', 'All time', 'Over time', 'For experts'],
   'your-ai': ['Check that it works', 'Look again', 'Another service', 'Test'],
   appearance: ['Theme:', 'Your messages:', 'Text size:', 'Dots on the map:', 'Movement:', 'Tell me when there is a new version'],
   privacy: ['Keep away from AI'],

@@ -100,7 +100,7 @@ export function createExtractor(env = process.env): Extractor | null {
         content: lines.map((l, i) => `[${i + 1}] ${l.sentAt.slice(0, 10)} ${l.fromMe ? 'ME' : l.writer ? `P${l.writer}` : 'THEM'}: ${l.text}`).join('\n'),
       },
     ]
-    const call = trace.call({ model, input: messages })
+    const call = trace.call({ model, input: messages, items: lines.length })
     const result: CallResult = {}
     try {
       const facts = parseFacts(await complete(messages, result), lines.length)

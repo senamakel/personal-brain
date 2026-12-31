@@ -21,7 +21,7 @@ For the curious, and for programmers. You don't need any of it to use the app.
 | Agents | LangChain, with tools that can only read |
 | Worker | A program of its own that you start. It takes one job after the other |
 | MCP server | Separate, for [assistants](assistants.md), with keys. The only part that can be opened to a network |
-| Langfuse | Optional. Records each request to a model, on your computer |
+| Langfuse | Optional. Keeps the text of each request to a model, on your computer. The numbers on Usage don't need it |
 
 ## Rules that the code enforces
 

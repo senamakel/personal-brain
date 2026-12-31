@@ -36,9 +36,13 @@ It happens. Open the messages behind it, and press **Not useful** for a find. Fo
 
 Allow **Full Disk Access**: see [Allow it on a Mac](your-apps.md#allow-it-on-a-mac). Quit the terminal program completely afterwards, or nothing changes.
 
-## Cost says nobody is counting
+## Usage says that requests went wrong
 
-That is fine. See [Cost](cost.md#what-you-spent).
+A few are normal: Superbrain tries again by itself. The page says what the problem was and what to do. If it is always the same one, open **Your AI** and press **Test**. See [Usage](usage.md).
+
+## Usage shows less than I spent
+
+It counts from the version that brought the page. What came before is one total at the bottom. A service that gives no price is marked **No price**.
 
 ## It says that another program uses the database
 

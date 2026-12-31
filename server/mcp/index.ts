@@ -3,6 +3,7 @@ import { markChatTraced } from '../chat/store.ts'
 import { openDb } from '../db.ts'
 import { followSettings } from '../settings.ts'
 import { flushTraces, startTracing } from '../tracing.ts'
+import { recordUsage } from '../usage-log.ts'
 import { createMcpServer, parseHosts } from './http.ts'
 import { announce } from './status.ts'
 
@@ -16,6 +17,7 @@ function main() {
   const hosts = parseHosts(process.env.MCP_HOSTS)
   const db = openDb()
   startTracing({ onArrived: (usage) => markChatTraced(db, usage) })
+  recordUsage(db)
   const server = createMcpServer(db, { hosts })
   let leave = () => {}
   // An exit, not a kill, so that the database lock is given back. The last traces go out first.

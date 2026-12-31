@@ -33,8 +33,8 @@ Everything on that page can also go into `.env`, see `.env.example`. [What is sa
 
 ## With Docker
 
-Run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that records every
-model call and a Cost page, under Your data, that adds up the cost.
+Run `pnpm stack` for everything in Docker, with a private [Langfuse](https://langfuse.com) that keeps the text of every
+model call. What the models did and cost is under Your data, Usage, with or without Docker.
 
 ## Where your data comes from
 

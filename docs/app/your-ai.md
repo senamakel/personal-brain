@@ -7,7 +7,7 @@ Superbrain doesn't come with an AI. You choose where it runs, under **Settings**
 | | On the internet | On this computer |
 | --- | --- | --- |
 | Good for | most people | people who want nothing to leave |
-| Price | what you use, see [Cost](cost.md) | free |
+| Price | what you use, see [Usage](usage.md#how-much-is-it) | free |
 | Computer | any | a strong one, with at least 16 GB of memory |
 | Speed | fast | slower |
 | Who sees your messages | a company that agreed to keep nothing | nobody |

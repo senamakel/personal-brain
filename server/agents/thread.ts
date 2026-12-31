@@ -3,6 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { KeptPrivate } from '../ai/model-fetch.ts'
 import { openDb } from '../db.ts'
 import { flushTraces, startTrace, startTracing } from '../tracing.ts'
+import { recordUsage } from '../usage-log.ts'
 import { runJob } from './agents.ts'
 import { saveInsight } from './insights.ts'
 import { createModel } from './model.ts'
@@ -76,6 +77,7 @@ async function work(job: Job) {
   port.postMessage(report)
 }
 
+recordUsage(db)
 while (!stop.signal.aborted) {
   if (Atomics.sub(budget, 0, 1) <= 0) {
     Atomics.add(budget, 0, 1)

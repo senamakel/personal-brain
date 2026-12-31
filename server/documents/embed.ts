@@ -89,7 +89,7 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
       if (texts.length === 0) continue
       const trace = startTrace('embedder', { stage: 'embed', source: batch[0].scope ?? 'none' })
       // The ids are enough: the texts are in this database, and a copy in every trace would be a lot.
-      const call = trace.call({ model, input: { documents: texts.map((t) => t.id) } })
+      const call = trace.call({ model, input: { documents: texts.map((t) => t.id) }, items: texts.length })
       try {
         const { vectors, tokens, cost } = await checkedBy(check, () => embedder.embed(texts.map((t) => t.body)))
         call.done({ inputTokens: tokens, cost })

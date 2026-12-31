@@ -270,11 +270,14 @@ ingest stage. Expect some weak insights: these are small models.
 
 ## What it costs
 
-The **Cost** page, under **Your data**, shows the cost, tokens, errors and latency of every model call, by stage, agent, model and source, with
-links to the full prompts and answers in Langfuse. Its first line says whether calls are being recorded, how
-many failed in the last 24 hours and when the last one was. It needs the Docker setup above. Without Langfuse everything
-else works the same, only untraced: agent jobs then keep just their total, which the page lists separately, and fact
-extraction only prints its cost.
+The **Usage** page, under **Your data**, shows every model call: how many, tokens, cost, time and failures, by model, agent, stage, place (this computer or
+the internet), source and person. Click a name to see only that. It needs nothing else: `server/usage-log.ts` writes each call into the table
+`model_calls` as it ends, from every process, and keeps numbers only, never a prompt, an answer or the message of an error. A call that can't be
+written because the database is busy waits and is written later. `usage_before` has the totals from before that table existed.
+In GraphQL that is `modelUsage(range, filter)` and `modelCalls(range, filter, sort)`.
+
+[Langfuse](https://langfuse.com) is an extra of the Docker setup that keeps the full prompts and answers too. The end of the page says whether it runs, and links to it.
+`usage(range)` still reads its numbers.
 
 Traces contain your chats, so they are only sent to this computer. To use a Langfuse elsewhere, set `BRAIN_LANGFUSE_URL`
 and its two keys (see `.env.langfuse.local`), and `BRAIN_LANGFUSE_ALLOW_REMOTE=yes`.

@@ -62,7 +62,7 @@ One question may use 24 model calls, a million tokens and five minutes, only to 
 it has, and you can say "go on".
 
 Every step sends the conversation to the model again. To save tokens, the latest results go out in full and earlier ones are shortened once all of them
-together are over 60,000 characters (`server/chat/compress.ts`). Names, ids and totals stay, and the chat can look something up again. See `LIMITS` in `server/chat/agent.ts`. The price is shown under each answer. The Cost page counts
+together are over 60,000 characters (`server/chat/compress.ts`). Names, ids and totals stay, and the chat can look something up again. See `LIMITS` in `server/chat/agent.ts`. The price is shown under each answer. The Usage page counts
 the chat as its own stage, also after a conversation is deleted.
 
 Links are checked: one to a person or message that no tool returned, or with somebody else's name, becomes plain text.

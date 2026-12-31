@@ -22,6 +22,7 @@ import { sourceTypes, sources, strayImports } from './sources.ts'
 import { settingsResolvers, settingsTypes } from './settings-schema.ts'
 import { updateResolvers, updateTypes } from './updates.ts'
 import { usageResolvers, usageTypes } from './usage.ts'
+import { usagePageResolvers, usagePageTypes } from './usage-page.ts'
 import { groupResolvers, groupTypes } from './groups.ts'
 import { isPrivate, parseProps, setProps, tagsOf, type Props, type Taggable } from './props.ts'
 
@@ -289,8 +290,8 @@ export function buildSchema(db: Db, { dashboard = false } = {}) {
   const { rename, ...groups } = groupResolvers(db, MESSAGES)
 
   return createSchema({
-    typeDefs: [typeDefs, accountTypes, dashboardTypes, documentTypes, groupTypes, messageTypes, pipelineTypes, sourceTypes, usageTypes, chatTypes, aiTypes, eventTypes, noteTypes, ...(dashboard ? [mcpTypes, updateTypes, settingsTypes] : [])],
-    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), accountResolvers(db), messageResolvers(db, MESSAGES), groups, ...(dashboard ? [mcpResolvers(db), updateResolvers(), settingsResolvers(db)] : []), {
+    typeDefs: [typeDefs, accountTypes, dashboardTypes, documentTypes, groupTypes, messageTypes, pipelineTypes, sourceTypes, usageTypes, usagePageTypes, chatTypes, aiTypes, eventTypes, noteTypes, ...(dashboard ? [mcpTypes, updateTypes, settingsTypes] : [])],
+    resolvers: [dashboardResolvers(db), documentResolvers(db, (id) => groups.Query.group(null, { id })), usageResolvers(db), usagePageResolvers(db), chatResolvers(db), aiResolvers(db), eventResolvers(db), noteResolvers(db), accountResolvers(db), messageResolvers(db, MESSAGES), groups, ...(dashboard ? [mcpResolvers(db), updateResolvers(), settingsResolvers(db)] : []), {
       Props: PropsScalar,
       Query: {
         scopes: () =>

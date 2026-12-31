@@ -16,7 +16,10 @@ What the words in the app and in these docs mean.
 | **Find, insight** | Something worth doing that Superbrain found |
 | **Import** | Copying an app's data into Superbrain |
 | **Key** | A long password that lets one program use another. Also called a token at Notion and Slack |
-| **Langfuse** | A program on your computer that writes down what your AI did and what it cost |
+| **Helper** | A part of Superbrain that uses AI for one kind of work, such as the Matchmaker. See [Usage](usage.md#the-helpers) |
+| **Langfuse** | An optional program on your computer that also keeps the text of each request to your AI |
+| **Request** | One time that Superbrain asks your AI something. A question of yours can take several |
+| **Token** | A piece of a word, about four letters. Services charge for each one that a model reads or writes |
 | **MCP** | The language in which assistants look things up |
 | **Model** | One particular AI, such as gpt-oss-20b. They differ in price, speed and quality |
 | **Ollama, LM Studio** | Free programs that run an AI on your own computer |

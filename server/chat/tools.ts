@@ -243,7 +243,7 @@ Dates are ISO 8601 text in UTC. role and company are often NULL. To cite people,
     }),
     define({
       name: 'usage_and_cost',
-      description: 'What the models cost, by stage, agent and model. Use ALL for "in total" or "so far".',
+      description: 'What the models were used for and what it cost, by stage, agent, model and place. Use ALL for "in total" or "so far".',
       shape: { range: z.enum(['DAY', 'WEEK', 'MONTH', 'ALL']) },
       label: () => 'Added up the costs',
       run: ({ range }) => costs(db, range),

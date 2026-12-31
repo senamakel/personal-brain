@@ -23,7 +23,7 @@ New here? Read the first two chapters. The others can wait until you need them.
 
 - [Your apps](your-apps.md): bring in WhatsApp, Gmail, LinkedIn and others
 - [Progress](progress.md): what has been done and what comes next
-- [Cost](cost.md): what you spend, and how to spend less
+- [Usage](usage.md): what your AI did, with which model, and what it cost
 - [Your AI](your-ai.md): on the internet or on this computer
 - [Assistants](assistants.md): let Claude look things up
 - [Appearance](appearance.md): colours, text size and updates

@@ -70,7 +70,7 @@ own models follow, only hosts that keep nothing, **doesn't apply there**. Decide
 A key can be made without `ask`. The others are the chat's own tools. Left out are those that suggest changes, the one for contact details, those about pipelines and costs, and `query_database`: it takes any
 SELECT, which is more than an assistant from outside needs, and `ask` uses it for counting anyway.
 
-Questions through `ask` leave no conversation in your chat list. **Your data, Cost** counts them with the chat, under the source `mcp`.
+Questions through `ask` leave no conversation in your chat list. **Your data, Usage** counts them with the chat, under the source `mcp`.
 
 ## Where it listens
 

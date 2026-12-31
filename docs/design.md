@@ -37,7 +37,7 @@ Replace them when somebody has talked to real users.
 | People | Everyone, Groups, Map | `#/people`, `#/groups`, `#/map` |
 | Opportunities | For you, Needs and offers | `#/insights`, `#/signals` |
 | My world | Goals and tasks, Notes from apps | `#/world`, `#/notes` |
-| Your data | Sources, Progress, Cost | `#/sources`, `#/pipelines`, `#/usage` |
+| Your data | Sources, Progress, Usage | `#/sources`, `#/pipelines`, `#/usage` |
 | Settings | Your AI, Appearance, Assistants | `#/settings`, `#/appearance`, `#/mcp` |
 | Docs | | `#/docs` |
 

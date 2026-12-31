@@ -17,6 +17,10 @@ test('a quiet day and a new Langfuse are not problems', () => {
   expect(say(ready([], null))).toMatchObject({ level: 'good', lines: ['No model calls yet'] })
 })
 
+test('nobody is told that nothing is counted, because the page counts by itself', () => {
+  for (const status of ['off', 'down'] as const) expect(say({ status, problem: null, traced: null }).lines.join()).not.toMatch(/aren't recorded/)
+})
+
 test('calls that are not being recorded are never shown as fine', () => {
   expect(say({ status: 'down', problem: null, traced: null }).level).toBe('bad')
   expect(say({ status: 'refused', problem: 'wrong keys', traced: null })).toMatchObject({ level: 'bad', lines: ['wrong keys'] })

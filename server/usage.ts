@@ -223,7 +223,7 @@ export function untraced(db: Db, scope: string | null, since: string | null) {
   return { ...jobs, messages: n, ...chat }
 }
 
-const foundBetween = (db: Db, from: string, scope: string | null) =>
+export const foundBetween = (db: Db, from: string, scope: string | null) =>
   (db
     .prepare(
       `SELECT count(*) AS n FROM insights WHERE created_by IN ('matchmaker', 'follow-up', 'second-look') AND created_at >= datetime(?1)

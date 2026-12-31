@@ -1,6 +1,7 @@
 import { addAccount } from './accounts.ts'
 import { setSource } from './ai/access.ts'
 import { openDb, transaction } from './db.ts'
+import { seedUsage } from './seed-usage.ts'
 
 // Fictional demo data. Refuses to touch a database that already has people in it.
 const db = openDb()
@@ -126,5 +127,6 @@ transaction(db, () => {
     linkPerson.run(insight, idOf(other))
   }
   for (const [kind, title] of [['job', 'Founder of a climate software startup'], ['goal', 'Raise a seed round before May'], ['task', 'Send Ada the list of angels'], ['task', 'Book a room for the robotics dinner']]) db.prepare("INSERT INTO notes (scope, kind, title) VALUES ('world', ?, ?)").run(kind, title)
+  seedUsage(db, random)
 })
 console.log(`Seeded ${NAMES.length + CROWD} fictional people.`)

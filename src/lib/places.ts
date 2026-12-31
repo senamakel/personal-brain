@@ -10,7 +10,7 @@ export const PLACES: Place[] = [
   { name: 'People', icon: Users, tabs: [{ path: 'people', name: 'Everyone' }, { path: 'groups', name: 'Groups' }, { path: 'map', name: 'Map' }] },
   { name: 'Opportunities', icon: Handshake, tabs: [{ path: 'insights', name: 'For you' }, { path: 'signals', name: 'Needs and offers' }] },
   { name: 'My world', icon: Target, tabs: [{ path: 'world', name: 'Goals and tasks' }, { path: 'notes', name: 'Notes from apps' }] },
-  { name: 'Your data', icon: Database, below: true, tabs: [{ path: 'sources', name: 'Sources' }, { path: 'pipelines', name: 'Progress' }, { path: 'usage', name: 'Cost' }] },
+  { name: 'Your data', icon: Database, below: true, tabs: [{ path: 'sources', name: 'Sources' }, { path: 'pipelines', name: 'Progress' }, { path: 'usage', name: 'Usage' }] },
   { name: 'Settings', icon: Settings, below: true, tabs: [{ path: 'settings', name: 'Your AI' }, { path: 'appearance', name: 'Appearance' }, { path: 'mcp', name: 'Assistants' }] },
   { name: 'Docs', icon: BookOpen, below: true, tabs: [{ path: 'docs', name: 'Docs' }] },
 ]

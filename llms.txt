@@ -117,7 +117,7 @@ curl -s http://127.0.0.1:4000/graphql -H 'content-type: application/json' -d '{"
 ```
 
 Every imported source is `active`, and nothing is `pending` in the stages you ran in full, except that new insights can leave a few
-documents for `embed`. Tell the user the totals and what was spent, and show them **Today**, **Sources** and **Cost** in the dashboard.
+documents for `embed`. Tell the user the totals and what was spent, and show them **Today**, **Sources** and **Usage** in the dashboard.
 
 ## 5. Import again later
 

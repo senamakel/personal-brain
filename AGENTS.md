@@ -4,7 +4,7 @@ With `pnpm dev` or `pnpm stack` (Docker) running, use GraphQL at `http://127.0.0
 
 - Read: `search(query, kinds)` (by meaning and words, returns Markdown), `person(id) { markdown }`, `documentCounts`, `graph`, `people(search, tag)`, `peoplePage` (sorted, in pages), `person(id)`, `searchMessages(query)`,
   `insights(status)`, `facts(kinds, search)`, `factCount`, `scopes`, `notes`, `tags`, `stats`,
-  `sources` (what came in from where, and when), `pipelines` (how far each source has been processed), `jobs` and `recentJobs` (the built-in agents' queue).
+  `modelUsage` and `modelCalls` (what the models did and cost), `sources` (what came in from where, and when), `pipelines` (how far each source has been processed), `jobs` and `recentJobs` (the built-in agents' queue).
 - Write: `addPerson`, `connect`, `addMessages`, `addInsight`, `addNote`, `updateNote`, `deleteNote`, `setProps`.
 
 Never open `data/brain.db` directly: it may be in use in Docker, and opening it from both sides can corrupt it. Code
@@ -95,7 +95,8 @@ The MCP server (`server/mcp/`, see `docs/mcp.md`) lets the user's assistants rea
 import the GraphQL, chat or web handlers there. It offers only the tools listed in `READ`, from `server/chat/tools.ts`, and `ask`. A tool that writes must never be added. Never log a key, a question or a result.
 Keys are for the user alone: never call `createMcpKey`, `revokeMcpKey` or `setMcpOn` (it is off by default), and keep them out of `/graphql/ai` (`buildSchema` has them only with `dashboard: true`).
 
-Every model call goes through `server/tracing.ts`, which records it in the local Langfuse. Traces hold private chats: put ids in
+Every model call goes through `server/tracing.ts`. It hands each one to `server/usage-log.ts`, which counts it in `model_calls` for the Usage page, and to the local Langfuse if there is one. A program that calls models has to start both,
+`startTracing` and `recordUsage(db)`. `model_calls` holds numbers and the names of models only: never add a text, not even the message of an error. Traces hold private chats: put ids in
 their metadata, never names, and never send them to another computer. Tracing must not break or slow down a run.
 
 `pnpm embed` sends documents (`server/documents/`) to an embedding model and also costs money. Anything that goes into a document has to pass
