@@ -27,14 +27,15 @@ const port = Number(process.env.PORT ?? 4000)
 // able to read this data from your browser.
 const db = open()
 // The dashboard sends everything a page asks for as one request, see gql in src/lib/api.ts.
-const yoga = createYoga({ schema: buildSchema(db, { dashboard: true }), cors: false, batching: { limit: 50 } })
+// No GraphiQL: that page loads its scripts from another website, and they could read everything here.
+const yoga = createYoga({ schema: buildSchema(db, { dashboard: true }), cors: false, graphiql: false, landingPage: false, batching: { limit: 50 } })
 // The same questions for coding agents, whose answers go to a model: only what it may see, and nothing can be changed.
 const hidden: Plugin = {
   onExecute: () => ({
     onExecuteDone: ({ result, setResult }) => void ('data' in result && setResult({ ...result, data: deep(result.data, hideNames(db)) })),
   }),
 }
-const yogaForAi = createYoga({ schema: buildSchema(forAi(db)), graphqlEndpoint: '/graphql/ai', cors: false, plugins: [hidden] })
+const yogaForAi = createYoga({ schema: buildSchema(forAi(db)), graphqlEndpoint: '/graphql/ai', cors: false, graphiql: false, landingPage: false, plugins: [hidden] })
 const chat = chatHandler(db)
 startTracing({ onArrived: (usage) => markChatTraced(db, usage) })
 

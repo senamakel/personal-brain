@@ -1,7 +1,8 @@
 import { GraphQLError } from 'graphql'
 import { transaction, type Db } from '../db.ts'
 import { rebuild } from '../documents/build.ts'
-import { isPrivateTag, parseProps, setProps, tagsOf, toTag } from '../props.ts'
+import { insertNote } from '../notes.ts'
+import { isPrivateTag, parseProps, setProps, tagsOf, toTags } from '../props.ts'
 
 /** What the agent can suggest. It only ever stores a suggestion; `decide` is the one place that carries it out. */
 export type Change =
@@ -16,14 +17,17 @@ const peopleOf = (db: Db, ids: number[]) =>
   db
     .prepare("SELECT id, name, role, company FROM people WHERE id IN (SELECT value FROM json_each(?)) AND NOT (source = 'manual' AND external_id IS 'me') ORDER BY name")
     .all(JSON.stringify(ids)) as { id: number; name: string; role: string | null; company: string | null }[]
+const hashes = (tags: string[]) => toTags(tags).map((t) => `#${t}`).join(' ')
 const insightTitle = (db: Db, id: number) => (db.prepare('SELECT title FROM insights WHERE id = ?').get(id) as { title: string } | undefined)?.title
 
 /** Stores a suggestion, after checking that it could be carried out. `visible` is what the agent may see. */
-export function propose(db: Db, messageId: number, { kind, args }: Change, visible = db) {
+export function propose(db: Db, messageId: number, change: Change, visible = db) {
+  // Split and spelled as they will be stored. Otherwise "friend, private" is one harmless tag here and two once you confirm it.
+  const { kind, args } = ('tags' in change.args ? { ...change, args: { ...change.args, tags: toTags(change.args.tags) } } : change) as Change
   if (kind === 'add_note' && !args.title.trim()) throw new Error('A note needs a title')
   if (kind === 'tag_people') {
     if (peopleOf(visible, args.person_ids).length !== new Set(args.person_ids).size) throw new Error('One of these person_ids does not exist')
-    if (!args.tags.some(toTag)) throw new Error('Give at least one tag')
+    if (!args.tags.length) throw new Error('Give at least one tag')
     if (args.tags.some(isPrivateTag)) throw new Error('Who is kept away from AI is only for the user to decide, in the dashboard. Tell them about the switch in the person panel.')
   }
   if (kind === 'set_insight_status' && insightTitle(visible, args.insight_id) === undefined) throw new Error('No such insight')
@@ -39,11 +43,11 @@ export function showChange(db: Db, id: number): ShownChange | null {
   const shown = { id: row.id, kind: row.kind, status: row.status, note: row.note, people: [] }
   if (change.kind === 'add_note') {
     const { kind, title, body, tags } = change.args
-    return { ...shown, title: `Add a ${kind} to My world`, details: [title, body, tags.map((t) => `#${toTag(t)}`).join(' ')].filter(Boolean) }
+    return { ...shown, title: `Add a ${kind} to My world`, details: [title, body, hashes(tags)].filter(Boolean) }
   }
   if (change.kind === 'tag_people') {
     const people = peopleOf(db, change.args.person_ids).map(({ id, name }) => ({ id, name }))
-    return { ...shown, title: `Tag ${people.length === 1 ? people[0].name : `${people.length} people`}`, details: [change.args.tags.map((t) => `#${toTag(t)}`).join(' ')], people }
+    return { ...shown, title: `Tag ${people.length === 1 ? people[0].name : `${people.length} people`}`, details: [hashes(change.args.tags)], people }
   }
   const { insight_id, status } = change.args
   return { ...shown, title: status === 'done' ? 'Mark an insight as done' : 'Dismiss an insight', details: [insightTitle(db, insight_id) ?? 'This insight is gone.'] }
@@ -52,10 +56,10 @@ export function showChange(db: Db, id: number): ShownChange | null {
 function apply(db: Db, change: Change) {
   if (change.kind === 'add_note') {
     const { kind, title, body, tags } = change.args
-    const { lastInsertRowid } = db.prepare("INSERT INTO notes (scope, kind, title, body) VALUES ('world', ?, ?, ?)").run(kind, title.trim(), body)
-    setProps(db, 'NOTE', lastInsertRowid, { tags })
-    rebuild(db, 'NOTE', lastInsertRowid)
+    rebuild(db, 'NOTE', insertNote(db, { kind, title: title.trim(), body, props: { tags } }))
   } else if (change.kind === 'tag_people') {
+    // One that was stored before suggestions were split.
+    if (toTags(change.args.tags).some(isPrivateTag)) throw new Error('Who is kept away from AI is for you to decide, with the switch in the panel of a person.')
     const propsOf = db.prepare('SELECT props FROM people WHERE id = ?')
     for (const id of change.args.person_ids) {
       const row = propsOf.get(id) as { props: string } | undefined

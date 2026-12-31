@@ -2,7 +2,7 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import { forAi, hideNames } from '../ai/access.ts'
 import { answer, type LIMITS } from '../chat/agent.ts'
 import { addUsage, knownLinks, saveUsage, textOf } from '../chat/store.ts'
-import type { Db } from '../db.ts'
+import { whenFree, type Db } from '../db.ts'
 import { sourceLabel } from '../documents/build.ts'
 import { openInOf } from '../open-in.ts'
 import { startTrace } from '../tracing.ts'
@@ -78,7 +78,7 @@ export async function ask({ db, model, question, signal, onStep, limits }: Asked
     emit: (event) => void (event.type === 'part' && event.part.type === 'tool' && event.part.running && onStep?.(event.part.summary)),
   })
   trace.end(result.status === 'failed' ? result.note : undefined)
-  saveUsage(db, usageId, result)
+  await whenFree(() => saveUsage(db, usageId, result))
   const text = withSources(db, textOf(result.parts))
   return { ok: result.status === 'done', text: [text, result.note && `(${result.note})`].filter(Boolean).join('\n\n') }
 }
