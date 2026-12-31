@@ -362,7 +362,7 @@ test('the migration runs on a database that has 001 to 008, 011 to 013 and 015 t
   old.exec('CREATE TABLE migrations (name TEXT PRIMARY KEY) WITHOUT ROWID')
   for (const file of before) old.prepare('INSERT INTO migrations VALUES (?)').run(file)
   // Not about MCP, and tested in ingest/accounts.test.ts.
-  old.exec("INSERT INTO migrations VALUES ('020_accounts.sql')")
+  for (const file of ['020_accounts.sql', ...readdirSync(migrations).filter((f) => f >= '022' && f.endsWith('.sql'))]) old.prepare('INSERT INTO migrations VALUES (?)').run(file)
   old.exec("INSERT INTO people (id, name, source) VALUES (5, 'Ada Berg', 'telegram')")
   const shape = (d: DatabaseSync) => d.prepare("SELECT name, sql FROM sqlite_schema WHERE name NOT LIKE 'mcp_%' AND name NOT LIKE 'sqlite_%' ORDER BY 1").all()
   const was = shape(old)

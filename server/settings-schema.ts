@@ -101,7 +101,7 @@ export function settingsResolvers(db: Db, env = process.env) {
     const valueOf = (name: string) => (Object.hasOwn(file.settings, name) ? file.settings[name] : fromEnv(name, env))
     const key = (name: string) => ({ name, from: from(name), ending: valueOf(name) && valueOf(name)!.length > 12 ? valueOf(name)!.slice(-4) : null })
     const config = llmConfig(env)
-    const baseUrl = env.LLM_BASE_URL ?? OPENROUTER
+    const baseUrl = env.LLM_BASE_URL || OPENROUTER
     const tokens = [...new Set([...Object.keys(env), ...Object.keys(file.settings)])].filter((n) => isToken(n) && from(n)).sort()
     return {
       path: env.SUPERBRAIN_CONFIG_SHOWN || path, problem, service: destinationOf(baseUrl), baseUrl, warning: warningAbout(baseUrl), ready: config !== null,
