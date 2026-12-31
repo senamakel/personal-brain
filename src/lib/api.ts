@@ -38,6 +38,9 @@ export type Group = { id: string; name: string; source: string; memberCount: num
 export type DocumentHit = {
   id: string
   kind: 'CONVERSATION' | 'PROFILE' | 'INSIGHT' | 'NOTE'
+  /** A source, or 'world' for your own notes */
+  scope: string | null
+  noteId: string | null
   title: string
   snippet: string
   byMeaning: boolean
