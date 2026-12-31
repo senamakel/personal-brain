@@ -187,7 +187,7 @@ const Models = ({ settings }: { settings: Settings }) => (
 
 function Model({ use, name, text, setting, settings }: (typeof USES)[number] & { setting: ModelSetting; settings: Settings }) {
   const save = useSave()
-  const { data, error, stale } = useChoices(use, settings.baseUrl)
+  const { data, error } = useChoices(use, settings.baseUrl)
   const { model, from, sameAs, host, embedded } = setting
   const choice = data?.modelChoices.find((c) => c.id === model)
   // An empty text and not null: "Default" has to win over .env as well.
@@ -213,7 +213,7 @@ function Model({ use, name, text, setting, settings }: (typeof USES)[number] & {
         )}
       </div>
       {use === 'LLM' && error && <Problem>{error}</Problem>}
-      {settings.service !== 'openrouter' && data && !stale && !choice && <Note>{data.modelChoices.length ? `There is no ${model} there. Choose one from the list.` : 'It has no models yet. Download one there first.'}</Note>}
+      {settings.service !== 'openrouter' && data && !choice && <Note>{data.modelChoices.length ? `There is no ${model} there. Choose one from the list.` : 'It has no models yet. Download one there first.'}</Note>}
       {settings.ready && <Test about={`${settings.baseUrl} ${model} ${host}`} label={`Test the model for ${name}`} use={use} mutation="mutation ($use: ModelUse!) { test: testModel(use: $use) { ok ms message } }" />}
       {use === 'EMBED' && embedded === false && settings.ready && (
         <div className="flex flex-col gap-1.5">
