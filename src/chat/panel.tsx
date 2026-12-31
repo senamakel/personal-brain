@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { MessageCircle } from 'lucide-react'
+import { Boundary, Broken } from '@/components/boundary'
 import { Button } from '@/components/ui/button'
 import { toggleChat, useChatPanel } from './state'
 
@@ -45,9 +46,19 @@ export function ChatPanel() {
   if (!open) return null
   return (
     <aside aria-label="Chat" className="z-40 bg-background max-lg:fixed max-lg:inset-0 lg:w-[400px] lg:shrink-0 lg:border-l lg:border-white/[0.07]">
-      <Suspense fallback={<p role="status" className="p-4 text-sm text-muted-foreground">Loading</p>}>
-        <ChatView panel />
-      </Suspense>
+      <Boundary
+        fallback={(again, error) => (
+          <div className="flex flex-col items-start gap-3 p-4">
+            <Broken what="The chat" again={again} error={error} />
+            {/* It covers a phone, together with the button that opened it. */}
+            <Button variant="outline" size="sm" onClick={toggleChat}>Close the chat</Button>
+          </div>
+        )}
+      >
+        <Suspense fallback={<p role="status" className="p-4 text-sm text-muted-foreground">Loading</p>}>
+          <ChatView panel />
+        </Suspense>
+      </Boundary>
     </aside>
   )
 }
