@@ -118,6 +118,10 @@ If it stops partway, `pnpm ingest` continues.
 
 ### See what is in there
 
+If the key, the credit or the model is wrong, stage 3 stops at once, and the next run goes on from there. If the model refuses a chat or gives no usable
+answer, that chat is cut in halves until everything else in it is read. What is left counts as failed. A run tries it again after a day, then after a week,
+and after that only if the message is edited or you change `LLM_MODEL`. The cost it prints includes answers that could not be used.
+
 The **Sources** page lists everything that has been imported: how many people, messages, notes, facts and insights each source
 gave you, the period its messages cover, when it was last imported, and how much of it a model has read. Messages too short to be
 worth sending to one count as read. The numbers open the matching page with that source selected.
@@ -191,7 +195,7 @@ only if their source is switched on **and** you don't keep them private.
 What happens when you keep someone private, in one step, also while something is running:
 
 - Their documents and vectors are deleted, and so are the facts a model wrote about them. What simple rules found on this computer stays, such as an email address.
-- Waiting jobs are dropped. A running one stops before its next request and stores nothing, and so does an answer in the chat.
+- Waiting jobs about somebody private are dropped, those of a source wait until it is on again. A running one stops before its next request and stores nothing, and so does an answer in the chat.
 - Insights that involve or cite them stay visible to you, but no model reads them again. Earlier chat answers are left out of the conversation the model gets, because they can be about anyone.
 - Their full name is replaced with `[private]` in what others wrote, in your notes and in your questions.
 - You still see and find them everywhere in the dashboard. The chat knows how many people are private, never who, and can't change it.
@@ -257,6 +261,14 @@ through them:
   second look, are matched with others.
 - The **critic** rereads the cited messages and rejects whatever they don't support. Only what
   it approves shows up under Insights.
+
+Agents and critic never see email addresses or phone numbers, in messages as well as in names, roles and your notes. A title or text with a link, web address or phone
+number in it is not accepted as an insight. Somebody who passes the second look is queued for the matchmaker right away if there is something to match,
+unless you dismiss that insight first.
+
+A wrong key, no credit left or an unknown model stops the worker at once, and its jobs go back in the queue. If the service only refuses
+one chat, for example because a filter flags it, that job fails and the others go on. A worker that waits for jobs uses what you change
+on the Settings page from its next job on. If you switch a source off, its jobs wait until it is on again.
 
 The worker uses the same provider settings and privacy limits as stage 3, only sends cleaned text, and
 keeps LangChain's own tracing off. It costs money, so neither `pnpm dev` nor `pnpm stack` ever starts it. With the default model a

@@ -110,6 +110,10 @@ docker compose run --rm worker --once --limit 10   # PAID pilot, 10 jobs
 docker compose run --rm worker --once              # PAID all jobs, roughly $0.0003 each. Finds the insights
 ```
 
+`ingest` stops at once if the key, the credit or the model is wrong: fix that and run it again. A message that the model refuses or can't answer
+properly is left out and reported as failed. A run tries it again after a day, then after a week, and after that only if it is edited or `LLM_MODEL` changes. Don't
+run `ingest` again and again for those: it changes nothing.
+
 ## 4. Check
 
 ```sh
