@@ -125,5 +125,6 @@ transaction(db, () => {
     const insight = insertInsight.run(idOf(name), title, body, score, 'demo').lastInsertRowid
     linkPerson.run(insight, idOf(other))
   }
+  for (const [kind, title] of [['job', 'Founder of a climate software startup'], ['goal', 'Raise a seed round before May'], ['task', 'Send Ada the list of angels'], ['task', 'Book a room for the robotics dinner']]) db.prepare("INSERT INTO notes (scope, kind, title) VALUES ('world', ?, ?)").run(kind, title)
 })
 console.log(`Seeded ${NAMES.length + CROWD} fictional people.`)
