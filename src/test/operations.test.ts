@@ -34,7 +34,7 @@ const everywhere = new Map(sources.flatMap(({ nodes }) => [...constants(nodes)])
 
 /** The text of a string in the code, with the constants that are in it. */
 function textOf(node: Node, own: Map<string, Node>, code: string): string {
-  if (node.type === 'Literal' && typeof node.value === 'string') return node.value
+  if (node.type === 'Literal' && ['string', 'number'].includes(typeof node.value)) return String(node.value)
   if (node.type === 'Identifier' && (own.has(node.name) || everywhere.has(node.name))) return textOf((own.get(node.name) ?? everywhere.get(node.name))!, own, code)
   if (node.type === 'TemplateLiteral') return node.quasis.map((q: Node, i: number) => q.value.cooked + (node.expressions[i] ? textOf(node.expressions[i], own, code) : '')).join('')
   if (node.type === 'BinaryExpression' && node.operator === '+') return textOf(node.left, own, code) + textOf(node.right, own, code)

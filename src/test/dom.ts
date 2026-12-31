@@ -49,7 +49,8 @@ export const api = {
   sent: (part: string) => api.asked.filter((a) => a.query.includes(part)).map((a) => a.variables),
 }
 
-async function answer(asked: Asked) {
+async function answer({ query, variables = {} }: Partial<Asked> & { query: string }) {
+  const asked = { query, variables }
   api.asked.push(asked)
   const data = await api.reply(asked)
   return data instanceof Error ? { errors: [{ message: data.message }] } : { data: data ?? {} }
