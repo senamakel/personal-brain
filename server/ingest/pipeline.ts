@@ -289,6 +289,9 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
   let sent = 0
   let read = 0
   let failedInARow = 0
+  /** How often the most cut chunk among those was cut */
+  let deepest = 0
+  const workers = Math.min(concurrency, queue.length)
   /** How often a chunk was cut out of a bigger one */
   const cuts = new WeakMap<Pending[], number>()
   const refused: Pending[] = []
@@ -322,7 +325,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
         result.tokens += tokens
         result.cost += cost
         read++
-        failedInARow = 0
+        failedInARow = deepest = 0
         const stored = await whenFree(() => transaction(db, () => {
           // It was on its way when you kept somebody in it private. Nothing of it is stored.
           if (readable(chunk).length < chunk.length) return false
@@ -361,13 +364,16 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
         const problem = err?.problem
         // That the pieces of an unusable chunk fail as well says nothing new.
         if (!(problem === 'unusable' && cut)) failedInARow++
-        if (err?.fatal || failedInARow >= MAX_IN_A_ROW) stop = true
+        deepest = Math.max(deepest, cut)
+        // One bad message is refused again with every half it is in, and that by each of the workers at once. A service that refuses everything gets there too.
+        if (err?.fatal || failedInARow >= MAX_IN_A_ROW + (problem === 'refused' ? workers * (deepest + 1) - 1 : 0)) stop = true
         if (!stop && problem && chunk.length > 1 && (problem === 'refused' || cut < MAX_PAID_CUTS)) {
           const half = Math.ceil(chunk.length / 2)
-          for (const piece of [chunk.slice(0, half), chunk.slice(half)]) {
-            cuts.set(piece, cut + 1)
-            queue.push(piece)
-          }
+          const pieces = [chunk.slice(0, half), chunk.slice(half)]
+          for (const piece of pieces) cuts.set(piece, cut + 1)
+          // The good half of a refused one shows at once that the service works, and it costs nothing. What has to be paid for twice comes last.
+          if (problem === 'refused') queue.splice(next, 0, ...pieces)
+          else queue.push(...pieces)
         } else {
           result.failed++
           result.error ||= err instanceof Error ? err.message : String(err)
@@ -378,7 +384,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
       onProgress?.(++done, queue.length)
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker))
+  await Promise.all(Array.from({ length: workers }, worker))
   // Pieces that were not sent any more. Their chat comes last next time, or it would hold up the others again.
   skipped.push(...queue.slice(next).filter((chunk) => cuts.has(chunk)).flat())
   if (skipped.length) await whenFree(() => rememberFailure(db, skipped, model, 'skipped'))

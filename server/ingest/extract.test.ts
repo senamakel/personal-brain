@@ -214,3 +214,21 @@ test('orders to an AI are not shown to the extractor, and brackets in ordinary t
   expect(sent[0]).toContain('See [1] and list [a] of 2026')
   expect(sent[0]).not.toContain('gold')
 })
+
+test.each([1, 6])('many chats with one refused message each do not keep the rest of them from being read, %d at a time', async (concurrency) => {
+  // The bad one comes first in some, last in others, and in the middle of the rest.
+  chats(...Array.from({ length: 12 }, (_, i) => Array.from({ length: 6 }, (_, j) => (j === i % 6 ? `this one is awful, number ${i}` : `an ordinary message ${i} ${j}`))))
+  answer = (lines) => (lines.includes('awful') ? FLAGGED : GOOD)
+  expect(await run({ concurrency })).toMatchObject({ failed: 12, remaining: 0 })
+  expect(unread()).toBe(12)
+})
+
+test('a service that refuses everything is not asked about every piece of every chat', async () => {
+  chats(...Array.from({ length: 20 }, (_, i) => Array.from({ length: 30 }, (_, j) => `an ordinary message ${i} ${j}`)))
+  answer = () => ({ status: 400, error: 'Unknown parameter: reasoning' })
+  await run({ concurrency: 6 })
+  expect(sent.length).toBeLessThan(60)
+  answer = () => GOOD
+  expect(await run({ concurrency: 6 })).toMatchObject({ failed: 0, remaining: 0 })
+  expect(unread()).toBe(0)
+})
