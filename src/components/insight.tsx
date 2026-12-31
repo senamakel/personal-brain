@@ -5,12 +5,12 @@ import { Bubble } from '@/components/bubble'
 import { InsightIcon } from '@/components/kind-icon'
 import { Answer, Meter, Note } from '@/components/panel'
 import { OpenInLink } from '@/components/open-in'
-import { PersonLink } from '@/components/person'
+import { GroupLink, PersonLink } from '@/components/person'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceIcon } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
 import { When } from '@/components/when'
-import type { Insight, Message, OpenIn } from '@/lib/api'
+import type { Group, Insight, Message, OpenIn, PersonRef } from '@/lib/api'
 import { ago, plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { tagsOf } from '@/lib/tags'
@@ -110,7 +110,7 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
           <div className="mt-3 grid gap-5 bg-white/[0.03] p-4 lg:grid-cols-[1fr_18rem]">
             <div className="flex min-w-0 flex-col gap-4">
               {messageIds.length === 0 && <Note>No messages are linked to this one.</Note>}
-              {messageIds.length > 0 && people.map((p) => <Evidence key={p.id} person={p} ids={messageIds} />)}
+              {messageIds.length > 0 && <Evidence ids={messageIds} />}
             </div>
             <PropsEditor on="INSIGHT" id={id} props={props} name={title} />
           </div>
@@ -120,24 +120,43 @@ export function InsightRow({ insight, onMoved }: { insight: Insight; onMoved: (i
   )
 }
 
-function Evidence({ person, ids }: { person: Insight['people'][number]; ids: string[] }) {
-  // The API has no way to ask for messages by id, so pick them out of the latest ones.
-  const query = useQuery<{ person: { messages: (Message & { openIn: OpenIn | null })[] } | null }>(
-    'query ($id: ID!) { person(id: $id) { messages(limit: 500) { id channel fromMe body sentAt account { label } openIn { app label url } } } }',
-    { id: person.id },
+type Behind = Message & { openIn: OpenIn | null; person: PersonRef; group: Pick<Group, 'id' | 'name'> | null }
+
+/** By chat, in the order in which each one begins. */
+function chatsIn(messages: Behind[]) {
+  const chats = new Map<string, Behind[]>()
+  for (const m of messages) {
+    const chat = m.group ? `group ${m.group.id}` : m.person.id
+    chats.set(chat, [...(chats.get(chat) ?? []), m])
+  }
+  return [...chats]
+}
+
+/** The messages themselves, one chat after the other. */
+function Evidence({ ids }: { ids: string[] }) {
+  const query = useQuery<{ messagesById: Behind[] }>(
+    'query ($ids: [ID!]!) { messagesById(ids: $ids) { id channel fromMe body sentAt account { label } openIn { app label url } person { id name: displayName } group { id name } } }',
+    { ids },
   )
   return (
-    <Answer query={query}>
-      {(data) => {
-        const messages = data.person?.messages.filter((m) => ids.includes(m.id)).toReversed() ?? []
-        if (messages.length === 0) return null
+    <Answer query={query} className="flex flex-col gap-4">
+      {({ messagesById: messages }) => {
+        const gone = ids.length - messages.length
         return (
-          <div className="flex flex-col">
-            <p className="mb-2 text-xs text-muted-foreground">With {person.name}</p>
-            {messages.map((m) => (
-              <Bubble key={m.id} message={m} open={m.openIn} />
-            ))}
-          </div>
+          <>
+            {chatsIn(messages).map(([chat, messages]) => {
+              const { group, person } = messages[0]
+              return (
+                <div key={chat} className="flex flex-col">
+                  <p className="mb-2 text-xs text-muted-foreground">{group ? <>In <GroupLink id={group.id} className="hover:underline">{group.name}</GroupLink></> : `With ${person.name}`}</p>
+                  {messages.map((m) => (
+                    <Bubble key={m.id} message={m} from={group && !m.fromMe && <PersonLink id={m.person.id} className="hover:underline">{m.person.name}</PersonLink>} open={group ? null : m.openIn} />
+                  ))}
+                </div>
+              )
+            })}
+            {gone > 0 && <Note>{plural(gone, 'message')} {gone === 1 ? 'is' : 'are'} no longer here.</Note>}
+          </>
         )
       }}
     </Answer>

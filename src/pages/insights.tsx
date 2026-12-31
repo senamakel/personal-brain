@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
 
 const STATUSES = { open: 'Open', done: 'Done', dismissed: 'Dismissed' }
+/** The most the API returns at once */
+const MOST = 500
 const NONE: Record<string, string> = {
   open: 'Nothing open. The agents add insights as they work through your messages.',
   done: 'Nothing marked as done yet.',
@@ -19,9 +21,9 @@ export function Insights() {
   const scope = useBrain((s) => s.scope)
   const editProps = useBrain((s) => s.editProps)
   const asked = useRoute().params.get('status') ?? 'open'
-  const status = asked in STATUSES ? asked : 'open'
+  const status = Object.hasOwn(STATUSES, asked) ? asked : 'open'
   const query = useQuery<{ insights: Insight[] }>(
-    `query ($scope: String, $status: String) { insights(scope: $scope, status: $status, limit: 500) { ${INSIGHT} } }`,
+    `query ($scope: String, $status: String) { insights(scope: $scope, status: $status, limit: ${MOST}) { ${INSIGHT} } }`,
     { scope, status },
   )
   /** The last change, so it can be undone after its row has left the list */
@@ -53,6 +55,7 @@ export function Insights() {
                   {insights.map((i) => (
                     <InsightRow key={i.id} insight={i} onMoved={(insight, to) => setMoved({ insight, to })} />
                   ))}
+                  {insights.length === MOST && <li className="border-t border-white/[0.07] py-4"><Note>{`Only the first ${MOST} are shown here. Finish or dismiss some to see more.`}</Note></li>}
                 </ul>
               )}
             </Scroll>
