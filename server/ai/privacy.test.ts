@@ -1009,7 +1009,7 @@ test('the migration for Notion runs on a database that has all the others, and l
   expect(before.schema.length).toBeGreaterThan(20)
   openDb(path).close()
   const after = read()
-  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', '019_mcp.sql', '020_accounts.sql', '021_mcp_switch.sql', '024_work_kept.sql'])
+  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', ...readdirSync(MIGRATIONS).filter((f) => f >= '019' && f.endsWith('.sql')).sort()])
   expect(after.schema).toEqual(before.schema)
   expect(after.rows).toEqual(before.rows)
   // And once more changes nothing.
