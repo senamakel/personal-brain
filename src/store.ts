@@ -16,7 +16,6 @@ type BrainState = Network & {
   /** The source to show, or null for everything */
   scope: string | null
   notes: Note[]
-  loaded: boolean
   /** What is typed in the search at the top, and the messages it found */
   search: string
   hits: MessageHit[]
@@ -24,7 +23,8 @@ type BrainState = Network & {
   version: number
   error: string | null
   load: () => Promise<void>
-  loadGraph: () => Promise<void>
+  /** Everybody for the 3D view. Only once, because it is a lot, unless `again`. */
+  loadGraph: (again?: boolean) => Promise<void>
   retry: () => void
   setScope: (scope: string | null) => void
   // These resolve to whether it worked. If not, `error` says why.
@@ -81,10 +81,14 @@ export const useBrain = create<BrainState>()(
         if (on === 'PERSON') {
           set((s) => ({ tags: new Map(s.tags).set(id, tagsOf(props)) }))
           // Their "topic" may have changed, which moves them to another constellation.
-          const { topics } = (await gql<{ graph: { topics: Topic[] } }>(`{ graph { ${TOPICS} } }`)).graph
+          // The tags are saved by now, so if this fails it is not a failed edit.
+          const topics = await gql<{ graph: { topics: Topic[] } }>(`{ graph { ${TOPICS} } }`).then((d) => d.graph.topics, () => get().topics)
           if (JSON.stringify(topics) !== JSON.stringify(get().topics)) set({ topics })
         }
       }
+
+      /** Somebody opened the 3D view, so "Try again" is about it too. */
+      let graphWanted = false
 
       return {
         people: [],
@@ -95,21 +99,22 @@ export const useBrain = create<BrainState>()(
         scopes: [],
         scope: null,
         notes: [],
-        loaded: false,
         search: '',
         hits: [],
         version: 0,
         error: null,
 
         load: async () => {
+          const { version } = get()
           try {
             const { scopes, notes } = await gql<{ scopes: Scope[]; notes: Note[] }>(`{ scopes { name people } notes { ${NOTE} } }`)
+            // Asked before an edit and answered after it, so the edit may be missing.
+            if (version !== get().version) return await get().load()
             set((s) => ({
               scopes,
               notes,
               // The remembered source may be gone.
               scope: scopes.some((x) => x.name === s.scope) ? s.scope : null,
-              loaded: true,
               error: null,
             }))
           } catch (err) {
@@ -117,8 +122,9 @@ export const useBrain = create<BrainState>()(
           }
         },
 
-        loadGraph: async () => {
-          if (get().graphLoaded) return
+        loadGraph: async (again = false) => {
+          graphWanted = true
+          if (get().graphLoaded && !again) return
           try {
             const { graph } = await gql<{ graph: { people: (GraphPerson & { tags: string[] })[]; connections: Connection[]; topics: Topic[] } }>(
               `{ graph { people { id name: displayName company role source isMe tags messageCount lastMessageAt talkedTo meetingCount callCount lastContactAt } connections { source target } ${TOPICS} } }`,
@@ -140,6 +146,7 @@ export const useBrain = create<BrainState>()(
         retry: () => {
           set((s) => ({ error: null, version: s.version + 1 }))
           void get().load()
+          if (graphWanted && !get().graphLoaded) void get().loadGraph()
         },
 
         setScope: (scope) => {
@@ -154,7 +161,7 @@ export const useBrain = create<BrainState>()(
               // Tags in the same request, so a #private note never exists without its tag.
               { input: { kind, title }, props: tags.length ? { tags } : {} },
             )
-            set((s) => ({ notes: [...s.notes, addNote] }))
+            set((s) => ({ notes: [...s.notes.filter((n) => n.id !== addNote.id), addNote] }))
           }),
 
         updateNote: (id, input, addTags = []) =>
@@ -177,7 +184,7 @@ export const useBrain = create<BrainState>()(
         copyNote: (id, shared) =>
           write(async () => {
             const { copyNote } = await gql<{ copyNote: Note }>(`mutation ($id: ID!, $shared: Boolean) { copyNote(id: $id, shared: $shared) { ${NOTE} } }`, { id, shared })
-            set((s) => ({ notes: [...s.notes, copyNote] }))
+            set((s) => ({ notes: [...s.notes.filter((n) => n.id !== copyNote.id), copyNote] }))
           }),
 
         renamePerson: (id, name) =>
