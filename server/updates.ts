@@ -1,5 +1,5 @@
 /** The same as in package.json, which the containers don't see. A test compares them. */
-export const VERSION = '0.0.1'
+export const VERSION = '0.0.2'
 
 const REPO = 'tinyhumansai/superbrain'
 const HOUR = 3_600_000
