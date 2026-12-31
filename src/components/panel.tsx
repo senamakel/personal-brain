@@ -62,25 +62,29 @@ export function Dot({ kind }: { kind: string }) {
   )
 }
 
-/** Shows a query's answer, a placeholder until the first one, or what went wrong. */
-export function Answer<T>({ query, children, className }: { query: Query<T>; children: (data: T) => ReactNode; className?: string }) {
+function Failed({ children }: { children: ReactNode }) {
   const retry = useBrain((s) => s.retry)
+  return (
+    <div role="alert" className="flex flex-col items-start gap-3 border border-destructive/30 p-4 text-sm">
+      <p>{children}</p>
+      <Button variant="outline" size="sm" onClick={retry}>
+        <RotateCw className="text-again" /> Try again
+      </Button>
+    </div>
+  )
+}
+
+/** Shows a query's answer, a placeholder until the first one, or what went wrong. If only a refresh failed, both. */
+export function Answer<T>({ query, children, className }: { query: Query<T>; children: (data: T) => ReactNode; className?: string }) {
   if (query.data)
     return (
       // A quick answer never dims: the delay outlasts it.
       <div aria-busy={query.stale} className={cn('transition-opacity', query.stale && 'opacity-50 delay-200', className)}>
+        {query.error && <Failed>This may be out of date, because the last refresh failed. {query.error}</Failed>}
         {children(query.data)}
       </div>
     )
-  if (query.error)
-    return (
-      <div role="alert" className="flex flex-col items-start gap-3 border border-destructive/30 p-4 text-sm">
-        <p>This didn't load. {query.error}</p>
-        <Button variant="outline" size="sm" onClick={retry}>
-          <RotateCw className="text-again" /> Try again
-        </Button>
-      </div>
-    )
+  if (query.error) return <Failed>This didn't load. {query.error}</Failed>
   return (
     <div role="status" className="flex flex-col gap-2">
       <span className="sr-only">Loading</span>
