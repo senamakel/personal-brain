@@ -111,10 +111,10 @@ only then does each know your addresses in the other, and you don't become a con
 Every mail has an id made from its Message-ID, so importing again adds only what is new. `pnpm ingest:google` also writes `data/device/gmail-ids.txt`, with nothing but hashes and a part for each account,
 and `apple-mail` leaves out what is in it. So do Google first. `--clean` keeps that file.
 
+A contact is known by the first address or number. Somebody who only had a name and gets one stays the same person, unless two contacts have that name.
+
 A note from Keep is known by when it was made, and a file from Drive by its folder and name. So importing a newer export updates their text, and what you changed about them here stays. A file you renamed or
 moved in Drive comes in a second time, and what you deleted there stays here.
-
-A contact is known by the first address or number. Somebody who only had a name and gets one stays the same person, unless two contacts have that name.
 
 A mail that is already imported is never changed, also not when a newer version cleans it better.
 
