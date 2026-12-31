@@ -129,7 +129,7 @@ It never pushes; that is still up to you.
 Who the dashboard is for and why it looks the way it does is in `docs/design.md`: read it before you change a page.
 
 - Pages belong to seven places, in `src/lib/places.ts`. A new page is a tab of one of them. Old addresses keep working.
-- Colours come from the tokens in `src/index.css`: night blue surfaces, and `star` for where you are and the one main action of a page. No `white/…`, no greys and no hex values in components, except on the map, which is black.
+- Colours come from the tokens in `src/index.css`, which has three themes, so a colour you write out is wrong in two of them. `star` is for where you are and the one main action of a page. No `white/…`, no greys and no hex values in components, except on the map, which is black.
 - Corners: `rounded-md` for controls, `rounded-xl` for surfaces. Few boxes: a list lies on the page, a surface (`CARD`) is for a panel, a table or a form.
 - Compact. Spacing comes from Tailwind's scale, which `src/index.css` tightens on wide screens.
 - On a screen with room (`fit:`), a page's header and filters stay and the rest scrolls: put it in `Scroll`, and `FIT` on everything between the page and it (`src/components/panel.tsx`). A phone scrolls the whole page.

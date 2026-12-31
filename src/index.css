@@ -16,7 +16,7 @@
     --color-destructive: var(--destructive);
     /* What an icon does, see "Interface style" in AGENTS.md. */
     /* Where you are, and the one main action of a page. Orange, green and pink are only for needs, offers and plans. */
-    --color-star: #b9c4ff;
+    --color-star: var(--star);
     --color-remove: #ff6b78;
     --color-confirm: #00dc82;
     --color-edit: #3da5ff;
@@ -48,26 +48,57 @@
 :root {
     --bubble: #0a66d0;
     --radius: 0.5rem;
-    --background: #0e1330;
-    --foreground: #eceefb;
-    --card: #171d42;
-    --card-foreground: #eceefb;
-    --popover: #1b224c;
-    --popover-foreground: #eceefb;
-    --primary: #b9c4ff;
-    --primary-foreground: #0e1330;
-    --secondary: #262e5e;
-    --secondary-foreground: #eceefb;
-    --muted: #262e5e;
-    --muted-foreground: #a9b0d6;
-    --accent: #262e5e;
-    --accent-foreground: #eceefb;
+    /* The same in every theme */
     --destructive: #ff8a94;
-    --border: #2b3365;
-    --input: #454e87;
-    --ring: #b9c4ff;
     /* The map, a window into the night */
     --sky: #060606;
+    --card-foreground: var(--foreground);
+    --popover-foreground: var(--foreground);
+    --primary: var(--star);
+    --primary-foreground: var(--background);
+    --secondary: var(--muted);
+    --secondary-foreground: var(--foreground);
+    --accent: var(--muted);
+    --accent-foreground: var(--foreground);
+    --ring: var(--star);
+}
+
+/* The themes under Settings, Appearance: also list a new one in src/lib/appearance.ts. contrast.test.ts checks that each can be read. */
+:root, [data-theme="graphite"] {
+    --background: #1b1a19;
+    --card: #262422;
+    --popover: #2f2c2a;
+    --muted: #383431;
+    --border: #3a3734;
+    --input: #5f5a55;
+    --foreground: #f4f0ea;
+    --muted-foreground: #b8b0a6;
+    --star: #e8dcc8;
+    --received: #8f867b;
+}
+[data-theme="black"] {
+    --background: #0b0b0b;
+    --card: #171717;
+    --popover: #1f1f1f;
+    --muted: #2a2a2a;
+    --border: #2b2b2b;
+    --input: #4d4d4d;
+    --foreground: #f3f2ef;
+    --muted-foreground: #aaa8a3;
+    --star: #f1e2b8;
+    --received: #7d7b77;
+}
+[data-theme="plum"] {
+    --background: #17111d;
+    --card: #221a2b;
+    --popover: #2b2136;
+    --muted: #362a42;
+    --border: #3a2f46;
+    --input: #5e4f6e;
+    --foreground: #f3edf7;
+    --muted-foreground: #b9abc6;
+    --star: #e0c6f5;
+    --received: #89799a;
 }
 
 /* Compact where there is a mouse. Phones keep targets big enough for a thumb. */
@@ -88,7 +119,7 @@
   select, textarea {
     border-radius: var(--radius-md);
     }
-  /* The browser's own are a brownish grey on this blue. */
+  /* The browser's own are a grey that fits none of the themes. */
   input[type='checkbox'] {
     appearance: none;
     display: grid;

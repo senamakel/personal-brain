@@ -8,7 +8,7 @@ import { Switch } from '@/components/switch'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { gql } from '@/lib/api'
-import { BUBBLES, useAppearance, type Appearance } from '@/lib/appearance'
+import { BUBBLES, THEMES, useAppearance, type Appearance } from '@/lib/appearance'
 import { useQuery } from '@/lib/query'
 import { LOCAL_SERVICES, sameAddress, type ModelSetting, type ModelUse, type SettingKey, type Settings, type Tested } from '@/lib/settings'
 import { cn } from '@/lib/utils'
@@ -231,7 +231,7 @@ const LOOKS: { key: keyof Appearance; name: string; options: [string, string][] 
   { key: 'motion', name: 'Movement', options: [['on', 'On, unless your system asks for less'], ['off', 'Off']] },
 ]
 
-function Look() {
+export function Look() {
   const look = useAppearance()
   const change = useBrain((s) => s.change)
   const set = (part: Partial<Appearance>) => {
@@ -240,6 +240,23 @@ function Look() {
   }
   return (
     <Panel title="Appearance">
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium">Theme</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {Object.entries(THEMES).map(([id, name]) => (
+            <label key={id} className={cn('cursor-pointer rounded-lg border border-border p-2 text-xs hover:bg-star/5 has-focus-visible:outline-2 has-focus-visible:outline-ring', look.theme === id && 'border-star bg-star/10')}>
+              <input type="radio" name="theme" checked={look.theme === id} onChange={() => set({ theme: id as Appearance['theme'] })} className="sr-only" />
+              {/* Drawn in its own colours, whatever is chosen now. */}
+              <span aria-hidden data-theme={id} className="mb-2 flex h-14 flex-col justify-between rounded-md border border-[var(--border)] bg-[var(--background)] p-2">
+                <span className="h-1.5 w-2/3 rounded-full bg-[var(--foreground)]" />
+                <span className="h-1.5 w-full rounded-full bg-[var(--muted)]" />
+                <span className="h-2.5 w-1/3 rounded-sm bg-[var(--star)]" />
+              </span>
+              {name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">Your messages</legend>
         <div className="flex flex-wrap gap-2">
@@ -249,8 +266,8 @@ function Look() {
             </label>
           ))}
         </div>
-        <div aria-hidden className="flex flex-col gap-1.5 bg-background p-3 text-sm">
-          <p className="w-fit bg-star/10 px-3 py-2">Did you ever send that deck?</p>
+        <div aria-hidden className="flex flex-col gap-1.5 bg-background rounded-lg p-3 text-sm">
+          <p className="w-fit rounded-lg bg-star/10 px-3 py-2">Did you ever send that deck?</p>
           <p className="ml-auto w-fit rounded-lg bg-bubble px-3 py-2 text-white">On my way to it right now</p>
         </div>
       </fieldset>

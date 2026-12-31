@@ -43,8 +43,8 @@ The product's own picture is a galaxy in which people drift away from you as tim
 
 - **The orbit** (`src/components/orbit.tsx`) stands where other apps have initials in a square. You are the centre, and the person's dot is on a ring: the inner one for the last month, then half a year, three years, and the
   outermost for somebody you never wrote with. The dot has the colour of what they need, offer or plan. A list of people shows at a glance who is slipping away. It is always next to words that say the same.
-- **Night blue, not black.** `#0e1330` is the page, `#171d42` a surface, `#2b3365` a line, `#eceefb` text and `#a9b0d6` quieter text. The map stays black, like a window.
-- **Starlight** `#b9c4ff` marks where you are and the one main action of a page. Orange, green and pink are kept for needs, offers and plans, and red for what deletes.
+- **Three themes**, under Settings, Appearance: Warm graphite, which you get first, Black and Plum. Their colours are in `src/index.css`, and everything else follows from them. The map stays black in all, like a window.
+- **One accent**, `star` in the code (cream, starlight or lilac), marks where you are and the one main action of a page. Orange, green and pink are kept for needs, offers and plans, and red for what deletes.
 - **Onest** for everything. It has Cyrillic, Turkish and Vietnamese letters, because names do too. Headings are large and set in medium weight, and size does the work that boxes did before.
 - **Few boxes.** A list lies on the page with space between its rows. A surface is for something that floats or that you type in.
 - Corners are rounded a little: 6px for controls, 12px for surfaces. Orbits are the only circles, next to radio buttons and switches.

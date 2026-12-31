@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 
 /** What you wrote stands out; what you got is context. */
 export const SENT = '#4d8dff'
-export const RECEIVED = '#7681b5'
+export const RECEIVED = 'var(--received)'
 export const COST = '#b04dff'
 
 const HEIGHT = 200

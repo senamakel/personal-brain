@@ -7,6 +7,7 @@
 - Seven places in the menu instead of twelve pages, with tabs. On a phone the main ones are at the bottom. All links from before still work
 - A person opens with how long ago you talked, what they need and what you said. Tags and the AI switch come last, and the top always says whether AI may read them
 - The galaxy is now People, Map
+- Three themes under Settings, Appearance: Warm graphite, Black and Plum
 - An empty brain says what to do next, step by step
 - A Settings page: choose the AI service, a model for each kind of work from a list with prices, and test them. Keys and Notion and Slack tokens can be pasted there
 - Settings are kept in `~/.config/superbrain/config.json`, and `.env` still works
