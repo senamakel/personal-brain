@@ -121,7 +121,9 @@ curl -s http://127.0.0.1:4000/graphql -H 'content-type: application/json' -d '{"
 ```
 
 Every imported source is `active`, and nothing is `pending` in the stages you ran in full, except that new insights can leave a few
-documents for `embed`, and messages the model could not read stay pending in `extract`. Tell the user the totals and what was spent, and show them **Sources**, **Insights** and **Usage** in the dashboard.
+documents for `embed`. Tell the user the totals and what was spent, and show them **Sources**, **Insights** and **Usage** in the dashboard.
+
+Messages the model could not read also stay `pending`, in `extract`. They are tried again later by themselves.
 
 ## 5. Import again later
 
