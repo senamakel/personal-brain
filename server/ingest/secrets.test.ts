@@ -1,8 +1,12 @@
 // @vitest-environment node
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, test } from 'vitest'
-import { openDb } from '../db.ts'
+import { openDb, type Db } from '../db.ts'
 import { importBatch, runRules } from './pipeline.ts'
-import { scrub } from './scrub.ts'
+import { pack, scrub } from './scrub.ts'
 import { hideSecrets } from './secrets.ts'
 
 // Put together here, so that no scanner takes this file for a leak. All of them are made up.
@@ -27,6 +31,10 @@ test.each([
   // What people paste into Slack
   ['xoxd-' + 'abcdefghij%2Bklmnop%2F' + long + '%3D%3D', long], ['https://hooks.slack.com/triggers/' + 'T00000000/123/' + long, long], ['<https://share.1password.com/s#' + long + '|the login>', long],
   ['Authorization: Bearer ' + long, long], ['curl -s -u admin:letmein https://a.test', 'letmein'], ['user: ada\npass: hunter2!', 'hunter2'], ['*Login:* ada@orbit.test / `Tulip99!`', 'Tulip99'],
+  // Several words, quotes, and nothing in between
+  ['Password: correct horse battery staple', 'staple'], ['Passwort: blauer hund', 'hund'], ['password: "abc def ghi"', 'ghi'], ['password is: "blue sky 99"', '99'], ['the password is "blue sky 99", I think', 'sky'], ['Kennwort lautet „blauer Himmel“', 'Himmel'],
+  ['Password:\ncorrect horse battery staple\nBye', 'staple'], ['pw hunter2', 'hunter2'], ['password hunter2', 'hunter2'], ['login ada@x.test pw hunter2', 'hunter2'], ['wifi password Tulip!99 for you', 'Tulip'], ['pw 48213377', '48213377'],
+  ['https://user:pa/ss@h.test/x', 'ss@'], ['postgres://app:p@ss/w0rd@db.test/x', 'w0rd'],
 ])('hides the secret in %j', (text, secret) => {
   expect(hideSecrets(text)).not.toContain(secret)
   expect(hideSecrets(text)).toContain('[secret]')
@@ -35,6 +43,9 @@ test.each([
 
 test('keeps what is written around it', () => {
   expect(hideSecrets('Hi Ada, the wifi password is blue42horse, see you at 8')).toBe('Hi Ada, the wifi password is [secret] see you at 8')
+  expect(hideSecrets('password: "abc def ghi", see you')).toBe('password: "[secret]", see you')
+  expect(hideSecrets('Password: correct horse battery staple. See you at 8')).toBe('Password: [secret]. See you at 8')
+  expect(hideSecrets('https://user:pa/ss@h.test/x')).toBe('https://user:[secret]@h.test/x')
   expect(hideSecrets('https://a.test/x?token=abcdef&page=2')).toBe('https://a.test/x?token=[secret]&page=2')
 })
 
@@ -44,11 +55,13 @@ test.each([
   'tx hash: 0x' + hex, 'My address is 0x52908400098527886E0F7030069857D2E4169EE7', 'I will not be able to come because this is just a very long day and we have to work', 'iPhone15Pro', 'ok!!!', 'order 1234567890123456',
   'Meeting at 10:30 on 2026-12-30', 'https://a.test/watch?v=abcdefg123&t=10', 'a.berg+news@mail.test', 'code review at 4', '#Web3Summit2026!', 'password: ****', '[Sub](https://a.test/6)',
   'Login: Ada / Bruno', 'boarding pass: gate 12', 'pass: Ada and Bo both did', 'bearer of good news and responsibilities', 'user: ada, 12:30 works', 'We use share.1password.com for that', 'basic understanding of accounting', 'Account: Orbit / renewal in May',
+  'I use a password manager, LastPass or 1Password', 'my password LastPass made is long', 'the password 1Password made for me', 'password managers are great', 'Send the password ada@x.test asked for', 'the password is "wrong"', 'It said the password is "not long enough"',
+  'which password did you use in 2024?', 'password reset by Friday please', 'I changed the pw again', 'see https://a.test:8080/people/ada@x.test', 'https://a.test/@ada:x@b.test', 'version 2 of the password page', 'the passwords in chapter 3 are examples',
 ])('leaves %j alone', (text) => expect(hideSecrets(text)).toBe(text))
 
 test('is quick on long and hostile text', () => {
   const started = performance.now()
-  for (const piece of ['password ', 'a:', 'key=', '1, ', 'able ', 'A_', 'https://', '[1,', '4242 ', 'x'.repeat(9), 'pass: ', 'login: a/', 'curl -u ', 'bearer ']) hideSecrets(piece.repeat(20_000))
+  for (const piece of ['password ', 'a:', 'key=', '1, ', 'able ', 'A_', 'https://', '[1,', '4242 ', 'x'.repeat(9), 'pass: ', 'login: a/', 'curl -u ', 'bearer ', 'sk-', 'a-', 'password is "', 'password: a ', 'pw ', 'a://b:', '"', 'password: "a']) hideSecrets(piece.repeat(20_000))
   expect(performance.now() - started).toBeLessThan(4_000)
 })
 
@@ -119,6 +132,31 @@ test('scrubbing cleans what was stored before, everywhere, and finds nothing the
   expect(all.map((rows) => rows.length)).toEqual([1, 2, 1, 1, 1, 1, 2])
   expect(JSON.parse((all[0][0] as any).props)).toEqual({ wifi: 'password: [secret]', tags: ['a'] })
   expect(Object.values(scrub(db, false)).every((n) => n === 0)).toBe(true)
+})
+
+test('scrubbing leaves nothing in the file next to the database while something else has it open', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-'))
+  const path = join(dir, 'brain.db')
+  const db = new DatabaseSync(path)
+  // As outside of Docker, where this matters.
+  db.exec('PRAGMA journal_mode = WAL; CREATE VIRTUAL TABLE messages_fts USING fts5(body); CREATE VIRTUAL TABLE documents_fts USING fts5(body); CREATE TABLE t (body TEXT)')
+  db.exec("INSERT INTO t VALUES ('hunter2hunter2')")
+  const other = new DatabaseSync(path)
+  other.prepare('SELECT * FROM t').all()
+  db.exec("PRAGMA secure_delete = ON; UPDATE t SET body = '[secret]'")
+  const left = () => ['', '-wal'].map((end) => readFileSync(path + end).includes('hunter2hunter2'))
+  expect(left()).toContain(true)
+  expect(pack(db as Db)).toBe(true)
+  expect(left()).toEqual([false, false])
+  // One that is still reading an old version holds it back, and then we say so.
+  db.exec('PRAGMA busy_timeout = 0')
+  const reading = other.prepare('SELECT * FROM t').iterate()
+  reading.next()
+  db.exec("INSERT INTO t VALUES ('more')")
+  expect(pack(db as Db)).toBe(false)
+  other.close()
+  db.close()
+  rmSync(dir, { recursive: true })
 })
 
 test('a link found by the rules keeps the whole marker, so scrubbing again finds nothing', () => {

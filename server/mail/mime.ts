@@ -108,6 +108,12 @@ export function parseParams(header = '') {
   return { value: header.split(';', 1)[0].trim().toLowerCase(), params }
 }
 
+/** From the first bracket to the last. Not a regex: many open ones would make that slow. */
+function withoutComment(part: string) {
+  const [start, end] = [part.indexOf('('), part.lastIndexOf(')')]
+  return start >= 0 && end > start ? part.slice(0, start) + part.slice(end + 1) : part
+}
+
 /** "Ada <ada@x.example>, "Example, Bo" <bo@x.example>, team: cy@x.example;" */
 export function parseAddresses(header = ''): Address[] {
   const found: Address[] = []
@@ -120,7 +126,7 @@ export function parseAddresses(header = ''): Address[] {
     token = ''
     if (!part) return
     const inside = /<([^<>]*)>[^<>]*$/.exec(part)
-    const email = (inside ? inside[1] : part.replace(/\(.*\)/gs, '')).replace(/\s+/g, '').replace(/^mailto:/i, '').toLowerCase()
+    const email = (inside ? inside[1] : withoutComment(part)).replace(/\s+/g, '').replace(/^mailto:/i, '').toLowerCase()
     if (!/^[^@<>"(),;:]+@[^@<>"(),;:]+$|^"[^"]+"@[^@<>"(),;:]+$/.test(email)) return
     const raw = inside ? part.slice(0, inside.index) : /\(([^()]*)\)/.exec(part)?.[1]
     const name = raw && decodeWords(raw.trim().replace(/^"(.*)"$/s, '$1').replace(/\\(.)/g, '$1')).replace(/\s+/g, ' ').replace(/^['"\s]+|['"\s]+$/g, '')

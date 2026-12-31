@@ -54,7 +54,12 @@ function readIds(options: ReadOptions, contacts: Row[]) {
   }
   const lidsOf = new Map<string, string[]>()
   for (const [lid, phone] of phones) lidsOf.set(phone, [...(lidsOf.get(phone) ?? []), `lid:${lid}`])
-  return { toHandle, lidsOf, /** Digits alone can be an id or a phone number, and some ids look like one. */
+  /** A chat you left out can get another id once WhatsApp knows the number, or lose it again. */
+  const sameChats = (chats: Iterable<string>) => new Set([...chats].flatMap((id) => {
+    const number = id.startsWith('lid:') ? phones.get(id.slice(4)) : id
+    return [id, ...(number ? [number, ...(lidsOf.get(number) ?? [])] : [])]
+  }))
+  return { toHandle, lidsOf, sameChats, /** Digits alone can be an id or a phone number, and some ids look like one. */
     handlesOf: (digits: string) => [phones.get(digits), `lid:${digits}`, toPhone(`+${digits}`)].filter((h) => h !== undefined) }
 }
 type Ids = ReturnType<typeof readIds>
@@ -184,7 +189,7 @@ export const whatsapp: DeviceSource = {
       const skipped = {}
       // Read everything first, so that the counts in "skipped" are complete.
       const found = [...messages(db, ids, nameOf, skipped)]
-      const batch = toBatch({ app: 'WhatsApp', source: 'whatsapp', groups: 'known', names, skipped }, found, options)
+      const batch = toBatch({ app: 'WhatsApp', source: 'whatsapp', groups: 'known', names, skipped }, found, { ...options, without: options.without && ids.sameChats(options.without) })
       const mine = ownNumber(db, ids)
       if (mine) batch.accounts = [{ source: 'whatsapp', handle: mine }]
       for (const p of batch.people) {

@@ -56,6 +56,7 @@ function hasTracedReturn(mail: Mail) {
   return isMachine(path) || /=[\w.-]+\.\w+@/.test(path)
 }
 
+const ELSEWHERE = 'already in your Gmail export'
 const BULK = 'newsletter or bulk mail'
 const LIST = 'from a mailing list or group address (see --groups)'
 
@@ -100,6 +101,8 @@ type Found = {
   sentAt: Date
   text: string
   sensitive: boolean
+  /** Older versions kept less of its text. */
+  repair: boolean
   /** The address of the mailing list it came through. */
   list?: string
   /** Which of your accounts it was in, as `add` got it. */
@@ -168,6 +171,8 @@ export class Mailbox {
   readonly #lists = new Set<string>()
   readonly #authors = new Map<string, string>()
   readonly #elsewhere?: ReadonlySet<string>
+  /** Whom the mails went to that you sent and another export has. */
+  readonly #sentElsewhere: string[][] = []
   readonly skipped: Record<string, number> = {}
   /** Kinds of files, by the first half of their type. */
   readonly attachments: Record<string, number> = {}
@@ -193,10 +198,10 @@ export class Mailbox {
     const id = mailId(mail)
     if (this.#seen.has(id)) return this.#skip('the same mail again')
     this.#seen.add(id)
-    if (this.#elsewhere?.has(id)) return this.#skip('already in your Gmail export')
-    if (place.leftOut) return this.#skip({ spam: 'spam', trash: 'in the trash', draft: 'draft' }[place.leftOut])
+    const elsewhere = this.#elsewhere?.has(id) === true
+    if (place.leftOut) return this.#skip(elsewhere ? ELSEWHERE : { spam: 'spam', trash: 'in the trash', draft: 'draft' }[place.leftOut])
     const [from] = mail.addresses('from')
-    if (!from) return this.#skip('no readable sender')
+    if (!from) return this.#skip(elsewhere ? ELSEWHERE : 'no readable sender')
     if (!this.#addresses.has(account)) this.#addresses.set(account, { delivered: new Map(), sent: new Map() })
     const addresses = this.#addresses.get(account)!
     if (place.sent) {
@@ -210,6 +215,11 @@ export class Mailbox {
     this.#authors.set(id, canonical(from.email))
     const list = listOf(mail)
     if (list) this.#lists.add(list)
+    // Not taken in twice, but it still says which addresses are yours and whom you write to.
+    if (elsewhere) {
+      if (place.sent) this.#sentElsewhere.push([...mail.addresses('to'), ...mail.addresses('cc')].map((a) => canonical(a.email)))
+      return this.#skip(ELSEWHERE)
+    }
     const machine = machineMade(mail)
     if (machine) return this.#skip(machine)
     if (isMachine(from.email) && !place.sent) return this.#skip('from an address nobody reads (no-reply)')
@@ -245,7 +255,7 @@ export class Mailbox {
       id, from, to, direct: Math.min(direct.length, to.length), subject, opens: !parent && !IS_REPLY.test(subject),
       parent: parent && createHash('sha256').update(parent.slice(1, -1).replace(/\s+/g, '')).digest('base64url').slice(0, 24),
       sent: place.sent === true, sentAt, text: letter.text, doubt, list, account,
-      sensitive: isSensitiveMail(`${subject}\n${letter.text}`),
+      repair: letter.kept, sensitive: isSensitiveMail(`${subject}\n${letter.text}`),
     })
   }
 
@@ -283,6 +293,7 @@ export class Mailbox {
     const shapes = new Map<string, number>()
     const opened = new Map<string, number>()
     const answers = new Set<string>()
+    for (const to of this.#sentElsewhere) if (new Set(to).size <= MAX_PEOPLE) for (const a of to) if (!isMachine(a) && !this.#lists.has(a)) wroteTo.add(a)
     for (const m of this.#found) {
       if (mine(m)) {
         if (m.to.length <= MAX_PEOPLE) for (const a of m.to) if (!isMachine(a.email) && !this.#lists.has(canonical(a.email))) wroteTo.add(canonical(a.email))
@@ -380,7 +391,7 @@ export class Mailbox {
     for (const { m, id, others } of kept) {
       // Only what the mail itself says goes into its text, so that it is the same in every export.
       const head = [m.opens && m.subject ? `Subject: ${m.subject.slice(0, 300)}` : '', others ? `(also to ${others} ${others === 1 ? 'other person' : 'others'})` : ''].filter(Boolean).join('\n')
-      batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: [head, ends.get(m) ?? m.text].filter(Boolean).join('\n\n'), sentAt: m.sentAt.toISOString(), ...(used.length > 1 && { account: handles.get(m.account) }) })
+      batch.messages.push({ source, id: m.id, personId: id, fromMe: mine(m), body: [head, ends.get(m) ?? m.text].filter(Boolean).join('\n\n'), sentAt: m.sentAt.toISOString(), ...(m.repair && { repair: true }), ...(used.length > 1 && { account: handles.get(m.account) }) })
     }
     batch.chats = [...totals].map(([id, messages]) => ({ id, name: nameFor(id).name, group: false, messages }))
     batch.own = [...own]

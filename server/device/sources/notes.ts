@@ -4,7 +4,7 @@ import { skip } from '../../ingest/sources/types.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { isPrivateTag } from '../../props.ts'
 import { columnsOf, DeviceError, openCopy, requireColumns } from '../snapshot.ts'
-import { checkDates, emptyDeviceBatch, fromApple, type DeviceSource } from '../types.ts'
+import { checkDates, emptyDeviceBatch, fromApple, type Batch, type DeviceSource } from '../types.ts'
 
 const FILE = 'Library/Group Containers/group.com.apple.notes/NoteStore.sqlite'
 const TABLES = {
@@ -83,7 +83,7 @@ export const notes: DeviceSource = {
     }
   },
   read(options) {
-    const batch = emptyDeviceBatch()
+    const batch = { ...emptyDeviceBatch(), closed: [] as NonNullable<Batch['closed']> }
     const { db, close } = openCopy(join(options.home, FILE), options)
     try {
       requireColumns(db, 'Notes', TABLES)
@@ -107,8 +107,11 @@ export const notes: DeviceSource = {
       for (const n of rows) {
         const at = fromApple(n.created ?? n.modified ?? 0).toISOString()
         if (n.deleted || (n.folder !== null && trash.has(n.folder))) skip(batch, 'deleted note')
-        else if (n.locked) skip(batch, 'locked note')
-        else if (n.foreign) skip(batch, 'note shared with other people')
+        else if (n.locked || n.foreign) {
+          // It may have been open the last time.
+          batch.closed.push({ source: 'apple-notes', id: n.id })
+          skip(batch, n.locked ? 'locked note' : 'note shared with other people')
+        }
         else if (!n.data) skip(batch, 'note that is not on this Mac yet')
         else if (options.since && fromApple(n.modified ?? 0).toISOString() < options.since) skip(batch, 'older than --since')
         else {

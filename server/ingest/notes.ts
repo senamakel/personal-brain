@@ -25,9 +25,10 @@ export function importNotes(db: Db, notes: NoteIn[], accounts: Accounts) {
   const find = db.prepare("SELECT id, account_id AS account FROM notes WHERE scope = ? AND props ->> '$.imported_id' = ?")
   const add = db.prepare('INSERT INTO notes (scope, kind, title, body, done, props, created_at, ai_private, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
   const move = db.prepare('UPDATE notes SET account_id = ? WHERE id = ?')
-  // What you finished here stays finished. The app doesn't know about it.
-  const update = db.prepare('UPDATE notes SET title = ?1, body = ?2, done = max(done, ?4) WHERE id = ?3 AND (title <> ?1 OR body <> ?2 OR done < ?4)')
+  // What you finished here stays finished. The app doesn't know about it. What was finished there is opened again when it is there.
+  const update = db.prepare("UPDATE notes SET title = ?1, body = ?2, done = CASE WHEN ?4 THEN 1 WHEN props ->> '$.finished_in_app' THEN 0 ELSE done END WHERE id = ?3 AND (title <> ?1 OR body <> ?2 OR done < ?4 OR (NOT ?4 AND props ->> '$.finished_in_app'))")
   const setDue = db.prepare("UPDATE notes SET props = CASE WHEN ?1 IS NULL THEN json_remove(props, '$.due') ELSE json_set(props, '$.due', ?1) END WHERE id = ?2 AND props ->> '$.due' IS NOT ?1")
+  const inApp = db.prepare("UPDATE notes SET props = CASE WHEN ?1 THEN json_set(props, '$.finished_in_app', json('true')) ELSE json_remove(props, '$.finished_in_app') END WHERE id = ?2 AND (props ->> '$.finished_in_app' IS NOT NULL) <> ?1 AND (NOT ?1 OR NOT done)")
   const keep = db.prepare("UPDATE notes SET props = CASE WHEN ?1 IS NULL THEN json_remove(props, '$.kept_private') ELSE json_set(props, '$.kept_private', ?1) END WHERE id = ?2 AND props ->> '$.kept_private' IS NOT ?1")
   // Where it is in the other app. Things you added to the properties stay.
   const place = db.prepare("UPDATE notes SET props = json_patch(props, ?1) WHERE id = ?2 AND json_patch(props, ?1) <> props")
@@ -50,15 +51,21 @@ export function importNotes(db: Db, notes: NoteIn[], accounts: Accounts) {
     if (known) {
       if (n.editedAt) {
         const old = stored.get(known.id) as { edited: string | null; partial: number | null }
-        if ((old.edited && old.edited > n.editedAt) || (n.partial && !old.partial)) continue
+        if ((old.edited && old.edited > n.editedAt) || (n.partial && !old.partial)) {
+          // Its text is not taken over, but nothing is known better about whether a model may read it. Never the other way round.
+          if (!(old.edited && old.edited > n.editedAt) && (kept === 'app' || isPrivate({ title: n.title, body: n.body, props: { path: n.path } }))) keep.run('app', known.id)
+          continue
+        }
         place.run(JSON.stringify({ path: null, partial: null, ...more }), known.id)
       }
       // An old file says nothing new.
       if (kept !== 'unchecked') keep.run(kept, known.id)
+      if (done) inApp.run(1, known.id)
       update.run(n.title, n.body, known.id, done)
+      if (!done) inApp.run(0, known.id)
       if (n.kind === 'task') setDue.run(n.due ?? null, known.id)
     } else {
-      const props = { imported_id: externalId, ...(n.due && { due: n.due }), ...more, ...(kept && { kept_private: kept }) }
+      const props = { imported_id: externalId, ...(n.due && { due: n.due }), ...more, ...(kept && { kept_private: kept }), ...(done && { finished_in_app: true }) }
       id = Number(add.run(n.source, n.kind ?? 'note', n.title, n.body, done, JSON.stringify(props), n.createdAt, Number(isPrivate({ ...n, props })), account).lastInsertRowid)
       added++
     }
@@ -69,7 +76,20 @@ export function importNotes(db: Db, notes: NoteIn[], accounts: Accounts) {
 }
 
 /** Marks tasks as done that were finished or deleted in their app. Those that were never stored stay out. */
-export function finishTasks(db: Db, tasks: NonNullable<Batch['finished']>, accounts: Accounts) {
-  const finish = db.prepare("UPDATE notes SET done = 1 WHERE scope = ? AND props ->> '$.imported_id' = ? AND kind = 'task' AND NOT done")
-  for (const t of tasks) finish.run(t.source, accounts.idOf('notes', t, accounts.need(t)))
+export function finishTasks(db: Db, { finished = [], present = [] }: Pick<Batch, 'finished' | 'present'>, accounts: Accounts) {
+  const done = "UPDATE notes SET done = 1, props = json_set(props, '$.finished_in_app', json('true')) WHERE scope = ?1 AND kind = 'task' AND NOT done"
+  const finish = db.prepare(`${done} AND props ->> '$.imported_id' = ?2`)
+  for (const t of finished) finish.run(t.source, accounts.idOf('notes', t, accounts.need(t)))
+  const gone = db.prepare(`${done} AND account_id IS ?2 AND props ->> '$.imported_id' IS NOT NULL AND props ->> '$.imported_id' NOT IN (SELECT value FROM json_each(?3))`)
+  for (const p of present) {
+    const account = accounts.need(p)
+    // An app without any tasks looks the same as one that could not be read.
+    if (p.ids.length) gone.run(p.source, account, JSON.stringify(p.ids.map((id) => accounts.idOf('notes', { source: p.source, id }, account))))
+  }
+}
+
+/** Keeps notes away from AI that were locked or shared after they came in. When they are open again, the next import says so. */
+export function closeNotes(db: Db, notes: NonNullable<Batch['closed']>, accounts: Accounts) {
+  const close = db.prepare("UPDATE notes SET props = json_set(props, '$.kept_private', 'app') WHERE scope = ? AND props ->> '$.imported_id' = ? AND props ->> '$.kept_private' IS NOT 'app'")
+  for (const n of notes) close.run(n.source, accounts.idOf('notes', n, accounts.need(n)))
 }

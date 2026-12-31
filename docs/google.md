@@ -116,7 +116,8 @@ A contact is known by the first address or number. Somebody who only had a name 
 A note from Keep is known by when it was made, and a file from Drive by its folder and name. So importing a newer export updates their text, and what you changed about them here stays. A file you renamed or
 moved in Drive comes in a second time, and what you deleted there stays here.
 
-A mail that is already imported is never changed, also not when a newer version cleans it better.
+A mail that is already imported stays as it is, with one exception: versions before this one could cut off what somebody wrote after "Thanks!" or a line that sounded like a footer.
+Export and import again, and those mails get back what is missing. Only they are read again by a model, and only if you import without `--no-llm`.
 
 ## Limits
 

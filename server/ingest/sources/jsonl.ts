@@ -9,6 +9,8 @@ const REQUIRED = {
   note: ['source', 'id', 'title', 'createdAt'],
   event: ['source', 'id', 'kind', 'startsAt'],
   finished: ['source', 'id'],
+  closed: ['source', 'id'],
+  present: ['source'],
   complete: ['source', 'from'],
 } as const
 
@@ -22,9 +24,9 @@ const REQUIRED = {
  *   {"type":"event","source":"calendar","id":"e1","kind":"meeting","title":"Lunch","startsAt":"2026-01-01T12:00:00Z","people":[{"handle":"ada@orbit.example","counts":true}]}
  *   {"type":"account","source":"whatsapp","handle":"+491510000000","name":"Work"}
  * The last one says whose data of that source this is, and belongs in every file if you have several accounts there. With several in one
- * file, give each other line "account" with the handle. A note can have "kind": "task", "done" and "due", and also "editedAt", "url", "path", "partial", "mentions" and "private". "finished" and "complete" lines say what is over, see types.ts.
+ * file, give each other line "account" with the handle. A note can have "kind": "task", "done" and "due", and also "editedAt", "url", "path", "partial", "mentions" and "private". "finished", "present" and "complete" lines say what is over, and "closed" ones what no model may read any more, see types.ts.
  * In a group, personId is whoever wrote it, and left out with "fromMe": true. A person can also have "nameSource",
- * "phones", "emails" and "aliases" (other ids), and a message "replace": true and
+ * "phones", "emails" and "aliases" (other ids), and a message "replace": true or "repair": true and
  * for a reply "threadAt", when its thread started, see types.ts.
  */
 export const jsonl: Source = {
@@ -42,7 +44,7 @@ export const jsonl: Source = {
         throw fail('not valid JSON')
       }
       const required = REQUIRED[row?.type as keyof typeof REQUIRED]
-      if (!required) throw fail('"type" must be "person", "group", "message", "note", "event" or "account"')
+      if (!required) throw fail('"type" must be "person", "group", "message", "note", "event", "account", "finished", "present", "closed" or "complete"')
       for (const key of required)
         if (typeof row[key] !== 'string' || !row[key]) throw fail(`"${key}" must be a non-empty string`)
       if (row.account !== undefined && !(typeof row.account === 'string' && row.account)) throw fail('"account" must be a non-empty string')
@@ -73,6 +75,11 @@ export const jsonl: Source = {
         return at.toISOString()
       }
       if (row.type === 'finished') return void (batch.finished ??= []).push({ source: row.source, id: row.id, ...from })
+      if (row.type === 'closed') return void (batch.closed ??= []).push({ source: row.source, id: row.id, ...from })
+      if (row.type === 'present') {
+        if (!(Array.isArray(row.ids) && row.ids.every((v: unknown) => typeof v === 'string'))) throw fail('"ids" must be a list of strings')
+        return void (batch.present ??= []).push({ source: row.source, ids: row.ids, ...from })
+      }
       if (row.type === 'complete') return void (batch.complete ??= []).push({ source: row.source, from: date('from'), ...from })
       if (row.type === 'event') {
         const { source, id, kind, uid, title, allDay, repeats, others, people = [], fromMe, missed } = row
@@ -96,10 +103,10 @@ export const jsonl: Source = {
         if (mentions !== undefined && !(Array.isArray(mentions) && mentions.every((v: unknown) => typeof v === 'string'))) throw fail('"mentions" must be a list of strings')
         ;(batch.notes ??= []).push({ source, id, title, body: typeof body === 'string' ? body : '', createdAt: date('createdAt'), ...(row.editedAt !== undefined && { editedAt: date('editedAt') }), ...(url && { url }), ...(path && { path }), ...(partial === true && { partial }), ...(mentions?.length && { mentions }), ...(typeof row.private === 'boolean' && { private: row.private }), ...(kind === 'task' && { kind, done: done === true, ...(due && { due: date('due').slice(0, 10) }) }), ...from })
       } else {
-        const { source, id, personId = '', fromMe, body, replace, groupId, threadAt } = row
+        const { source, id, personId = '', fromMe, body, replace, repair, groupId, threadAt } = row
         if (typeof personId !== 'string' || (!personId && !(groupId && fromMe === true))) throw fail('"personId" must be a non-empty string')
         if (groupId !== undefined && !(typeof groupId === 'string' && groupId)) throw fail('"groupId" must be a non-empty string')
-        batch.messages.push({ source, id, personId, fromMe: fromMe === true, body, sentAt: date('sentAt'), ...(groupId && { groupId }), ...(threadAt !== undefined && { threadAt: date('threadAt') }), ...(replace === true && { replace }), ...from })
+        batch.messages.push({ source, id, personId, fromMe: fromMe === true, body, sentAt: date('sentAt'), ...(groupId && { groupId }), ...(threadAt !== undefined && { threadAt: date('threadAt') }), ...(replace === true && { replace }), ...(repair === true && { repair }), ...from })
       }
     })
     return batch

@@ -7,7 +7,7 @@ export const HIDDEN_SECRET = '[secret]'
 const KEYS = [
   /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g,
   /PuTTY-User-Key-File-\d[\s\S]*?(?:Private-MAC: ?\w+|$)/g,
-  /\b(?:sk|pk|rk|whsec|ops|key|sess|pat|napi|lsv2|gsk|xai|dckr_pat|dop_v1|doo_v1|sntrys|shp(?:at|ca|pa|ss)|sbp|re|tvly|phx|phc|figd|lin_api|secret|ntn|pul|r8|hf|nvapi|pplx|npm|glpat|gldt|glrt|vc[pkr]|fly|FlyV1|dp\.(?:pt|st)|EAAC?|AGE-SECRET-KEY-1)(?=[-_A-Za-z0-9]*\d)[-_][A-Za-z0-9_-]{16,}/g,
+  /\b(?:sk|pk|rk|whsec|ops|key|sess|pat|napi|lsv2|gsk|xai|dckr_pat|dop_v1|doo_v1|sntrys|shp(?:at|ca|pa|ss)|sbp|re|tvly|phx|phc|figd|lin_api|secret|ntn|pul|r8|hf|nvapi|pplx|npm|glpat|gldt|glrt|vc[pkr]|fly|FlyV1|dp\.(?:pt|st)|EAAC?|AGE-SECRET-KEY-1)(?=[-_A-Za-z0-9]{0,300}\d)[-_][A-Za-z0-9_-]{16,}/g,
   /\bAGE-SECRET-KEY-1[A-Z0-9]{20,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}/g,
   /\bxox[abcdeoprs]-[A-Za-z0-9%+/=-]{10,}|\bxapp-\d-[A-Za-z0-9-]{10,}/g,
@@ -42,6 +42,14 @@ const MARKS = String.raw`["'\x60*_]{0,3}`
 const LABELLED = new RegExp(String.raw`(${LABEL}[^\n:=]{0,40}?${MARKS}[ \t]*(?::|=>?|：)${MARKS}[ \t]*(?:\n[ \t]*)?${MARKS})([^\s"'\x60<>]{3,})`, 'giu')
 /** After "is" only what no sentence would go on with: "the password is wrong" stays. */
 const TOLD = new RegExp(String.raw`(${LABEL}[^\n.:=]{0,40}?(?:(?<!\p{L})(?:is|was|to|as|ist|lautet|es|est|é|è)(?!\p{L})|[ \t][-–—>]+|\n)[ \t]*${MARKS})([^\s"'\x60<>]{4,})`, 'giu')
+/** The same with quotes around it: then all of what is between them is the secret, also if it has spaces. */
+const QUOTED = new RegExp(String.raw`(${LABEL}[^\n:="'\x60“”„«]{0,40}?[*_]{0,3}(?:[ \t]*(?::|=>?|：)|(?<!\p{L})(?:is|was|to|as|ist|lautet|es|est|é|è)(?!\p{L}))[*_]{0,3}[ \t]*)(?:"([^"\n]{3,100})"|'([^'\n]{3,100})'|\x60([^\x60\n]{3,100})\x60|[“„]([^“”„\n]{3,100})[“”]|«([^»\n]{3,100})»)`, 'giu')
+/** Several words after a colon that end with the line or the sentence, such as "correct horse battery staple". */
+const PHRASE = new RegExp(String.raw`(${LABEL}[^\n:=]{0,40}?${MARKS}[ \t]*(?::|=>?|：)${MARKS}[ \t]*(?:\n[ \t]*)?${MARKS})([\p{L}\p{M}\p{N}'’-]{1,20}(?:[ \t]+[\p{L}\p{M}\p{N}'’-]{1,20}){1,11})(?=[ \t]*(?:[.,;!)*_\n]|$))`, 'giu')
+/** What a sentence has and a made-up phrase hardly. */
+const SENTENCE = /(?<!\p{L})(?:a|an|the|this|that|it|its|is|are|was|were|be|been|to|of|for|from|in|on|at|by|with|via|and|or|but|if|not|no|as|same|so|too|very|i|we|you|he|she|they|me|us|my|our|your|his|her|their|can|could|will|would|should|must|may|please|see|ask|use|need|needs|have|has|had|do|does|did|don['’]t|get|got|sent|send|reset|forgot|changed?|wrong|below|above|thanks|der|die|das|den|dem|ein|eine|ist|sind|und|oder|für|von|mit|im|in|auf|an|nicht|bitte|siehe|ich|du|wir|sie|el|la|los|las|un|una|es|en|de|por|para|con|no|le|les|une|est|et|ou|pour|avec|dans)(?!\p{L})/iu
+/** "pw hunter2", without anything in between. Only for what is called a password, because a key can have a version. */
+const BARE = new RegExp(String.raw`((?<!\p{L})(?:${PASSWORD})[ \t]+${MARKS})([^\s"'\x60<>]{4,})`, 'giu')
 /** API_KEY=..., also in a config file. */
 const VARIABLE = /(\b[A-Z][A-Z0-9_]{0,60}?(?:KEY|SECRET|TOKEN|PASS(?:WORD|WD)?|PWD|CREDENTIALS?|MNEMONIC)[A-Z0-9_]{0,60}["']?[ \t]*[=:][ \t]*["']?)([^\s"']{3,})/g
 const PIN = /((?<!\p{L})(?:pin|(?:door|gate|entry|alarm|safe|unlock|lock|access|garage) ?(?:code|pin|number))(?!\p{L})[^\n\d]{0,20})(\d(?:[ -]?\d){3,7})(?!\d)/giu
@@ -52,7 +60,9 @@ const CURL = /(\bcurl\b[^\n]{0,300}?[ \t](?:-u|--user)[ \t]+["']?[^\s:"']{1,60}:
 const SHORT = /((?:^|\n)[ \t>*•-]{0,5}pass[*_ \t]{0,3}[:=][*_ \t]{0,4}\x60?)([^\s"'\x60<>]{4,})/gi
 const LOGIN = /(\b(?:log-?in|account|user)[*_ \t]{0,3}:[*_ \t]{0,3}[^\s/|,]{2,60}[ \t]*[/|,][ \t]*\x60?)([^\s"'\x60<>]{4,})/gi
 /** https://name:password@host, and the parameters that let somebody in. */
-const IN_URL = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:)([^\s/@]+)(?=@)/gi
+const IN_URL = /(\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s/:@]{0,200}:)([^\s/@]+)(?=@)/gi
+/** A password with a slash or another @ in it. A number before the slash is a port. */
+const IN_URL_ODD = /(\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s/:@]{0,200}:)(?!\d{1,5}[/?#])(?!\[secret\]@)([^\s"'<>]{1,200}?)(?=@(?:[\w-]+\.)+[\w-]+(?![\w@-]))/gi
 const PARAMETER = /([?&#;](?:[\w-]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|signature|credential)|pwd|pass|sig|auth|code|otp|invite|jwt|sid|session(?:id)?)=)(?!\[secret\])([^\s&#"'<>)\]]{4,})/gi
 const PLACEHOLDER = /^(?:\[?secret\]?|\*+|x{3,}|\.{3,}|<.*|\$\{?\w+\}?,?|https?:\/\/\S*|none|null|undefined|true|false|string|your\S*|here\S*)[.,;)]*$/i
 
@@ -61,6 +71,12 @@ const kinds = (s: string) => [/\p{Ll}/u, /\p{Lu}/u, /\d/, /[^\p{L}\p{M}\d\s]/u].
 function lookedUp(value: string) {
   const bare = value.replace(/[.,;:!?)]+$/, '')
   return bare.length >= 4 && !/^\d{1,2}[:.]\d\d/.test(bare) && (/\p{L}/u.test(bare) && /\d/.test(bare) || /\p{Ll}\p{Lu}/u.test(bare) || /\p{L}[@#$%^&*!?=+~]+[\p{L}\d]/u.test(bare) || /^\d{4,}$/.test(bare) || /^[\p{L}\d]+[@#$%^&*+=~]$/u.test(value))
+}
+/** Stricter, for what only follows the word "password": "password LastPass" and "the password 1Password made" say nothing. */
+function mixed(value: string) {
+  const bare = value.replace(/[.,;:!?)]+$/, '')
+  if (/^1password|^[/~.\\]|^[^@]+@[\w-]+(?:\.[\w-]+)+$|^v?\d+(?:\.\d+)*$/iu.test(bare)) return /^\d{6,}$/.test(bare)
+  return bare.length >= 4 && ((/\p{L}/u.test(bare) && /\d/.test(bare)) || /\p{L}[@#$%^&*!?=+~]+[\p{L}\d]/u.test(bare))
 }
 /** Somebody answering "what is the password?" with nothing else. */
 function isBarePassword(line: string) {
@@ -124,18 +140,30 @@ function hideOnce(text: string) {
   if (text.length < 4) return text
   const hide = (_: string, before: string, value: string) => (PLACEHOLDER.test(value) ? before + value : before + HIDDEN_SECRET)
   const onlyLookedUp = (all: string, before: string, value: string) => (lookedUp(value) && !PLACEHOLDER.test(value) ? before + HIDDEN_SECRET : all)
+  const allOfThem = (all: string, before: string, value: string) => (SENTENCE.test(value) ? all : before + HIDDEN_SECRET)
+  const quoted = (all: string, before: string, ...found: (string | undefined)[]) => {
+    const value = found.slice(0, 5).find((v) => v !== undefined)!
+    // After a colon it is always one, after "is" only if it doesn't read like a sentence: "the password is "wrong"".
+    const given = /[:=：][*_ \t]*$/.test(before)
+    if (PLACEHOLDER.test(value) || (!given && !(lookedUp(value) || (/\s/.test(value) && !SENTENCE.test(value))))) return all
+    return before + all[before.length] + HIDDEN_SECRET + all.at(-1)
+  }
   let out = hidePhrases(text)
   for (const key of KEYS) out = out.replace(key, HIDDEN_SECRET)
   for (const key of [HEX_KEY, BASE58_KEY])
     out = out.replace(key, (found, at: number, all: string) => (PUBLIC_ID.test(all.slice(Math.max(0, at - 24), at)) || key === BASE58_KEY && !(/\d/.test(found) && /[a-z]/.test(found) && /[A-Z]/.test(found)) ? found : HIDDEN_SECRET))
   out = out
+    .replace(IN_URL_ODD, `$1${HIDDEN_SECRET}`)
     .replace(IN_URL, `$1${HIDDEN_SECRET}`)
     .replace(PARAMETER, `$1${HIDDEN_SECRET}`)
     .replace(HEADER, hide)
     .replace(CURL, hide)
+    .replace(QUOTED, quoted)
+    .replace(PHRASE, allOfThem)
     .replace(VARIABLE, hide)
     .replace(LABELLED, hide)
     .replace(TOLD, onlyLookedUp)
+    .replace(BARE, (all, before: string, value: string) => (mixed(value) && !PLACEHOLDER.test(value) ? before + HIDDEN_SECRET : all))
     .replace(SHORT, onlyLookedUp)
     .replace(LOGIN, onlyLookedUp)
     .replace(PIN, `$1${HIDDEN_SECRET}`)

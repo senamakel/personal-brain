@@ -87,6 +87,8 @@ export type MessageIn = FromAccount & {
   threadAt?: string
   /** If it is already stored with another text, replace that: the source knows about edits. */
   replace?: boolean
+  /** An older version of the reader cut this text short. If what is stored is only a part of it, replace that, and leave it alone otherwise. */
+  repair?: boolean
 }
 
 /** A meeting or a call. There is no text in it, so it is no message. The columns are explained in migrations/011_events.sql. */
@@ -124,6 +126,10 @@ export type Batch = {
   accounts?: AccountIn[]
   /** Ids of tasks that are finished or deleted. Those that are stored become done, the others stay out. */
   finished?: (FromAccount & { source: string; id: string })[]
+  /** Every task the app has, also those left out. An open one that is stored and not in here was deleted there, and becomes done. */
+  present?: (FromAccount & { source: string; ids: string[] })[]
+  /** Ids of notes and tasks that are locked by now, or shared with other people. Those that are stored are kept away from AI, the others stay out. */
+  closed?: (FromAccount & { source: string; id: string })[]
   /** This has every event of the source from that moment on, so what is stored after it and not in here was called off. */
   complete?: (FromAccount & { source: string; from: string })[]
   /** Messages left out on purpose, by reason. */

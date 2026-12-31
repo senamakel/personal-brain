@@ -7,7 +7,7 @@ type Chat = {
   id: number
   type: string
   name?: string | null
-  messages: { id: number; type: string; date_unixtime?: string; date: string; from_id?: string; text: string | Entity[] }[]
+  messages: { id: number; type: string; date_unixtime?: string; edited_unixtime?: string; date: string; from_id?: string; text: string | Entity[] }[]
 }
 
 /** Flattens Telegram's rich text, fencing code so the cleaner can strip it. */
@@ -44,7 +44,7 @@ export const telegram: Source = {
         continue
       }
       const them = `user${chat.id}`
-      batch.people.push({ source, id: them, name: chat.name || 'Deleted account' })
+      batch.people.push({ source, id: them, name: chat.name || 'Deleted account', ...(!chat.name && { nameSource: 'none' as const }) })
       for (const m of chat.messages) {
         const body = toText(m.text ?? '').trim()
         if (m.type !== 'message' || !body) {
@@ -59,6 +59,7 @@ export const telegram: Source = {
           fromMe: m.from_id !== them,
           body,
           sentAt: sentAt.toISOString(),
+          ...(m.edited_unixtime && { replace: true }),
         })
       }
     }
