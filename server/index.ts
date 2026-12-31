@@ -9,6 +9,7 @@ import { buildSchema } from './schema.ts'
 import { followSettings } from './settings.ts'
 import { flushTraces, startTracing } from './tracing.ts'
 import { recordUsage } from './usage-log.ts'
+import { keepRestoring } from './usage-restore.ts'
 
 // An exit, not a kill, so that the database lock is given back. The chat's last traces go out first.
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void flushTraces(2_000).finally(() => process.exit()))
@@ -40,6 +41,7 @@ const yogaForAi = createYoga({ schema: buildSchema(forAi(db)), graphqlEndpoint: 
 const chat = chatHandler(db)
 startTracing({ onArrived: (usage) => markChatTraced(db, usage) })
 recordUsage(db)
+void keepRestoring(db)
 
 // Loopback only: there is no auth, so don't expose this to the network. In Docker it has to listen
 // on the container's own network, and compose.yaml publishes it on loopback.

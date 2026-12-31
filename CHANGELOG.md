@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Usage, under Your data, takes the place of Cost and shows everything your AI did: each helper, each model on the internet or on this computer, how much, how long and what it cost, what was used the most, what went wrong, and every single request. It works without Langfuse and Docker, and keeps only numbers. Counting begins with this version, and what came before is one total
+- Usage, under Your data, takes the place of Cost and shows everything your AI did: each helper, each model on the internet or on this computer, how much, how long and what it cost, what was used the most, what went wrong, and every single request. It works without Langfuse and Docker, and keeps only numbers. Counting begins with this version. Earlier requests are copied from Langfuse once, if you had it running, and the rest is one total
 - Docs of the whole app in plain words, in the app under Docs and in [docs/app](docs/app/README.md). You can search them, and the question mark at the top opens the chapter about the page you are on
 - Everything is easier to understand. Each page says in one sentence how things are and what comes next, and what only experts need is folded away
 - Settings asks one question, where your AI should run, and leads you through it step by step. How the app looks has a tab of its own, and the keys for Notion and Slack are now under Sources

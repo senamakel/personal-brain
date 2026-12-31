@@ -59,6 +59,6 @@ You see an estimate before you switch on an app, and your coding agent tells you
 
 Only numbers: when, which model, how much, how long, about whom, and what kind of problem if there was one. Never what was asked or answered. It stays in your database, and is in your [backups](backups.md).
 
-Counting began with the version that brought this page. If you used Superbrain before, the bottom of the page has one total for the time before, because more wasn't kept then.
+Counting began with the version that brought this page. If you used Superbrain with Langfuse before, the requests from then are copied from there once, by themselves, a moment after the start. What was never kept is one total at the bottom of the page.
 
 **For experts** has the tokens and the speed. It also says whether Langfuse runs, an optional extra program on this computer that keeps the text of each request too.

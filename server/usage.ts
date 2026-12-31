@@ -90,9 +90,10 @@ const CACHE_MS = 10_000
 const MAX_ROWS = 1000
 
 /** Langfuse can't be reached, as opposed to refusing us. */
-class Down extends Error {}
+export class Down extends Error {}
 
-async function ask(config: LangfuseConfig, path: string, params: Record<string, string>): Promise<Row[]> {
+const ask = async (config: LangfuseConfig, path: string, params: Record<string, string>) => (await askPage(config, path, params)).data
+async function askPage(config: LangfuseConfig, path: string, params: Record<string, string>): Promise<{ data: Row[]; meta?: { cursor?: string | null } }> {
   const url = `${config.url}/api/public/v2/${path}?${new URLSearchParams(params)}`
   const res = await fetch(url, { headers: { authorization: basicAuth(config) }, signal: AbortSignal.timeout(8_000) }).catch(() => {
     throw new Down()
@@ -100,7 +101,20 @@ async function ask(config: LangfuseConfig, path: string, params: Record<string, 
   if (res.status >= 500) throw new Down()
   if (res.status === 401 || res.status === 403) throw new Error('Langfuse does not accept the keys in .env.langfuse.local.')
   if (!res.ok) throw new Error(`Langfuse answered with HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
-  return ((await res.json()) as { data: Row[] }).data
+  return (await res.json()) as { data: Row[]; meta?: { cursor?: string | null } }
+}
+
+/** Every model call that began before `before`, page by page and without its texts. */
+export async function* tracedCalls(config: LangfuseConfig, before: string): AsyncGenerator<Row[]> {
+  let cursor: string | null | undefined
+  do {
+    const { data, meta }: Awaited<ReturnType<typeof askPage>> = await askPage(config, 'observations', {
+      fromStartTime: EPOCH, toStartTime: before, limit: String(MAX_ROWS), fields: 'core,basic,time,model,usage,metadata',
+      filter: JSON.stringify([{ column: 'type', operator: '=', value: 'GENERATION', type: 'string' }]), ...(cursor && { cursor }),
+    })
+    yield data
+    cursor = data.length > 0 ? meta?.cursor : null
+  } while (cursor)
 }
 
 const tag = (tags: string[], name: string) => tags.find((t) => t.startsWith(`${name}:`))?.slice(name.length + 1) ?? 'unknown'
