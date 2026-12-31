@@ -118,8 +118,8 @@ If it stops partway, `pnpm ingest` continues.
 
 ### See what is in there
 
-If the key, the credit or the model is wrong, stage 3 stops at once, and the next run goes on from there. If the model refuses a chat or gives no usable
-answer, that chat is cut in halves until everything else in it is read. What is left counts as failed. A run tries it again after a day, then after a week,
+If the key, the credit or the model is wrong, stage 3 stops at once, and the next run goes on from there. If the model refuses a chat, it is
+cut in halves until everything else in it is read. Without a usable answer, which costs money too, it is only cut twice. What is left counts as failed and stays pending. A run tries it again after a day, then after a week,
 and after that only if the message is edited or you change `LLM_MODEL`. The cost it prints includes answers that could not be used.
 
 The **Sources** page lists everything that has been imported: how many people, messages, notes, facts and insights each source
