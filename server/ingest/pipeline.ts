@@ -10,7 +10,7 @@ import { hideSecrets } from './secrets.ts'
 import { isSensitiveIn } from './sensitive.ts'
 import { importAccounts, type AccountOptions } from './accounts.ts'
 import { byHandle, importEvents } from './events.ts'
-import { finishTasks, importNotes } from './notes.ts'
+import { closeNotes, finishTasks, importNotes } from './notes.ts'
 import { peopleWriter } from './people.ts'
 import type { Batch } from './sources/types.ts'
 
@@ -31,6 +31,21 @@ export const withoutSecrets = <B extends Batch>(batch: B): B => ({
   ...(batch.notes && { notes: batch.notes.map((n) => ({ ...n, title: hideSecrets(n.title), body: hideSecrets(n.body), ...(n.path && { path: hideSecrets(n.path) }), ...(n.url && { url: hideSecrets(n.url) }) })) }),
   ...(batch.events && { events: batch.events.map((e) => ({ ...e, ...(e.title && { title: hideSecrets(e.title) }), people: e.people.map((p) => ({ ...p, ...(p.name && { name: hideSecrets(p.name) }) })) })) }),
 })
+
+/** Their exports have no message ids, so the reader makes one from the text and the names, and that is another one after somebody changed theirs. */
+const ID_FROM_TEXT = ['linkedin']
+/** An address book has the whole card, so what is not on it any more is no longer theirs. The other sources only know how they met somebody. */
+const WHOLE_CARDS = ['contacts', 'google-contacts']
+
+/** Whether a stored text is what an older reader left of this one: the same lines in the same order, with some missing. */
+export function isPartOf(stored: string, whole: string) {
+  // Links used to be cut in another way.
+  const lines = (text: string) => text.split('\n').map((l) => l.replace(/https?:\/\/\S+/g, 'link').replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const [part, all] = [lines(hideSecrets(stored)), lines(whole)]
+  let found = 0
+  for (const line of all) if (line === part[found]) found++
+  return found === part.length && part.length < all.length
+}
 
 /** What is new of one source and one account. The account is null if a reader brought in something that belongs to none. */
 export type Added = { source: string; account: number | null; people: number; messages: number; notes: number; events: number }
@@ -70,6 +85,14 @@ export function importBatch(db: Db, original: Batch, options: AccountOptions = {
     const edit = db.prepare(`
       UPDATE messages SET body = ?1, clean_body = NULL, extracted_at = NULL WHERE channel = ?2 AND external_id = ?3 AND body <> ?1 RETURNING id`)
     const forget = db.prepare('DELETE FROM facts WHERE message_id = ?')
+    const storedText = db.prepare('SELECT id, body FROM messages WHERE channel = ? AND external_id = ?')
+    // Only a secret less in it than before: cleaned again, but no model has to read it again.
+    const hide = db.prepare('UPDATE messages SET body = ?, clean_version = 0 WHERE id = ?')
+    const sameMoment = db.prepare('SELECT external_id AS id, body FROM messages WHERE channel = ? AND person_id = ? AND from_me = ? AND sent_at = ? AND id <= ?')
+    const dropContacts = db.prepare(`
+      DELETE FROM facts WHERE person_id = ?1 AND kind = ?2 AND origin = 'rule' AND message_id IS NULL AND lower(value) NOT IN (SELECT lower(value) FROM json_each(?3)) RETURNING value`)
+    const inOtherAccounts = db.prepare('SELECT 1 FROM person_accounts WHERE person_id = ? AND account_id IS NOT ?')
+    const mainEmail = db.prepare('UPDATE people SET email = ?1 WHERE id = ?2 AND lower(email) = lower(?3)')
 
     const me = storePerson({ source: 'manual', id: 'me', name: 'Me' })
     const touched = new Set<number>()
@@ -79,6 +102,10 @@ export function importBatch(db: Db, original: Batch, options: AccountOptions = {
       const id = storePerson(p)
       touched.add(id)
       link(id, accounts.of(p))
+      if (WHOLE_CARDS.includes(p.source) && p.phones && p.emails && !inOtherAccounts.get(id, accounts.of(p) ?? null)) {
+        dropContacts.all(id, 'phone', JSON.stringify(p.phones))
+        for (const { value } of dropContacts.all(id, 'email', JSON.stringify(p.emails)) as { value: string }[]) mainEmail.run(p.emails[0] ?? null, id, value)
+      }
       for (const phone of p.phones ?? []) addContact.run(id, 'phone', phone)
       for (const email of p.emails ?? []) addContact.run(id, 'email', email)
     }
@@ -102,15 +129,27 @@ export function importBatch(db: Db, original: Batch, options: AccountOptions = {
       if (!person) throw new Error(`Message ${m.id} refers to unknown ${m.source} person ${m.personId}`)
       touched.add(person.id)
       if (person.id !== me) link(person.id, account)
-      const externalId = accounts.idOf('messages', m, account, m.sentAt, m.body)
+      let externalId = accounts.idOf('messages', m, account, m.sentAt, m.body)
+      if (ID_FROM_TEXT.includes(m.source) && !storedText.get(m.source, externalId)) {
+        const same = (sameMoment.all(m.source, person.id, m.fromMe ? 1 : 0, m.sentAt, lastMessage) as { id: string; body: string }[]).find((s) => s.body === m.body || hideSecrets(s.body) === m.body)
+        if (same) externalId = same.id
+      }
       insertMessage.run(person.id, m.source, externalId, m.fromMe ? 1 : 0, m.body, m.sentAt, group, m.threadAt ?? null, account)
       if (accounts.claimed.has(m.source) && accounts.follows(m.source, (accountOf.get(m.source, externalId) as { account: number | null }).account)) moveMessage.run(account, m.source, externalId)
-      if (!m.replace) continue
+      if (!m.replace && !m.repair) continue
+      const old = storedText.get(m.source, externalId) as { id: number; body: string }
+      if (old.body === m.body) continue
+      if (hideSecrets(old.body) === m.body) {
+        hide.run(m.body, old.id)
+        continue
+      }
+      if (!m.replace && !isPartOf(old.body, m.body)) continue
       const edited = edit.get(m.body, m.source, externalId) as { id: number } | undefined
       if (edited) forget.run(edited.id)
     }
     const notes = importNotes(db, batch.notes ?? [], accounts)
-    finishTasks(db, batch.finished ?? [], accounts)
+    finishTasks(db, batch, accounts)
+    closeNotes(db, batch.closed ?? [], accounts)
     const { touched: met, ...events } = importEvents(db, batch, accounts)
     // Rows that moved to the account they are really from leave people behind in the one that had them all.
     for (const account of accounts.claimed.values())
