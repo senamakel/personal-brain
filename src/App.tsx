@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { ChatPage } from '@/chat/panel'
+import { Boundary } from '@/components/boundary'
 import { GroupDrawer } from '@/components/group-drawer'
 import { PersonDrawer } from '@/components/person-drawer'
 import { PAGES, Shell } from '@/components/shell'
@@ -39,7 +40,9 @@ export default function App() {
   return (
     <>
       <Shell current={page.path}>
-        <View />
+        <Boundary key={page.path}>
+          <View />
+        </Boundary>
       </Shell>
       <PersonDrawer id={params.get('person')} />
       <GroupDrawer id={params.has('person') ? null : params.get('group')} />

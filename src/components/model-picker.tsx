@@ -7,7 +7,11 @@ import { matchModels, priceOf, type ModelChoice, type ModelUse } from '@/lib/set
 import { cn } from '@/lib/utils'
 
 const CHOICES = 'query ($use: ModelUse!) { modelChoices(use: $use) { id name input output context hosts { id name } tip } }'
-export const useChoices = (use: ModelUse, service: string) => useQuery<{ modelChoices: ModelChoice[] }>(CHOICES + ` # ${service}`, { use }, undefined, true)
+export function useChoices(use: ModelUse, service: string) {
+  const query = useQuery<{ modelChoices: ModelChoice[] }>(CHOICES + ` # ${service}`, { use }, undefined, true)
+  // Until the new list is here, there is none: the models of another service can't be chosen.
+  return query.stale ? { ...query, data: null, error: null } : query
+}
 
 type Option = { id: string | null; title: string; detail: string; tip?: string | null }
 

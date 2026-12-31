@@ -201,7 +201,7 @@ const EVERYTHING = `{ people { name role company email notes tags props facts { 
   scopes { name } searchMessages(query: "zebrafish") { body } more: searchMessages(query: "walrus") { body } notes { title body } tags { name } z: person(id: 4) { name markdown } w: person(id: 5) { name markdown } ada: person(id: 2) { markdown }
   stats { people } chats { title } groups { groups { name messageCount members { name } messages { body } } } p: people { displayName groups { name } groupMessages { body } groupMessageCount meetingCount callCount lastContactAt nextMeetingAt events { title at people { name } } }
   events { id title at source invited people { name } } importedNotes { total sources { name count } notes { title body } } n: note(id: 50) { title body } r: note(id: 51) { title } page: note(id: 52) { title body excerpt props people { name } } hidden: note(id: 53) { title body } text: note(id: 54) { title body } later: note(id: 55) { title body } app: note(id: 56) { title body }
-  mentions: people { mentionedIn { title body excerpt props people { name } } } own: notes { excerpt people { name } } graph { connections { strength } people { lastContactAt meetingCount } } }`
+  mentions: people { mentionedIn { title body excerpt props people { name } } } own: notes { excerpt people { name } } byId: messagesById(ids: [1, 2, 4, 6, 9, 10, 11]) { body person { name } group { name } } graph { connections { strength } people { lastContactAt meetingCount } } }`
 async function askApi(query: string) {
   const yoga = createYoga({ schema: buildSchema(forAi(db)), logging: false })
   const body = await (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) })).json()
@@ -499,6 +499,79 @@ test('unmarking makes everything eligible again', async () => {
   expect(db.prepare("SELECT props ->> '$.tags' AS tags FROM people WHERE id = ?").get(ZOE)).toEqual({ tags: '["x"]' })
   enqueueFor(db, ZOE, 'need')
   expect(countJobs(db).queued).toBeGreaterThan(0)
+})
+
+/** As the dashboard asks it. */
+async function askDashboard(query: string, variables: object = {}) {
+  const yoga = createYoga({ schema: buildSchema(db, { dashboard: true }), logging: false })
+  return (await yoga.fetch('http://x/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) })).json()
+}
+const SET = 'mutation ($people: [ID!]!, $on: Boolean!, $tags: [PersonTagsInput!]) { setAiPrivate(people: $people, private: $on, tags: $tags) { changed people { id } tags { person tags } } }'
+async function setInDashboard(people: number[], on: boolean, tags?: object[]) {
+  const { data, errors } = await askDashboard(SET, { people, on, tags })
+  expect(errors).toBeUndefined()
+  return { ...data.setAiPrivate, people: data.setAiPrivate.people.map((p: { id: string }) => Number(p.id)) } as { changed: number; people: number[]; tags: { person: string; tags: string[] }[] }
+}
+const whoIsPrivate = () => db.prepare('SELECT id, ai_private AS private, props ->> \'$.tags\' AS tags FROM people ORDER BY id').all()
+
+test('undoing "Keep away from AI" leaves those alone who were private before', async () => {
+  setProps(db, 'PERSON', ZOE, { tags: ['private', 'x'] })
+  const before = whoIsPrivate()
+  const done = await setInDashboard([ADA, BEN, ZOE], true)
+  expect(done).toEqual({ changed: 2, people: [ADA, BEN], tags: [] })
+  await setInDashboard(done.people, false, done.tags)
+  expect(whoIsPrivate()).toEqual(before)
+})
+
+test('undoing "Let AI read" makes only those private again who were, with their tags in the same order', async () => {
+  setProps(db, 'PERSON', ZOE, { tags: ['a', 'private', 'private/family', 'x'] })
+  setPrivate(db, [WALTER], true)
+  const before = whoIsPrivate()
+  const done = await setInDashboard([ADA, ZOE, WALTER], false)
+  expect(done.people).toEqual([WALTER, ZOE])
+  expect(done.tags).toEqual([{ person: String(ZOE), tags: ['a', 'private', 'private/family', 'x'] }])
+  expect(count('people WHERE ai_private')).toBe(0)
+  await setInDashboard(done.people, true, done.tags)
+  expect(whoIsPrivate()).toEqual(before)
+})
+
+test('an undo keeps what the user did in between', async () => {
+  const kept = await setInDashboard([ADA, BEN], true)
+  // Tagged by hand after it, which is a decision of its own.
+  setProps(db, 'PERSON', BEN, { tags: ['private'] })
+  await setInDashboard(kept.people, false, kept.tags)
+  expect(db.prepare('SELECT id FROM people WHERE ai_private').all()).toEqual([{ id: BEN }])
+
+  const opened = await setInDashboard([BEN], false)
+  setProps(db, 'PERSON', BEN, { tags: ['new'] })
+  await setInDashboard(opened.people, true, opened.tags)
+  expect(whoIsPrivate()).toContainEqual({ id: BEN, private: 1, tags: '["new","private"]' })
+})
+
+test('tags to put back can not be used to change anybody else, or to open somebody', async () => {
+  setPrivate(db, [ZOE], true)
+  await setInDashboard([ADA], true, [{ person: BEN, tags: ['private', 'planted'] }, { person: ADA, tags: ['private'] }])
+  expect(whoIsPrivate()).toEqual([
+    { id: 1, private: 0, tags: null }, { id: ADA, private: 1, tags: '["private"]' }, { id: BEN, private: 0, tags: null },
+    { id: ZOE, private: 1, tags: '["zebrafish-friends"]' }, { id: WALTER, private: 0, tags: '["walrus-friends"]' },
+  ])
+})
+
+test('messages can be asked for by id, oldest first, also those from groups', async () => {
+  const { data } = await askDashboard('{ messagesById(ids: [10, 3, 1, 1, 999]) { id fromMe person { name } group { name } } }')
+  expect(data.messagesById).toEqual([
+    { id: '10', fromMe: false, person: { name: 'Ada Berg' }, group: { name: 'Design club of Zoe Zebrafish' } },
+    { id: '1', fromMe: false, person: { name: 'Ada Berg' }, group: null },
+    { id: '3', fromMe: true, person: { name: 'Ben Okoye' }, group: null },
+  ])
+  hide()
+  expect(JSON.parse(await askApi('{ messagesById(ids: [1, 4, 6, 9, 10, 11]) { id } }')).data.messagesById).toEqual([{ id: '10' }, { id: '1' }])
+})
+
+test('a note that was found says which one it is', async () => {
+  buildDocuments(db)
+  const { data } = await askDashboard('{ search(query: "quokka", kinds: [NOTE]) { scope noteId } }')
+  expect(data.search).toEqual([{ scope: 'reminders', noteId: '51' }])
 })
 
 test('the tag #private does the same as the switch, and nobody can hide the user from themselves', () => {

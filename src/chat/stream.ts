@@ -14,6 +14,8 @@ export type Message = {
   status: Status
   note: string | null
   cost: number | null
+  /** For a question the server doesn't have: the id from which on it was to replace the earlier ones, which are still stored. */
+  replaces?: number | null
 }
 export type StreamEvent =
   | { type: 'start'; chatId: number; title: string; questionId: number; answerId: number }

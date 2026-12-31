@@ -30,6 +30,8 @@ export const documentTypes = /* GraphQL */ `
     "Null for a group"
     person: Person
     group: Group
+    "The note it is, for one of kind NOTE"
+    noteId: ID
     "The messages it was made from"
     messageIds: [ID!]!
     firstAt: String

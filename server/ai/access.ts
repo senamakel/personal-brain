@@ -40,20 +40,48 @@ export function sameElsewhere(db: Db, ids: (number | string)[]): Same[] {
     .all(JSON.stringify(ids)) as Same[]
 }
 
-/** Keeps people away from every model, or lets them back in. Call it in a transaction. The triggers do the deleting. Returns how many changed. */
-export function setPrivate(db: Db, ids: (number | string)[], on: boolean) {
-  const { changes } = db
-    .prepare(`UPDATE people AS p SET ai_private = ?1 WHERE ai_private <> ?1 AND ${NOT_ME} AND id IN (SELECT value FROM json_each(?2))`)
-    .run(Number(on), JSON.stringify(ids))
+type Tagged = { person: number; tags: string[] }
+const taggedPrivate = (db: Db, ids: (number | string)[]): Tagged[] =>
+  (db.prepare("SELECT id, props FROM people WHERE id IN (SELECT value FROM json_each(?)) AND props LIKE '%private%' ORDER BY id").all(JSON.stringify(ids)) as { id: number; props: string }[])
+    .map(({ id, props }) => ({ person: id, tags: tagsOf(parseProps(props)) }))
+    .filter(({ tags }) => tags.some(isPrivateTag))
+
+/**
+ * Keeps people away from every model, or lets them back in. Call it in a transaction. The triggers do the deleting.
+ * Returns who changed, and the earlier tags of those who lost a #private: together that is what undoPrivacy needs.
+ */
+export function changePrivacy(db: Db, ids: (number | string)[], on: boolean) {
+  const changed = db
+    .prepare(`UPDATE people AS p SET ai_private = ?1 WHERE ai_private <> ?1 AND ${NOT_ME} AND id IN (SELECT value FROM json_each(?2)) RETURNING id`)
+    .all(Number(on), JSON.stringify(ids))
+    .map((p) => Number(p.id))
+  // The tag says the same, so it can't stay on somebody the models may read.
+  const tags = on ? [] : taggedPrivate(db, ids)
+  for (const { person, tags: all } of tags) setProps(db, 'PERSON', person, { tags: all.filter((t) => !isPrivateTag(t)) })
+  return { people: [...new Set([...changed, ...tags.map((t) => t.person)])], tags }
+}
+/** The same, if only the number of people matters. */
+export const setPrivate = (db: Db, ids: (number | string)[], on: boolean) => changePrivacy(db, ids, on).people.length
+
+/**
+ * Takes a change of these people back: `on` is what they were before it, and `before` the tags it took off. What the user
+ * did since then stays, so somebody tagged #private in between is not opened.
+ */
+export function undoPrivacy(db: Db, ids: (number | string)[], on: boolean, before: { person: number | string; tags: string[] }[]) {
   if (!on) {
-    // The tag says the same, so it can't stay on somebody the models may read.
-    const tagged = db.prepare("SELECT id, props FROM people WHERE id IN (SELECT value FROM json_each(?)) AND props LIKE '%private%'").all(JSON.stringify(ids)) as { id: number; props: string }[]
-    for (const { id, props } of tagged) {
-      const tags = tagsOf(parseProps(props))
-      if (tags.some(isPrivateTag)) setProps(db, 'PERSON', id, { tags: tags.filter((t) => !isPrivateTag(t)) })
-    }
+    const since = new Set(taggedPrivate(db, ids).map((t) => t.person))
+    return changePrivacy(db, ids.filter((id) => !since.has(Number(id))), false)
   }
-  return Number(changes)
+  const result = changePrivacy(db, ids, true)
+  const people = new Set(ids.map(Number))
+  for (const { person, tags } of before.filter((t) => people.has(Number(t.person)))) {
+    const row = db.prepare('SELECT props FROM people WHERE id = ?').get(person) as { props: string } | undefined
+    if (!row) continue
+    const now = tagsOf(parseProps(row.props))
+    const same = JSON.stringify(now) === JSON.stringify(tags.filter((t) => !isPrivateTag(t)))
+    setProps(db, 'PERSON', person, { tags: same ? tags : [...now, ...tags.filter(isPrivateTag)] })
+  }
+  return result
 }
 
 /** Somebody new who is probably a person you keep private is private too: from another source, or with a new id from the same one. */

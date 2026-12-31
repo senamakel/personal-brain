@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
+import { Boundary } from '@/components/boundary'
 import { ActivityChart, KindBars } from '@/components/charts'
 import { People, Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
@@ -13,6 +14,7 @@ import { useQuery } from '@/lib/query'
 import { hrefTo, useRoute } from '@/lib/router'
 import { SIGNAL_KINDS, SIGNALS } from '@/lib/signals'
 import { cn } from '@/lib/utils'
+import { useAppearance } from '@/lib/appearance'
 import { useBrain } from '@/store'
 
 const Galaxy = lazy(() => import('@/components/galaxy'))
@@ -29,15 +31,8 @@ const QUERY = `query ($scope: String) {
   events(scope: $scope, upcoming: true, limit: 5) { ${EVENT} }
 }`
 
-/** Keeps the rest of the page usable if the 3D view can't start (no WebGL). */
-class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
-  static getDerivedStateFromError = () => ({ failed: true })
-  render() {
-    if (!this.state.failed) return this.props.children
-    return <p className="absolute right-5 bottom-5 text-sm text-muted-foreground">The 3D view needs WebGL, which this browser has turned off.</p>
-  }
-}
+/** Instead of the 3D view if it can't start. The rest of the page stays usable. */
+const NoScene = () => <p className="absolute right-5 bottom-5 text-sm text-muted-foreground">The 3D view needs WebGL, which this browser has turned off.</p>
 
 const NO_NOTES: NameCount[] = []
 const NO_LEADS: Lead[] = []
@@ -52,6 +47,8 @@ export function Overview() {
   const scope = useBrain((s) => s.scope)
   const loadGraph = useBrain((s) => s.loadGraph)
   const graphLoaded = useBrain((s) => s.graphLoaded)
+  // A scene is made moving or still, so changing that makes a new one.
+  const motion = useAppearance((s) => s.motion)
   const query = useQuery<Data>(QUERY, { scope })
   const { data } = query
   // The camera flies up close to them, right behind the number.
@@ -61,6 +58,12 @@ export function Overview() {
   const intros = useMemo(() => (data?.matches ?? []).flatMap(({ people: [a, b, ...more] }) => (b && !more.length ? [{ a: a.id, b: b.id }] : [])), [data])
 
   useEffect(() => void loadGraph(), [loadGraph])
+  // Something was imported since. Once per answer, so that it can't go on asking.
+  useEffect(() => {
+    if (!data || !graphLoaded) return
+    const people = useBrain.getState().people.filter((p) => !p.isMe && (!scope || p.source === scope))
+    if (people.length !== data.stats.people) void loadGraph(true)
+  }, [data])
 
   return (
     <>
@@ -78,11 +81,11 @@ export function Overview() {
           </div>
           <div className={cn('relative flex-1 md:min-h-[540px]', empty ? 'min-h-[480px]' : 'min-h-[380px]')}>
             {graphLoaded && (
-              <SceneBoundary>
+              <Boundary fallback={NoScene}>
                 <Suspense>
-                  <Galaxy leads={data?.leads ?? NO_LEADS} intros={intros} notes={data?.importedNotes.sources ?? NO_NOTES} />
+                  <Galaxy key={motion} leads={data?.leads ?? NO_LEADS} intros={intros} notes={data?.importedNotes.sources ?? NO_NOTES} />
                 </Suspense>
-              </SceneBoundary>
+              </Boundary>
             )}
             {empty && <Welcome />}
             {!empty && (

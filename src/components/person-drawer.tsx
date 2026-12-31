@@ -82,11 +82,13 @@ function Body({ id }: { id: string }) {
 /** A button that turns into a field. */
 function Rename({ id, name }: { id: string; name: string }) {
   const [text, setText] = useState<string | null>(null)
+  // The field is gone then, so the keyboard goes back to the button.
+  const [wasOpen, setWasOpen] = useState(false)
   const renamePerson = useBrain((s) => s.renamePerson)
   if (text === null)
     return (
-      <Button variant="ghost" size="icon" aria-label="Change the name" onClick={() => setText(name)}>
-        <Pencil />
+      <Button variant="ghost" size="icon" aria-label="Change the name" autoFocus={wasOpen} onClick={() => (setText(name), setWasOpen(true))}>
+        <Pencil className="text-edit" />
       </Button>
     )
   const save = async (e: FormEvent) => {
@@ -103,11 +105,7 @@ function Rename({ id, name }: { id: string; name: string }) {
         className="w-40"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return
-          e.stopPropagation()
-          setText(null)
-        }}
+        onKeyDown={(e) => e.key === 'Escape' && setText(null)}
       />
     </form>
   )

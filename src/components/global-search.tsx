@@ -22,10 +22,13 @@ const QUERY = `query ($search: String! = "", $tag: String, $scope: String, $mess
 
 /** Slower, and each one can go to the embedding model, so it is asked for on its own and only after a pause. */
 const MEANING = `query ($search: String!, $scope: String) {
-  search(query: $search, scope: $scope, limit: 12) { id kind title snippet byMeaning lastAt messageIds person { id name: displayName source } group { id name source } }
+  search(query: $search, scope: $scope, limit: 12) { id kind scope noteId title snippet byMeaning lastAt messageIds person { id name: displayName source } group { id name source } }
 }`
 const PAUSE_MS = 400
 const MAX_RELATED = 6
+
+/** Those from other apps aren't in My world. */
+const pageOf = (d: DocumentHit) => (d.kind !== 'NOTE' ? hrefTo('insights') : d.scope === 'world' ? hrefTo('world') : hrefTo('notes', { note: d.noteId }))
 
 type Option = { key: string; group: string; run: () => void; content: ReactNode }
 
@@ -48,6 +51,7 @@ export function GlobalSearch() {
   const setSearch = (search: string) => {
     useBrain.setState(search.trim() ? { search } : { search, hits: [] })
     setOpen(true)
+    setEntered(false)
   }
 
   const scope = useBrain((s) => s.scope)
@@ -59,6 +63,8 @@ export function GlobalSearch() {
   const worthAsking = !byTag && text.length >= 3
   const meaning = useQuery<{ search: DocumentHit[] }>(worthAsking && settled === text ? MEANING : null, { search: text, scope }, undefined, true)
   const [active, setActive] = useState(0)
+  /** Enter was pressed before the answer was there. */
+  const [entered, setEntered] = useState(false)
 
   useEffect(() => {
     if (!stale) useBrain.setState({ hits: data?.searchMessages ?? [] })
@@ -161,7 +167,7 @@ export function GlobalSearch() {
     ...related.map((d) => ({
       key: `d${d.id}`,
       group: 'Similar in meaning',
-      run: d.group ? group(d.group.id) : d.person ? person(d.person.id) : finish(() => void (location.hash = hrefTo(d.kind === 'NOTE' ? 'world' : 'insights'))),
+      run: d.group ? group(d.group.id) : d.person ? person(d.person.id) : finish(() => void (location.hash = pageOf(d))),
       content: (
         <>
           <span className="flex justify-between gap-3">
@@ -176,11 +182,20 @@ export function GlobalSearch() {
   const nothing = error ?? (data && !(worthAsking && (settled !== text || (meaning.stale && !meaning.error))) ? (byTag ? 'Nobody has this tag.' : 'No people, groups or messages match.') : 'Searching')
   const current = Math.min(active, options.length - 1)
   const showing = open && Boolean(search.trim())
+  // What is listed until then is about something else that was typed before.
+  useEffect(() => {
+    if (!entered || stale) return
+    setEntered(false)
+    if (showing) options[current]?.run()
+  }, [entered, stale])
   const onKeyDown = (e: KeyboardEvent) => {
+    // This Enter only ends a word in a script that is composed, such as Japanese.
+    if (e.nativeEvent.isComposing) return
     if (e.key === 'Escape') {
+      setEntered(false)
       if (showing) setOpen(false)
       else setSearch('')
-    } else if (e.key === 'Enter' && showing) options[current]?.run()
+    } else if (e.key === 'Enter' && showing) stale ? setEntered(true) : options[current]?.run()
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       setOpen(true)
@@ -188,7 +203,7 @@ export function GlobalSearch() {
     }
   }
   return (
-    <div className="relative min-w-0 flex-1 md:max-w-lg" onBlur={() => setOpen(false)}>
+    <div className="relative min-w-0 flex-1 md:max-w-lg" onBlur={() => (setOpen(false), setEntered(false))}>
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         ref={input}
@@ -213,6 +228,7 @@ export function GlobalSearch() {
         id="search-results"
         role="listbox"
         aria-label="Search results"
+        aria-busy={stale}
         hidden={!showing}
         // Keeps the focus in the field, so a click isn't lost to its blur.
         onMouseDown={(e) => e.preventDefault()}
@@ -220,7 +236,7 @@ export function GlobalSearch() {
       >
         {options.length === 0 && <p className="px-2.5 py-2 text-muted-foreground">{nothing}</p>}
         {options.map((o, i) => (
-          <div key={o.key} role="presentation">
+          <div key={o.key} role="presentation" className={cn('transition-opacity', stale && 'opacity-50 delay-200')}>
             {o.group !== options[i - 1]?.group && (
               <p role="presentation" className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
                 {o.group}

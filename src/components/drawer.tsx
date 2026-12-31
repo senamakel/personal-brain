@@ -1,14 +1,18 @@
-import { useRef, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { useChatPanel } from '@/chat/state'
+import { Boundary, Broken } from '@/components/boundary'
 import { Button } from '@/components/ui/button'
 import { useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
+/** Where the keyboard goes when the last drawer closes. Shared, because one drawer can open from another. */
+let opener: HTMLElement | null = null
+const FIELD = 'input:not([type=checkbox], [type=radio]), textarea, select, [contenteditable=true]'
+
 /** One person or group, over whatever page they were opened from. The page behind stays usable. */
 export function Drawer({ id, onClose, children }: { id: string | null; onClose: () => void; children: (id: string) => ReactNode }) {
-  const opener = useRef<Element | null>(null)
   const { path } = useRoute()
   const beside = useChatPanel((s) => s.open) && path !== 'chat'
   return (
@@ -16,10 +20,24 @@ export function Drawer({ id, onClose, children }: { id: string | null; onClose: 
       <Dialog.Portal>
         <Dialog.Content
           aria-describedby={undefined}
-          onOpenAutoFocus={() => void (opener.current = document.activeElement)}
+          data-drawer
+          onOpenAutoFocus={() => {
+            const from = document.activeElement
+            if (from instanceof HTMLElement && from !== document.body && !from.closest('[data-drawer]')) opener = from
+          }}
           onCloseAutoFocus={(e) => {
             e.preventDefault()
-            if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true })
+            // Another one took its place, and has the focus already.
+            if (document.querySelector('[data-drawer]')) return
+            if (opener?.isConnected) opener.focus({ preventScroll: true })
+            opener = null
+          }}
+          // In a field Escape is about the field. In one of the drawer, the next Escape closes it.
+          onEscapeKeyDown={(e) => {
+            const field = e.target instanceof Element && e.target.closest(FIELD)
+            if (!field) return
+            e.preventDefault()
+            field.closest<HTMLElement>('[data-drawer]')?.focus({ preventScroll: true })
           }}
           // Clicking someone else on the page switches to them instead of closing.
           onInteractOutside={(e) => e.preventDefault()}
@@ -29,7 +47,19 @@ export function Drawer({ id, onClose, children }: { id: string | null; onClose: 
             beside && 'lg:right-[400px]',
           )}
         >
-          {id !== null && children(id)}
+          {id !== null && (
+            <Boundary
+              key={id}
+              fallback={(again, error) => (
+                <>
+                  <DrawerHeader icon={null} title="Not shown" />
+                  <div className="p-4 md:p-5"><Broken what="This" again={again} error={error} /></div>
+                </>
+              )}
+            >
+              {children(id)}
+            </Boundary>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

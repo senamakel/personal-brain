@@ -2,11 +2,12 @@ import { useCallback, useRef, useState } from 'react'
 import { Lock, LockOpen, X } from 'lucide-react'
 import { AlsoElsewhere, CANT_CALL_BACK } from '@/components/ai-access'
 import { Button } from '@/components/ui/button'
-import { setAiPrivate, type Someone } from '@/lib/ai'
+import { setAiPrivate, type EarlierTags, type PrivacyChange, type Someone } from '@/lib/ai'
 import { plural } from '@/lib/format'
 
 type Pick = { id: string; messageCount: number }
-type Done = { ids: string[]; on: boolean; changed: number; also: Someone[] }
+/** `people` are only those who changed, and `tags` what they had before: Undo must not touch anybody else. */
+type Done = { on: boolean; people: string[]; tags: EarlierTags[]; also: Someone[] }
 
 /** Which rows are ticked. Survives turning the page, so the biggest chats can be gone through in one go. */
 export function useSelection() {
@@ -28,16 +29,19 @@ export function useSelection() {
     set(rows.slice(Math.min(from, index), Math.max(from, index) + 1), on)
     last.current = index
   }
-  const mark = async (ids: string[], on: boolean) => {
+  const mark = async (ids: string[], on: boolean, undo?: EarlierTags[]) => {
     setBusy(true)
-    const result = await setAiPrivate(ids, on)
+    const result = await setAiPrivate(ids, on, undo)
     setBusy(false)
     if (!result) return
-    setDone({ ids, on, changed: result.changed, also: result.sameElsewhere })
+    setDone({ on, people: result.people, tags: result.tags, also: result.sameElsewhere })
     setPicked(new Map())
     last.current = null
   }
-  return { picked, set, toggle, mark, busy, done, setDone, clear: () => setPicked(new Map()), forgetLast: () => void (last.current = null) }
+  const undo = () => done && mark(done.people, !done.on, done.tags)
+  /** The same people in other sources, who were kept away as well. */
+  const addDone = ({ people, tags }: PrivacyChange) => setDone((old) => old && { ...old, people: [...old.people, ...people], tags: [...old.tags, ...tags], also: [] })
+  return { picked, set, toggle, mark, undo, busy, done, addDone, closeDone: () => setDone(null), clear: () => setPicked(new Map()), forgetLast: () => void (last.current = null) }
 }
 export type Selection = ReturnType<typeof useSelection>
 
@@ -54,22 +58,23 @@ export function moveTick(e: React.KeyboardEvent<HTMLInputElement>, tick: (index:
 }
 
 /** What just happened, with a way back. */
-export function PrivacyResult({ selection: { done, setDone, mark, busy } }: { selection: Selection }) {
+export function PrivacyResult({ selection: { done, addDone, closeDone, undo, busy } }: { selection: Selection }) {
   if (!done) return null
-  const who = plural(done.changed, 'person', 'people')
+  const who = plural(done.people.length, 'person', 'people')
+  const nobody = done.people.length === 0
   return (
     <div role="status" className="flex flex-col gap-2 border border-white/15 bg-white/[0.04] p-3 text-sm">
       <div className="flex items-start gap-3">
         <p className="min-w-0 flex-1 text-pretty">
-          {done.on ? `${who} kept away from AI.` : `AI may read ${who} again, if their source is switched on.`}{' '}
+          {nobody ? (done.on ? 'They were kept away from AI already.' : 'None of them was kept away from AI, so they are as they were already.') : done.on ? `${who} kept away from AI.` : `AI may read ${who} again, if their source is switched on.`}{' '}
           <span className="text-muted-foreground">
-            {done.on ? `What a model wrote about them is deleted. ${CANT_CALL_BACK}` : 'Facts that were deleted come back only if a model reads the messages again.'}
+            {nobody ? '' : done.on ? `What a model wrote about them is deleted. ${CANT_CALL_BACK}` : 'Facts that were deleted come back only if a model reads the messages again.'}
           </span>
         </p>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void mark(done.ids, !done.on)}>Undo</Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Close this message" onClick={() => setDone(null)}><X /></Button>
+        {!nobody && <Button variant="outline" size="sm" disabled={busy} onClick={() => void undo()}>Undo</Button>}
+        <Button variant="ghost" size="icon-sm" aria-label="Close this message" onClick={closeDone}><X /></Button>
       </div>
-      {done.on && <AlsoElsewhere people={done.also} onDone={(ids) => setDone({ ids: [...done.ids, ...ids], on: true, changed: done.changed + ids.length, also: [] })} />}
+      {done.on && <AlsoElsewhere people={done.also} onDone={addDone} />}
     </div>
   )
 }

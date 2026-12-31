@@ -7,7 +7,7 @@ import { Answer, CARD, LINK, Meter, Note, PageHeader, Scroll } from '@/component
 import { SourceLabel } from '@/components/source-icon'
 import { ACCOUNT, type Account } from '@/lib/api'
 import type { Destination } from '@/lib/ai'
-import { ago, plural, toDate } from '@/lib/format'
+import { ago, dateOf, isoOf, NO_DATE, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -57,8 +57,7 @@ const QUERY = `{
 const REFRESH_MS = 15_000
 
 const full = (n: number) => n.toLocaleString('en')
-const month = (at: string) => toDate(at).toLocaleDateString('en', { month: 'short', year: 'numeric' })
-const day = (at: string) => toDate(at).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })
+const month = (at: string) => !isoOf(at) ? NO_DATE : toDate(at).toLocaleDateString('en', { month: 'short', year: 'numeric' })
 /** "1 May 2026", or both ends when they differ. */
 const span = (from: string, to: string, format: (at: string) => string) => (format(from) === format(to) ? format(from) : `${format(from)} to ${format(to)}`)
 
@@ -188,7 +187,7 @@ function SourceCard({ source: s, inScope, ai, destinations, unnamedGoogle }: { u
           {s.unrecorded && (
             <Note>
               {plural(s.unrecorded.people, 'person', 'people')} came in before imports were recorded, {s.unrecorded.firstAt.slice(0, 10) === s.unrecorded.lastAt.slice(0, 10) ? 'on' : 'from'}{' '}
-              {span(s.unrecorded.firstAt, s.unrecorded.lastAt, day)}. Which files they came from, and when their messages were added, is unknown.
+              {span(s.unrecorded.firstAt, s.unrecorded.lastAt, dateOf)}. Which files they came from, and when their messages were added, is unknown.
             </Note>
           )}
           {!s.unrecorded && s.imports.length === 0 && <Note>No import is on record. This may have been added through the API.</Note>}
@@ -222,7 +221,7 @@ function Freshness({ source: { lastImportAt, unrecorded } }: { source: Source })
 }
 
 const When = ({ at, children }: { at: string; children: ReactNode }) => (
-  <time dateTime={toDate(at).toISOString()} title={toDate(at).toLocaleString('en')}>
+  <time dateTime={isoOf(at)} title={isoOf(at) && toDate(at).toLocaleString('en')}>
     {children}
   </time>
 )

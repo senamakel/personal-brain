@@ -5,7 +5,7 @@ import { LINK } from '@/components/panel'
 import { SourceIcon } from '@/components/source-icon'
 import { Switch } from '@/components/switch'
 import { Button } from '@/components/ui/button'
-import { price, roughly, setAiPrivate, setAiSource, whereItGoes, type Destination, type Someone } from '@/lib/ai'
+import { price, roughly, setAiPrivate, setAiSource, whereItGoes, type Destination, type PrivacyChange, type Someone } from '@/lib/ai'
 import { plural } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
@@ -145,7 +145,7 @@ export function SourceAccess({ ai, name, destinations }: { ai: AiSource; name: s
 }
 
 /** "They are also in Messages", with a way to keep them away there too. */
-export function AlsoElsewhere({ people, onDone }: { people: Someone[]; onDone?: (ids: string[]) => void }) {
+export function AlsoElsewhere({ people, onDone }: { people: Someone[]; onDone?: (change: PrivacyChange) => void }) {
   if (people.length === 0) return null
   const shown = people.slice(0, 6)
   const ids = people.map((p) => p.id)
@@ -162,7 +162,7 @@ export function AlsoElsewhere({ people, onDone }: { people: Someone[]; onDone?: 
         ))}
         {people.length > shown.length && ` and ${people.length - shown.length} more`}
       </span>
-      <Button variant="outline" size="xs" onClick={() => void setAiPrivate(ids, true).then((r) => r && onDone?.(ids))}>
+      <Button variant="outline" size="xs" onClick={() => void setAiPrivate(ids, true).then((r) => r && onDone?.(r))}>
         <Lock /> Keep {people.length === 1 ? 'that one' : 'those'} away too
       </Button>
     </div>

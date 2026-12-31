@@ -1,23 +1,22 @@
 import { useBrain } from '@/store'
-import { isPrivateTag } from '@/lib/tags'
 
 export type Someone = { id: string; name: string; source: string }
-export type PrivacyChange = { changed: number; sameElsewhere: Someone[] }
+/** The earlier tags of somebody who had #private taken off */
+export type EarlierTags = { person: string; tags: string[] }
+/** `people` and `tags` are what it takes to undo it. */
+export type PrivacyChange = { people: string[]; tags: EarlierTags[]; sameElsewhere: Someone[] }
 
-/** Keeps people away from every model, or lets them back in. Null if it failed, and the page then says why. */
-export async function setAiPrivate(people: string[], on: boolean): Promise<PrivacyChange | null> {
-  const data = await useBrain.getState().change<{ setAiPrivate: PrivacyChange }>(
-    'mutation ($people: [ID!]!, $on: Boolean!) { setAiPrivate(people: $people, private: $on) { changed sameElsewhere { id name source } } }',
-    { people, on },
+/** Keeps people away from every model, or lets them back in. `undo` is only for taking a change back. Null if it failed, and the page then says why. */
+export async function setAiPrivate(people: string[], on: boolean, undo: EarlierTags[] | null = null): Promise<PrivacyChange | null> {
+  const data = await useBrain.getState().change<{ setAiPrivate: Omit<PrivacyChange, 'people'> & { people: { id: string; tags: string[] }[] } }>(
+    'mutation ($people: [ID!]!, $on: Boolean!, $tags: [PersonTagsInput!]) { setAiPrivate(people: $people, private: $on, tags: $tags) { people { id tags } tags { person tags } sameElsewhere { id name source } } }',
+    { people, on, tags: undo },
   )
-  // The server takes off the tag that means the same.
-  if (data && !on)
-    useBrain.setState((s) => {
-      const tags = new Map(s.tags)
-      for (const id of people) if (tags.get(id)?.some(isPrivateTag)) tags.set(id, tags.get(id)!.filter((t) => !isPrivateTag(t)))
-      return { tags }
-    })
-  return data?.setAiPrivate ?? null
+  if (!data) return null
+  const { people: changed, ...rest } = data.setAiPrivate
+  // The tag that means the same comes and goes with it.
+  useBrain.setState((s) => ({ tags: new Map([...s.tags, ...changed.map((p) => [p.id, p.tags] as const)]) }))
+  return { ...rest, people: changed.map((p) => p.id) }
 }
 
 export const setAiSource = (source: string, on: boolean) =>

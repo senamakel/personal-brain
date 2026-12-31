@@ -18,6 +18,9 @@ const LOGO = 'pointer-events-auto flex cursor-pointer items-center justify-cente
 /** A phone has less room for the logos. */
 const wide = matchMedia('(min-width: 768px)').matches
 
+/** Said as well, because the colour of a star alone isn't enough. */
+const HAS: Record<SignalKind, string> = { need: 'needs something', offer: 'offers something', plan: 'plans something' }
+
 type Spot = { x: number; y: number; z: number }
 /** Earlier ones win when two would overlap. */
 type Tag = { key: string; at: Spot; lift: number; content: ReactNode }
@@ -89,7 +92,8 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
   useEffect(() => {
     const friends = selected ? connections.flatMap((c) => (c.source === selected ? [c.target] : c.target === selected ? [c.source] : [])) : []
     scene.current?.setFocus({ lit, selected, topic }, intros, friends)
-  }, [galaxy, signalOf, lit, selected, topic, intros, connections])
+    // After every setGalaxy, which lights everybody up again.
+  }, [galaxy, signalOf, people, white, lit, selected, topic, intros, connections])
 
   useEffect(() => scene.current?.visit(selected), [galaxy, selected])
 
@@ -243,7 +247,7 @@ export default function Galaxy({ leads, intros, notes }: { leads: Lead[]; intros
         >
           <span className="block font-medium">{tip.name}</span>
           <span className="text-muted-foreground">
-            {[hovered!.topic, tip.lastContactAt ? `${inTouch(tip) ? 'talked' : 'wrote to you'} ${ago(tip.lastContactAt)}` : 'no messages'].filter(Boolean).join(', ')}
+            {[signalOf.has(tip.id) && HAS[signalOf.get(tip.id)!], hovered!.topic, tip.lastContactAt ? `${inTouch(tip) ? 'talked' : 'wrote to you'} ${ago(tip.lastContactAt)}` : 'no messages'].filter(Boolean).join(', ')}
           </span>
         </p>
       )}

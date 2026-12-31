@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type AppendMessage, type ThreadMessageLike } from '@assistant-ui/react'
-import { NO_MESSAGES, questionOf, useChat } from './store'
+import { isLoading, NO_MESSAGES, questionOf, useChat } from './store'
 import type { Message, Part, Step } from './stream'
 
 export type Shown = Pick<Message, 'status' | 'note' | 'cost'> & { sources: Record<string, string>; links: string[] }
@@ -39,6 +39,7 @@ export function ChatRuntime({ children }: { children: ReactNode }) {
   const messages = useChat((s) => s.messages[current] ?? NO_MESSAGES)
   const isRunning = useChat((s) => Boolean(s.running[current]))
   const ready = useChat((s) => s.ready)
+  const loading = useChat(isLoading)
   const { ask, stop } = useChat.getState()
 
   const handlers = useMemo(
@@ -54,6 +55,6 @@ export function ChatRuntime({ children }: { children: ReactNode }) {
     }),
     [messages, ask, stop],
   )
-  const runtime = useExternalStoreRuntime({ messages, convertMessage, isRunning, isSendDisabled: ready !== true, ...handlers })
+  const runtime = useExternalStoreRuntime({ messages, convertMessage, isRunning, isSendDisabled: ready !== true || loading, ...handlers })
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>
 }

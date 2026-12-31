@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql'
 import { transaction, type Db } from '../db.ts'
-import { maySeePerson, sameElsewhere, setPrivate, setSource, withheld } from './access.ts'
+import { changePrivacy, maySeePerson, sameElsewhere, setSource, undoPrivacy, withheld } from './access.ts'
 import { destinations, estimateSource } from './estimate.ts'
 
 /** What you decide about AI: which sources it may read, and who is kept away from it. The rule itself is in access.ts. */
@@ -63,8 +63,20 @@ export const aiTypes = /* GraphQL */ `
   }
   type PrivacyChange {
     changed: Int!
+    "Whoever changed. The others were like this already."
+    people: [Person!]!
+    "The tags from before, of those who had #private taken off"
+    tags: [PersonTags!]!
     "Who else is probably one of these people, and not private yet"
     sameElsewhere: [Person!]!
+  }
+  type PersonTags {
+    person: ID!
+    tags: [String!]!
+  }
+  input PersonTagsInput {
+    person: ID!
+    tags: [String!]!
   }
   extend type Query {
     aiSources: [AiSource!]!
@@ -73,8 +85,8 @@ export const aiTypes = /* GraphQL */ `
     aiDestinations: [AiDestination!]!
   }
   extend type Mutation {
-    "Only for the user, in the dashboard. Takes effect at once, also on work in progress. What was sent before can't be called back."
-    setAiPrivate(people: [ID!]!, private: Boolean!): PrivacyChange!
+    "Only for the user, in the dashboard. Takes effect at once, also on work in progress. What was sent before can't be called back. To undo a change, give its people and tags back with the opposite of private: tags are only for that."
+    setAiPrivate(people: [ID!]!, private: Boolean!, tags: [PersonTagsInput!]): PrivacyChange!
     "Only for the user, in the dashboard. Sends nothing by itself."
     setAiSource(source: String!, on: Boolean!): AiSource!
   }
@@ -103,10 +115,10 @@ export function aiResolvers(db: Db) {
       sameElsewhere: (p: Row) => same([p.id]),
     },
     Mutation: {
-      setAiPrivate: (_: unknown, { people, private: on }: Row) => {
+      setAiPrivate: (_: unknown, { people, private: on, tags }: Row) => {
         if (people.length > MAX_PEOPLE) throw new GraphQLError(`At most ${MAX_PEOPLE} people at once`)
-        const changed = transaction(db, () => setPrivate(db, people, on))
-        return { changed, sameElsewhere: on ? same(people) : [] }
+        const result = transaction(db, () => (tags ? undoPrivacy(db, people, on, tags) : changePrivacy(db, people, on)))
+        return { changed: result.people.length, people: peopleById(result.people), tags: result.tags, sameElsewhere: on ? same(people) : [] }
       },
       setAiSource: (_: unknown, { source, on }: Row) => {
         const found = sources().find((s) => s.source === source)

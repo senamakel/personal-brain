@@ -18,6 +18,9 @@ type ChatState = {
   messages: Record<string, Message[]>
   /** What stops the answer being written, by conversation */
   running: Record<string, AbortController>
+  /** A conversation that could not be loaded */
+  broken: string | null
+  /** The conversations and which model answers. Can be asked again at any time. */
   load: () => Promise<void>
   open: (chat: string) => Promise<void>
   startNew: () => void
@@ -36,12 +39,52 @@ export const NO_MESSAGES: Message[] = []
 
 const fail = (err: unknown) => useBrain.setState({ error: err instanceof Error ? err.message : String(err) })
 const isNew = (chat: string) => chat.startsWith(NEW)
+const isRunning = (messages: Message[] | undefined) => messages?.at(-1)?.status === 'running'
+const LOOK_AGAIN_MS = 2_000
+/** Its messages are still on their way, so there is nothing yet to ask on from. */
+export const isLoading = (s: Pick<ChatState, 'current' | 'messages'>) => !isNew(s.current) && !s.messages[s.current]
+
+/**
+ * From which stored message on the server has to forget, so that it has what is on screen: the question that is asked again, or
+ * the one that an earlier try wanted to replace and didn't get to.
+ */
+function replacedBy(before: Message[], at: number) {
+  const later = at === -1 ? undefined : before.slice(at).find((m) => m.id !== null)?.id
+  const waiting = before.find((m) => m.replaces)?.replaces
+  const ids = [later, waiting].filter((id) => id != null)
+  return ids.length ? Math.min(...ids) : null
+}
 
 export const useChat = create<ChatState>()(
   persist(
     (set, get) => {
       const setMessages = (chat: string, change: (messages: Message[]) => Message[]) =>
         set((s) => (s.messages[chat] ? { messages: { ...s.messages, [chat]: change(s.messages[chat]) } } : s))
+
+      /** Loads the messages of the open conversation. If it is being answered elsewhere, such as in another tab, it looks again until that ends. */
+      const read = async (chat: string) => {
+        try {
+          const { chat: found } = await gql<{ chat: { messages: (Omit<Message, 'key' | 'id'> & { id: string })[] } | null }>(
+            'query ($id: ID!) { chat(id: $id) { messages { id role parts status note cost } } }',
+            { id: chat },
+          )
+          // Asked something here meanwhile
+          if (get().running[chat]) return
+          if (!found) {
+            if (get().current === chat) get().startNew()
+            return
+          }
+          const messages = found.messages.map((m) => ({ ...m, key: m.id, id: Number(m.id) }))
+          set((s) => ({ messages: { ...s.messages, [chat]: messages }, broken: s.broken === chat ? null : s.broken }))
+        } catch (err) {
+          // What is on screen stays. Without anything there, the page says so and offers to try again.
+          if (!get().messages[chat]) {
+            set({ broken: chat })
+            return fail(err)
+          }
+        }
+        if (isRunning(get().messages[chat])) setTimeout(() => get().current === chat && isRunning(get().messages[chat]) && void read(chat), LOOK_AGAIN_MS)
+      }
 
       return {
         ready: null,
@@ -51,49 +94,43 @@ export const useChat = create<ChatState>()(
         opened: 0,
         messages: {},
         running: {},
+        broken: null,
 
         load: async () => {
           try {
             const { chats, chatModel } = await gql<{ chats: Conversation[]; chatModel: { ready: boolean; name: string | null } }>('{ chats { id title updatedAt } chatModel { ready name } }')
-            set({ chats, ready: chatModel.ready, model: chatModel.name })
-            const { current } = get()
-            if (isNew(current)) return
-            if (chats.some((c) => c.id === current)) await get().open(current)
-            else get().startNew()
+            // One that began while this was on its way is not in the list.
+            set((s) => ({ chats: [...s.chats.filter((c) => s.running[c.id] && !chats.some((x) => x.id === c.id)), ...chats], ready: chatModel.ready, model: chatModel.name }))
+            const { current, messages, running } = get()
+            if (isNew(current) || running[current]) return
+            if (!chats.some((c) => c.id === current)) get().startNew()
+            else if (!messages[current]) await get().open(current)
           } catch (err) {
             fail(err)
           }
         },
 
         open: async (chat) => {
-          set((s) => ({ current: chat, opened: s.opened + 1 }))
-          if (get().messages[chat]) return
-          try {
-            const { chat: found } = await gql<{ chat: { messages: (Omit<Message, 'key' | 'id'> & { id: string })[] } | null }>(
-              'query ($id: ID!) { chat(id: $id) { messages { id role parts status note cost } } }',
-              { id: chat },
-            )
-            if (!found) return get().startNew()
-            const messages = found.messages.map((m) => ({ ...m, key: m.id, id: Number(m.id) }))
-            set((s) => ({ messages: { ...s.messages, [chat]: messages } }))
-          } catch (err) {
-            fail(err)
-          }
+          set((s) => ({ current: chat, opened: s.opened + 1, broken: null }))
+          if (get().running[chat] || (get().messages[chat] && !isRunning(get().messages[chat]))) return
+          await read(chat)
         },
 
         startNew: () => set((s) => ({ current: unique(NEW), opened: s.opened + 1 })),
 
         ask: async (text, replace) => {
           let chat = get().current
-          if (get().running[chat]) return
+          if (get().running[chat] || isLoading(get())) return
           const before = get().messages[chat] ?? NO_MESSAGES
           const at = replace === undefined ? -1 : before.findIndex((m) => m.key === replace)
           const kept = at === -1 ? before : before.slice(0, at)
-          const question: Message = { key: unique('q'), id: null, role: 'user', parts: [{ type: 'text', text }], status: 'done', note: null, cost: null }
+          const replaceFrom = replacedBy(before, at)
+          const question: Message = { key: unique('q'), id: null, replaces: replaceFrom, role: 'user', parts: [{ type: 'text', text }], status: 'done', note: null, cost: null }
           const answer: Message = { key: unique('a'), id: null, role: 'assistant', parts: [], status: 'running', note: null, cost: null }
           const stop = new AbortController()
           set((s) => ({ messages: { ...s.messages, [chat]: [...kept, question, answer] }, running: { ...s.running, [chat]: stop } }))
           const update = (key: string, change: (m: Message) => Partial<Message>) => setMessages(chat, (all) => all.map((m) => (m.key === key ? { ...m, ...change(m) } : m)))
+          const forgetReplaced = () => setMessages(chat, (all) => all.map((m) => (m.replaces ? { ...m, replaces: null } : m)))
           const end = (status: Message['status'], note: string | null) =>
             update(answer.key, (m) => ({ status, note, parts: m.parts.map((p) => (p.type === 'tool' && p.running ? { ...p, running: false, failed: true } : p)) }))
 
@@ -102,12 +139,14 @@ export const useChat = create<ChatState>()(
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               // A first question that failed before it was stored leaves the conversation without an id.
-              body: JSON.stringify({ chatId: isNew(chat) ? null : Number(chat), text, replaceFrom: before[at]?.id ?? null, source: useBrain.getState().scope }),
+              body: JSON.stringify({ chatId: isNew(chat) ? null : Number(chat), text, replaceFrom, source: useBrain.getState().scope }),
               signal: stop.signal,
             })
             if (!res.ok || !res.body) {
               const { error } = await res.json().catch(() => ({ error: `The API is not available (HTTP ${res.status}).` }))
               if (res.status === 503) set({ ready: false })
+              // An earlier try got there after all, and only its answer was lost.
+              if (res.status === 404) forgetReplaced()
               throw new Error(error)
             }
             let ended = false
@@ -125,6 +164,7 @@ export const useChat = create<ChatState>()(
                   }
                 })
                 chat = id
+                forgetReplaced()
                 update(question.key, () => ({ id: event.questionId }))
                 update(answer.key, () => ({ id: event.answerId }))
               } else if (event.type === 'end') {

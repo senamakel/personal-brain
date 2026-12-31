@@ -8,7 +8,7 @@ import { moveTick, PrivacyResult, SelectionBar, useSelection } from '@/component
 import { SourceIcon, SourceLabel, sourceName } from '@/components/source-icon'
 import type { Account, Contact, NameCount, OpenIn, Person } from '@/lib/api'
 import { toFilter } from '@/lib/filter'
-import { ago, jobOf, plural, toDate } from '@/lib/format'
+import { ago, isoOf, jobOf, plural, toDate } from '@/lib/format'
 import { useQuery } from '@/lib/query'
 import { setParams, useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -189,7 +189,7 @@ export function People() {
                           <td className={cn('px-2 text-right tabular-nums', !p.messageCount && 'text-muted-foreground')}>{p.messageCount.toLocaleString('en')}</td>
                           <td className="pr-4 pl-2 md:pl-6">
                             {p.lastContactAt && (
-                              <time dateTime={p.lastContactAt} title={toDate(p.lastContactAt).toLocaleString('en')} className="block">
+                              <time dateTime={isoOf(p.lastContactAt)} title={isoOf(p.lastContactAt) && toDate(p.lastContactAt).toLocaleString('en')} className="block">
                                 {ago(p.lastContactAt)}
                               </time>
                             )}
