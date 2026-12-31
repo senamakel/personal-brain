@@ -1052,8 +1052,10 @@ const IN_018 = ['ai_notes', 'ai_note_people', 'ai_documents', 'ai_events', 'note
 
 /** What 020 adds or replaces. Its own tests are in ingest/accounts.test.ts. */
 const IN_020 = ['ai_accounts', 'ai_person_accounts', 'notes_au']
-const olderThan18 = (s: Record<string, unknown>) => ![...IN_018, ...IN_020, 'ai_model_calls', 'ai_usage_before'].includes(String(s.name))
+const olderThan18 = (s: Record<string, unknown>) => ![...IN_018, ...IN_020].includes(String(s.name))
 const withoutAccount = ({ account_id: _, ...row }: Record<string, unknown>) => row
+// And what 025 adds, tested in usage-page.test.ts.
+IN_020.push('ai_model_calls', 'ai_usage_before')
 
 test('the migration for Notion runs on a database that has all the others, and leaves every view, trigger and choice as it was', () => {
   const path = join(dir, 'live.db')
@@ -1077,7 +1079,7 @@ test('the migration for Notion runs on a database that has all the others, and l
   expect(before.schema.length).toBeGreaterThan(20)
   openDb(path).close()
   const after = read()
-  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', '019_mcp.sql', '020_accounts.sql', '021_mcp_switch.sql', '025_model_calls.sql'])
+  expect(after.migrations.filter((m) => !before.migrations.includes(m))).toEqual(['016_threads.sql', '017_note_people.sql', '018_ai_notes.sql', ...readdirSync(MIGRATIONS).filter((f) => f >= '019' && f.endsWith('.sql')).sort()])
   expect(after.schema).toEqual(before.schema)
   expect(after.rows).toEqual(before.rows)
   // And once more changes nothing.

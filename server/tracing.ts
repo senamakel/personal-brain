@@ -14,6 +14,8 @@ export type TraceInfo = {
   stage: 'extract' | 'embed' | 'search' | 'agents' | 'chat'
   source: string
   personId?: number
+  /** How many messages or texts it is about */
+  items?: number
   jobId?: number
   /** The row of chat_usage that pays for it */
   chatUsageId?: number
@@ -28,8 +30,7 @@ export type Call = {
 export type Trace = {
   /** Work inside this one, like the critic within a job. */
   agent: (name: string) => Trace
-  /** `items` is how many messages or texts it is about. */
-  call: (request: { model: string; input: unknown; items?: number }) => Call
+  call: (request: { model: string; input: unknown }) => Call
   end: (error?: unknown) => void
 }
 type Observation = LangfuseAgent | LangfuseChain | LangfuseGeneration
@@ -37,7 +38,7 @@ type Observation = LangfuseAgent | LangfuseChain | LangfuseGeneration
 export type Arrived = { jobId: number; tokens: number; cost: number }
 
 /** One call when it is over, without its texts */
-export type FinishedCall = { info: TraceInfo; run: string; agent: string; model: string; startedAt: number; ms: number; items?: number; result: CallResult; /** Undefined if all went well */ error?: unknown }
+export type FinishedCall = { info: TraceInfo; run: string; agent: string; model: string; startedAt: number; ms: number; result: CallResult; /** Undefined if all went well */ error?: unknown }
 type Keeper = { add: (call: FinishedCall) => void; flush: () => void }
 let keeper: Keeper | undefined
 /** For usage-log.ts alone. */
@@ -141,7 +142,7 @@ function counted(trace: Trace, info: TraceInfo, agent: string, run: string): Tra
       const call = trace.call(request)
       const [startedAt, start] = [Date.now(), performance.now()]
       const over = (result: CallResult, error?: unknown) =>
-        quietly(() => keeper?.add({ info, run, agent, model: request.model, startedAt, ms: performance.now() - start, items: request.items, result, error }))
+        quietly(() => keeper?.add({ info, run, agent, model: request.model, startedAt, ms: performance.now() - start, result, error }))
       return {
         done: (result) => {
           call.done(result)

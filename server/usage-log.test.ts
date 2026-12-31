@@ -41,9 +41,9 @@ afterEach(() => {
 
 test('a call is written down with everything but its texts, without Langfuse', () => {
   expect(startTracing({}, {})).toBe(false)
-  const trace = startTrace('matchmaker', info)
+  const trace = startTrace('matchmaker', { ...info, items: 3 })
   const critic = trace.agent('matchmaker').agent('critic')
-  critic.call({ model: 'online/model', input: 'a secret question', items: 3 }).done({ output: 'a secret answer', inputTokens: 100, outputTokens: 20, cost: 0.0025 })
+  critic.call({ model: 'online/model', input: 'a secret question' }).done({ output: 'a secret answer', inputTokens: 100, outputTokens: 20, cost: 0.0025 })
   trace.end()
   const [row] = rows()
   expect(row).toMatchObject({ stage: 'agents', agent: 'critic', model: 'online/model', place: 'openrouter', source: 't', person_id: 2, items: 3, input_tokens: 100, output_tokens: 20, cost: 0.0025, status: 'done', reason: null })
@@ -115,13 +115,13 @@ test('no price is not the same as free', () => {
 })
 
 test('numbers that make no sense become 0 or unknown', () => {
-  startTrace('x', info).call({ model: 'm', input: '', items: NaN }).done({ inputTokens: -5, outputTokens: 1.6, cost: NaN })
+  startTrace('x', { ...info, items: NaN }).call({ model: 'm', input: '' }).done({ inputTokens: -5, outputTokens: 1.6, cost: NaN })
   expect(rows()[0]).toMatchObject({ items: 0, input_tokens: 0, output_tokens: 2, cost: null })
 })
 
-test('the extractor counts messages, and every try', async () => {
+test('an extraction is counted with its tokens and price', async () => {
   vi.stubGlobal('fetch', async () => Response.json({ choices: [{ message: { content: '{"facts": []}' } }], usage: { prompt_tokens: 40, completion_tokens: 2, cost: 0.001 } }))
-  await createExtractor(online)!.extract([1, 2].map(() => ({ fromMe: false, sentAt: '2026-01-01', text: 'Hi' })), startTrace('fact-extractor', { stage: 'extract', source: 't', personId: 2 }))
+  await createExtractor(online)!.extract([1, 2].map(() => ({ fromMe: false, sentAt: '2026-01-01', text: 'Hi' })), startTrace('fact-extractor', { stage: 'extract', source: 't', personId: 2, items: 2 }))
   expect(rows()).toMatchObject([{ stage: 'extract', agent: 'fact-extractor', model: 'online/model', items: 2, input_tokens: 40, output_tokens: 2, cost: 0.001 }])
 })
 

@@ -72,14 +72,14 @@ export function recordUsage(db: Db, env = process.env) {
     }
   }
   const whole = (n: number | undefined) => (Number.isFinite(n) && n! > 0 ? Math.round(n!) : 0)
-  const add = ({ info, run, agent, model, startedAt, ms, items, result, error }: FinishedCall) => {
+  const add = ({ info, run, agent, model, startedAt, ms, result, error }: FinishedCall) => {
     const status = error === undefined ? 'done' : wasStopped(error) ? 'stopped' : 'failed'
     const place = placeOf(info.stage, model, env)
     // Only OpenRouter always says what it cost. From others, nothing and 0 both mean that nobody knows.
     const cost = Number.isFinite(result.cost) && (result.cost! > 0 || (result.cost === 0 && place === 'openrouter')) ? result.cost! : null
     waiting.push([
       new Date(startedAt).toISOString(), info.stage, agent, model, place, info.source, run, info.personId ?? null,
-      whole(items), whole(result.inputTokens), whole(result.outputTokens), cost, whole(ms), status, status === 'failed' ? reasonOf(error) : null,
+      whole(info.items), whole(result.inputTokens), whole(result.outputTokens), cost, whole(ms), status, status === 'failed' ? reasonOf(error) : null,
     ])
     write()
   }
