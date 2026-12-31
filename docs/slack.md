@@ -10,7 +10,7 @@ Once for each workspace:
 1. `pnpm ingest:slack --manifest` prints a link. Open it, choose the workspace and press **Create**.
 2. Press **Install to Workspace** and allow it. The app acts as you and sees what you see. It can't write, and nobody else sees it in a channel.
 3. Under **OAuth & Permissions**, copy the **User OAuth Token**, which starts with `xoxp-`.
-4. Paste it on the **Settings** page of the dashboard, under **Apps**, with any name for the workspace. Or put it into `.env`: `SLACK_TOKEN_WORK=xoxp-...`
+4. Paste it on the **Settings** page of the dashboard, under **Apps**, with any name for the workspace. Only one user of a workspace can be read. Or put it into `.env`: `SLACK_TOKEN_WORK=xoxp-...`
 5. `pnpm ingest:slack --check`
 
 Members may install apps unless an owner has switched on app approval, which is usual in companies. Then Slack offers to send a request instead. A free workspace
@@ -44,8 +44,8 @@ that should never be read `#private` on the **Groups** page, and keep people awa
 The dry run also says what the other choices for `--groups` would bring.
 
 Slack allows an app you made for yourself about 50 requests a minute, with up to 200 messages in each, and every thread takes one more. So the first run takes a while. You can stop it at any
-time: what was read is kept in `data/device/slack-cache/`, and the next run goes on from there. Later runs read what is new and the 30 days before that again. Edits and replies to
-older messages need `--fresh`.
+time: what was read is kept in `data/device/slack-cache/`, and the next run goes on from there. Later runs read what is new and the 30 days before that again, and threads with a reply in the last 7 days. Edits and replies to
+older messages need `--fresh`. After an update the first run can read everything once more: older versions could miss weeks when `--since` was used after a run without it. What Slack no longer shows is kept.
 
 ## What is imported
 
