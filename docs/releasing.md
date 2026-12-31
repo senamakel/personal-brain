@@ -5,7 +5,7 @@
 3. Tag it:
 
    ```sh
-   git tag v0.2.0 && git push origin v0.2.0
+   git tag -a v0.2.0 -m "Superbrain 0.2.0" && git push origin v0.2.0
    ```
 
 GitHub then runs every check again and publishes the release. If a check fails, or the changelog says nothing about the version, there is no release. Fix it, and use the next version number.
