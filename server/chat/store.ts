@@ -119,8 +119,8 @@ export function saveAnswer(db: Db, ids: { answerId: number; usageId: number }, a
 }
 
 /** Answers that were being written when the server stopped. */
-export const closeUnfinished = (db: Db) =>
-  db.prepare("UPDATE chat_messages SET status = 'stopped', note = 'The app was restarted before this was finished.' WHERE status = 'running'").run()
+export const closeUnfinished = (db: Db, before = Date.now()) =>
+  db.prepare("UPDATE chat_messages SET status = 'stopped', note = 'The app was restarted before this was finished.' WHERE status = 'running' AND created_at <= ?").run(before)
 
 /** Notes which part of the cost is in Langfuse, see server/usage.ts. */
 export function markChatTraced(db: Db, usage: { jobId: number; tokens: number; cost: number }[]) {

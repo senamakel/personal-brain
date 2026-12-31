@@ -193,3 +193,55 @@ test('existing data is queued once, and again after new messages', async () => {
   await runLlm(db, extractor)
   expect(enqueueExisting(db)).toBe(3)
 })
+
+test('what a job used is counted, also if it may not store anything any more', () => {
+  const used = { tokens: 10, cost: 0.5 }
+  for (const end of [(j: ReturnType<typeof claim>) => finish(db, j!, used, () => { throw new Error('not saved') }), (j: ReturnType<typeof claim>) => fail(db, j!, used, 'x'), (j: ReturnType<typeof claim>) => release(db, j!, used)]) {
+    db.exec('DELETE FROM jobs')
+    enqueueFor(db, 1, 'plan', 0)
+    const slow = claim(db, 0)
+    const next = claim(db, LEASE_MS)!
+    end(slow)
+    expect(db.prepare('SELECT status, lease, tokens, cost FROM jobs').get()).toEqual({ status: 'running', lease: next.lease, ...used })
+  }
+})
+
+test('news that came in while a worker died on its last try gets a new start', () => {
+  enqueueFor(db, 1, 'plan', 0)
+  for (let i = 0; i < MAX_ATTEMPTS; i++) claim(db, i * LEASE_MS)
+  enqueueFor(db, 1, 'plan', 0)
+  expect(claim(db, MAX_ATTEMPTS * LEASE_MS)).toMatchObject({ attempts: 1 })
+  // The new run has read the news, so there is no other after it.
+  expect(job().rerun).toBe(0)
+})
+
+const lookAt = (id: number, status: string | null = null) => db.exec(`
+  INSERT INTO insights (id, person_id, title, body, created_by, props) VALUES (${id}, ${id}, 'x', 'x', 'second-look', '${JSON.stringify(status ? { status } : {})}')`)
+
+test('a second look you dismissed does not make somebody worth introducing', () => {
+  db.exec('DELETE FROM messages')
+  lookAt(1)
+  lookAt(2, 'dismissed')
+  lookAt(3, 'done')
+  for (const id of [1, 2, 3]) enqueueFor(db, id, 'need')
+  expect(db.prepare("SELECT person_id AS id FROM jobs WHERE kind = 'matchmaker' ORDER BY 1").all()).toEqual([{ id: 1 }, { id: 3 }])
+})
+
+test('jobs of a source that is switched off wait, and go on when it is on again', () => {
+  db.exec("UPDATE people SET source = 't'; UPDATE messages SET channel = 't'")
+  switchOn(db)
+  for (const id of [1, 2, 3]) enqueueFor(db, id, 'plan', 0)
+  finish(db, claim(db, 0)!, { tokens: 7, cost: 0.1 }, () => {})
+  const running = claim(db, 0)!
+  db.exec("UPDATE ai_sources SET allowed = 0 WHERE source = 't'")
+  expect(claim(db, 1e12)).toBeUndefined()
+  expect(countJobs(db)).toEqual({ queued: 0, running: 0, done: 0, failed: 0 })
+  // What was on its way can't be stored, but is counted.
+  let saved = false
+  expect(finish(db, running, { tokens: 5, cost: 0.2 }, () => (saved = true))).toBe(false)
+  expect(saved).toBe(false)
+  db.exec("UPDATE ai_sources SET allowed = 1 WHERE source = 't'")
+  expect(countJobs(db)).toEqual({ queued: 2, running: 0, done: 1, failed: 0 })
+  expect(job(2)).toMatchObject({ status: 'queued', attempts: 0, tokens: 5, lease: null })
+  expect(claim(db, 1e12)).toMatchObject({ attempts: 1 })
+})

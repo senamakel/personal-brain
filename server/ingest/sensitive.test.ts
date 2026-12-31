@@ -1,3 +1,5 @@
+import { extractRules } from './rules.ts'
+import { parseAddresses } from '../mail/mime.ts'
 import { expect, test } from 'vitest'
 import { isSensitive, isSensitiveMail } from './sensitive.ts'
 
@@ -45,4 +47,21 @@ test('chats are judged as before', () => expect(isSensitive('Here is my payslip,
 test('sees a code in a mail through its Markdown', () => {
   expect(isSensitiveMail('See you at the flat.\nDoor code: **4821**')).toBe(true)
   expect(isSensitiveMail('See you at the flat, number **4821**')).toBe(false)
+})
+
+test('a long text without spaces takes no time, wherever it comes from', () => {
+  const start = performance.now()
+  for (const piece of ['1', 'a', 'x', '•', '1.', '1,', '(', 'a@', 'a.', '((a', '"', 'sk-', 'a-']) {
+    const text = piece.repeat(Math.ceil(60_000 / piece.length))
+    extractRules(text)
+    isSensitiveMail(text)
+    parseAddresses(text)
+  }
+  expect(performance.now() - start).toBeLessThan(2_000)
+})
+test('and what was found before still is', () => {
+  expect(extractRules('write to a.b+c@orbit.example, or +49 170 1234567').map((f) => f.value)).toEqual(['a.b+c@orbit.example', '+491701234567'])
+  expect(isSensitive('Your card XX1234 was debited 1.234,50 € today')).toBe(true)
+  expect(isSensitive('Your card •••• 1234 was debited EUR 5')).toBe(true)
+  expect(parseAddresses('ada@x.example (Ada (work) Example), bo@x.example (Bo), Cy <cy@x.example>')).toEqual([{ email: 'ada@x.example', name: 'work' }, { email: 'bo@x.example', name: 'Bo' }, { email: 'cy@x.example', name: 'Cy' }])
 })

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.2 (2026-12-31)
 
 - Usage, under Your data, takes the place of Cost and shows everything your AI did: each helper, each model on the internet or on this computer, how much, how long and what it cost, what was used the most, what went wrong, and every single request. It works without Langfuse and Docker, and keeps only numbers. Counting begins with this version, and what came before is one total
 - Docs of the whole app in plain words, in the app under Docs and in [docs/app](docs/app/README.md). You can search them, and the question mark at the top opens the chapter about the page you are on
@@ -19,8 +19,15 @@
 - Settings are kept in `~/.config/superbrain/config.json`, and `.env` still works
 - Your own messages have a colour. Under Appearance you can change it, the text size, the colours of the galaxy and whether things move
 - `pnpm ingest:notion --token <name>` for several Notion workspaces
+- `pnpm worker --once --again <time>` has the agents look at everyone again, for when My world changed. It costs as much as the first time
 - Lists, notes and tables scroll on their own while the title and filters of the page stay in place. On a phone the whole page still scrolls
 - My world stacks its panels, so a long one leaves no gap below its neighbours
+- Fixed: a note of My world that you make private is no longer sent with an earlier answer that quotes it, or during a running agent job
+- Fixed: a big import can no longer end the API, and the chat says that the database is busy. An answer that was paid for waits for it
+- Fixed: the chat can't suggest a private tag inside a list of tags, and its questions to the database keep columns with the same name
+- `addMessages` refuses a time that isn't one and a channel that isn't the person's source
+- `/graphql` no longer opens GraphiQL in a browser, because that page loads scripts from another website
+- An older Node is named at the start, and an empty `LLM_API_KEY=` or `LLM_BASE_URL=` in `.env` counts as none
 
 ## 0.0.1 (2026-12-31)
 

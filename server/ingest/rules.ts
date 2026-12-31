@@ -14,7 +14,8 @@ export function extractRules(text: string): Fact[] {
   }
 
   const rest = text.replace(/https?:\/\/\S+/g, ' ')
-  for (const email of rest.match(/[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi) ?? [])
+  // Every part has a limit or a clear start, so that a long text without spaces can't make these slow.
+  for (const email of rest.match(/(?<![\w.+-])[\w.+-]{1,100}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi) ?? [])
     facts.push({ kind: 'email', value: email.toLowerCase() })
   for (const phone of rest.match(/(?<![\w+])\+\d[\d\s().-]{6,20}\d/g) ?? []) {
     const digits = phone.replace(/\D/g, '')

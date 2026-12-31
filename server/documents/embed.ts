@@ -1,3 +1,4 @@
+import { whenFree } from '../busy.ts'
 import { transaction, type Db } from '../db.ts'
 import { hideNames, unchanged } from '../ai/access.ts'
 import { checkedBy, KeptPrivate } from '../ai/model-fetch.ts'
@@ -99,15 +100,11 @@ export async function embedDocuments(db: Db, embedder: Embedder, options: EmbedO
         dimensions ??= lengths[0]
         const odd = lengths.find((n) => n !== dimensions)
         if (odd) throw new Fatal(`${model} gave ${odd} dimensions, but the others have ${dimensions}. To change that, set EMBED_DIMENSIONS.`)
-        transaction(db, () => {
-          vectors.forEach((v, i) => {
-            if (v instanceof Error) return
-            const { changes } = save.run(texts[i].id, texts[i].hash, model, v.length, new Uint8Array(v.buffer, v.byteOffset, v.byteLength))
-            if (changes) result.saved++
-            else result.skipped++
-          })
-        })
         const refused = vectors.filter((v) => v instanceof Error)
+        const saved = await whenFree(() => transaction(db, () => vectors.filter((v, i) =>
+          !(v instanceof Error) && save.run(texts[i].id, texts[i].hash, model, v.length, new Uint8Array(v.buffer, v.byteOffset, v.byteLength)).changes > 0).length))
+        result.saved += saved
+        result.skipped += lengths.length - saved
         if (refused.length) fail(refused[0], refused.length)
         failedInARow = lengths.length ? 0 : failedInARow + 1
       } catch (err) {

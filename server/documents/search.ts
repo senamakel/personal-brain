@@ -50,12 +50,15 @@ const QUERY_TIMEOUT_MS = 6_000
 const wordsOf = (query: string) => [...new Set(query.toLowerCase().match(/[\p{L}\p{M}\p{N}]{2,}/gu))].slice(0, 20)
 const stem = (word: string) => (word.length < 5 ? word : word.slice(0, Math.max(4, Math.floor(word.length * 0.7))))
 
-/** The words that aren't everywhere. */
+/** The words that aren't everywhere, nor nowhere: all of them have to be in a text, so one that nobody ever wrote would hide the others. */
 function telling(db: Db, terms: string[]) {
   const { n: all } = db.prepare('SELECT count(*) AS n FROM documents').get() as { n: number }
   const most = Math.max(3, all * COMMON)
   const count = db.prepare('SELECT count(*) AS n FROM documents_fts WHERE documents_fts MATCH ?')
-  return terms.filter((t) => (count.get(t) as { n: number }).n <= most)
+  return terms.filter((t) => {
+    const { n } = count.get(t) as { n: number }
+    return n > 0 && n <= most
+  })
 }
 
 /** The part of a document that has the most of the words, or else the longest, without its heading and marks. */

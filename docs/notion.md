@@ -28,6 +28,7 @@ One integration is for one workspace. For another one, save its token with a nam
 
 It makes at most three requests a second, at least one for each page and one for each list, toggle or table inside, so a thousand pages take six minutes at the very least.
 Pages the app already has complete are not downloaded. `--since 2026-01-01` leaves out those not edited since then. Only `api.notion.com` is contacted, and nothing is changed there.
+A page Notion refuses to give is marked as not complete, and the others still come. If Notion can't be reached any more, the command stops early, says how many pages are missing and keeps what it has. Run it again later.
 If the app is not on this Mac, add `--me` with the email address you use in Notion, so that it knows which pages are yours.
 
 ## What is imported
@@ -48,9 +49,11 @@ Only lists you worked on count, and nobody is added whose address is in your bra
 
 They are replaced with `[secret]` before anything is written, as in [everything that is imported](guide.md#passwords-and-keys). In Notion often only the name of a column says what
 something is, so everything in a column, row, property or line called "Password", "API key" or similar is hidden too, and so are lists of backup codes.
+The same goes for what is on a page, in a toggle or below a heading with such a name. Ordinary sentences there stay.
 A password in the middle of a text that nobody calls one can't be recognised.
 
 ## Importing again
 
 It adds only new pages and updates those that were edited. An older copy never replaces a newer one, and a page with missing text never replaces a complete one.
+What only Notion can show leaves a note in the text, and such a page still counts as complete.
 What you delete in Notion stays in the brain. The app's database is only copied, and the copy is deleted when the command ends. Sign-in data, cookies and the Keychain are never read.

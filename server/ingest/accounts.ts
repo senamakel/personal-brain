@@ -39,7 +39,7 @@ type Stored = { account: number | null; at: string | null; text: string | null }
 
 /** Finds or adds the accounts of everything in a batch. Call it in the transaction of the import. */
 export function importAccounts(db: Db, batch: Batch, { account, accountName }: AccountOptions = {}) {
-  const rows = [...batch.people, ...batch.messages, ...(batch.groups ?? []), ...(batch.notes ?? []), ...(batch.events ?? []), ...(batch.finished ?? []), ...(batch.complete ?? [])]
+  const rows = [...batch.people, ...batch.messages, ...(batch.groups ?? []), ...(batch.notes ?? []), ...(batch.events ?? []), ...(batch.finished ?? []), ...(batch.present ?? []), ...(batch.closed ?? []), ...(batch.complete ?? [])]
   const ids = new Map<string, number>()
   const defaults = new Map<string, number>()
   /** Per source, the account that had no handle until this file proved whose it is, and may have held rows of others too */

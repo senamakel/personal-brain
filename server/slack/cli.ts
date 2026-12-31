@@ -84,7 +84,10 @@ export async function main(args: string[], { home = homedir(), dir = deviceDir()
     const hello = await api.call('auth.test').catch((err) => {
       throw err instanceof DeviceError ? new DeviceError(`Slack token ${i + 1} of ${tokens.length}: ${err.message}`) : err
     })
-    if (teams.has(hello.team_id)) continue
+    if (teams.has(hello.team_id)) {
+      console.log(`Slack token ${i + 1} of ${tokens.length} is left out: another one is for the same workspace, and only one user of each can be read.`)
+      continue
+    }
     teams.add(hello.team_id)
     connected.push({ api, hello })
     const scopes = (hello.scopes as string | undefined)?.split(',').map((s) => s.trim()).filter(Boolean)

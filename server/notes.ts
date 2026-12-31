@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql'
 import { transaction, type Db } from './db.ts'
 import { rebuild } from './documents/build.ts'
-import { isPrivate, isPrivateTag, parseProps, setProps, tagsOf } from './props.ts'
+import { cleanProps, isPrivate, isPrivateTag, parseProps, setProps, tagsOf, type Props } from './props.ts'
 
 // Notes and reminders from other apps. They stay in their own scope, with a switch like every source. On /graphql/ai
 // `notes` has only what a model may see, see server/ai/access.ts.
@@ -51,6 +51,18 @@ const NOTES = 'SELECT id, scope, kind, title, body, done, created_at AS createdA
 /** Written here, not imported. */
 const LATEST = "coalesce(props ->> '$.edited', created_at) DESC, id DESC"
 const OWN = "scope NOT IN ('world', 'manual')"
+
+/**
+ * Stores a note you wrote. If it is private, it is from its first moment on. Added first and tagged after, it would count as something taken
+ * away from the models, which stops what they are doing and leaves earlier answers out of a chat.
+ */
+export function insertNote(db: Db, { scope = 'world', kind = 'note', title, body = '', done = false, props = {} }: { scope?: string; kind?: string; title: string; body?: string; done?: boolean; props?: Props }) {
+  const clean = cleanProps(props)
+  const { lastInsertRowid } = db
+    .prepare('INSERT INTO notes (scope, kind, title, body, done, props, ai_private) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(scope, kind, title, body, Number(done), JSON.stringify(clean), Number(isPrivate({ title, body, props: clean })))
+  return lastInsertRowid
+}
 
 export function noteResolvers(db: Db) {
   const byId = (id: unknown) => db.prepare(`${NOTES} WHERE id = ?`).get(id as string) as Row | undefined
@@ -109,7 +121,7 @@ export function noteResolvers(db: Db) {
           const { due } = parseProps(note.props)
           // The tag goes in with the text, so there is no moment without it.
           const props = { ...(shared !== true && { tags: ['private'] }), ...(typeof due === 'string' && { due }) }
-          const { lastInsertRowid: copy } = db.prepare("INSERT INTO notes (scope, kind, title, body, props) VALUES ('world', ?, ?, ?, ?)").run(note.kind, note.title, note.body, JSON.stringify(props))
+          const copy = insertNote(db, { kind: note.kind, title: note.title, body: note.body, props })
           db.prepare("UPDATE notes SET props = json_set(props, '$.copy_id', ?) WHERE id = ?").run(copy, id)
           rebuild(db, 'NOTE', copy)
           return byId(copy)

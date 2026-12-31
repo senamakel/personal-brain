@@ -48,7 +48,7 @@ Ask which of these they want. Docker only sees files in `data/`, so exports go t
 | Messages on this Mac | device export: `imessage` | `data/device/imessage.jsonl` |
 | Apple Notes on this Mac | device export: `apple-notes`. Notes tagged #private there stay private | `data/device/apple-notes.jsonl` |
 | Mail on this Mac | device export: `apple-mail`, after Gmail if they want both | `data/device/apple-mail.jsonl` |
-| Gmail | [Google Takeout](https://takeout.google.com), then `pnpm ingest:google <folder> gmail`, on the Mac like a device export | `data/device/gmail.jsonl` |
+| Gmail | [Google Takeout](https://takeout.google.com), then `pnpm ingest:google <folder> gmail`, on the Mac like a device export. If it says no mail is marked as sent, the user adds `--me` with their address | `data/device/gmail.jsonl` |
 | Google Contacts | the same with `google-contacts` | `data/device/google-contacts.jsonl` |
 | Google Chat | the same with `google-chat` | `data/device/google-chat.jsonl` |
 | Google Keep | the same with `google-keep`. Notes with a label "private" stay private | `data/device/google-keep.jsonl` |
@@ -110,6 +110,10 @@ docker compose run --rm worker --once --limit 10   # PAID pilot, 10 jobs
 docker compose run --rm worker --once              # PAID all jobs, roughly $0.0003 each. Finds the insights
 ```
 
+`ingest` stops at once if the key, the credit or the model is wrong: fix that and run it again. A message that the model refuses or can't answer
+properly is left out and reported as failed. A run tries it again after a day, then after a week, and after that only if it is edited or `LLM_MODEL` changes. Don't
+run `ingest` again and again for those: it changes nothing.
+
 ## 4. Check
 
 ```sh
@@ -118,6 +122,8 @@ curl -s http://127.0.0.1:4000/graphql -H 'content-type: application/json' -d '{"
 
 Every imported source is `active`, and nothing is `pending` in the stages you ran in full, except that new insights can leave a few
 documents for `embed`. Tell the user the totals and what was spent, and show them **Today**, **Sources** and **Usage** in the dashboard.
+
+Messages the model could not read also stay `pending`, in `extract`. They are tried again later by themselves.
 
 ## 5. Import again later
 

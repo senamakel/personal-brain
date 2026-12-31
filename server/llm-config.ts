@@ -16,10 +16,10 @@ export type LlmConfig = {
 
 /** Where to send LLM requests, or null if no key is configured. Works with any OpenAI-compatible API. */
 export function llmConfig(env = process.env, use: 'LLM' | 'AGENT' | 'CHAT' = 'LLM'): LlmConfig | null {
-  const baseUrl = (env.LLM_BASE_URL ?? OPENROUTER).replace(/\/+$/, '')
+  const baseUrl = (env.LLM_BASE_URL || OPENROUTER).replace(/\/+$/, '')
   const isOpenRouter = baseUrl === OPENROUTER
-  // Never send the OpenRouter key to some other endpoint.
-  const key = env.LLM_API_KEY ?? (isOpenRouter ? env.OPENROUTER_API_KEY : undefined)
+  // Never send the OpenRouter key to some other endpoint. An empty line in .env, such as LLM_API_KEY=, is the same as none.
+  const key = env.LLM_API_KEY || (isOpenRouter ? env.OPENROUTER_API_KEY : undefined)
   if (isOpenRouter && !key) return null
   // The first one with a model decides. Hosts belong to a model, so they are never inherited without it.
   const from = INHERITS[use].find((name) => env[`${name}_MODEL`])

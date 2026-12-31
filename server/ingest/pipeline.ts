@@ -1,16 +1,19 @@
 import { enqueueFor } from '../agents/queue.ts'
 import { AS_IF_ON, hideNames, inheritPrivate, unchanged } from '../ai/access.ts'
 import { checkedBy, KeptPrivate } from '../ai/model-fetch.ts'
+import { MAX_IN_A_ROW } from '../ai/refusals.ts'
+import { whenFree } from '../busy.ts'
 import { transaction, type Db } from '../db.ts'
+import { llmConfig } from '../llm-config.ts'
 import { startTrace } from '../tracing.ts'
 import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
-import type { ChatLine, Extractor } from './llm.ts'
+import type { ChatLine, ExtractionError, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
 import { hideSecrets } from './secrets.ts'
 import { isSensitiveIn } from './sensitive.ts'
 import { importAccounts, type AccountOptions } from './accounts.ts'
 import { byHandle, importEvents } from './events.ts'
-import { finishTasks, importNotes } from './notes.ts'
+import { closeNotes, finishTasks, importNotes } from './notes.ts'
 import { peopleWriter } from './people.ts'
 import type { Batch } from './sources/types.ts'
 
@@ -31,6 +34,21 @@ export const withoutSecrets = <B extends Batch>(batch: B): B => ({
   ...(batch.notes && { notes: batch.notes.map((n) => ({ ...n, title: hideSecrets(n.title), body: hideSecrets(n.body), ...(n.path && { path: hideSecrets(n.path) }), ...(n.url && { url: hideSecrets(n.url) }) })) }),
   ...(batch.events && { events: batch.events.map((e) => ({ ...e, ...(e.title && { title: hideSecrets(e.title) }), people: e.people.map((p) => ({ ...p, ...(p.name && { name: hideSecrets(p.name) }) })) })) }),
 })
+
+/** Their exports have no message ids, so the reader makes one from the text and the names, and that is another one after somebody changed theirs. */
+const ID_FROM_TEXT = ['linkedin']
+/** An address book has the whole card, so what is not on it any more is no longer theirs. The other sources only know how they met somebody. */
+const WHOLE_CARDS = ['contacts', 'google-contacts']
+
+/** Whether a stored text is what an older reader left of this one: the same lines in the same order, with some missing. */
+export function isPartOf(stored: string, whole: string) {
+  // Links used to be cut in another way.
+  const lines = (text: string) => text.split('\n').map((l) => l.replace(/https?:\/\/\S+/g, 'link').replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const [part, all] = [lines(hideSecrets(stored)), lines(whole)]
+  let found = 0
+  for (const line of all) if (line === part[found]) found++
+  return found === part.length && part.length < all.length
+}
 
 /** What is new of one source and one account. The account is null if a reader brought in something that belongs to none. */
 export type Added = { source: string; account: number | null; people: number; messages: number; notes: number; events: number }
@@ -70,6 +88,14 @@ export function importBatch(db: Db, original: Batch, options: AccountOptions = {
     const edit = db.prepare(`
       UPDATE messages SET body = ?1, clean_body = NULL, extracted_at = NULL WHERE channel = ?2 AND external_id = ?3 AND body <> ?1 RETURNING id`)
     const forget = db.prepare('DELETE FROM facts WHERE message_id = ?')
+    const storedText = db.prepare('SELECT id, body FROM messages WHERE channel = ? AND external_id = ?')
+    // Only a secret less in it than before: cleaned again, but no model has to read it again.
+    const hide = db.prepare('UPDATE messages SET body = ?, clean_version = 0 WHERE id = ?')
+    const sameMoment = db.prepare('SELECT external_id AS id, body FROM messages WHERE channel = ? AND person_id = ? AND from_me = ? AND sent_at = ? AND id <= ?')
+    const dropContacts = db.prepare(`
+      DELETE FROM facts WHERE person_id = ?1 AND kind = ?2 AND origin = 'rule' AND message_id IS NULL AND lower(value) NOT IN (SELECT lower(value) FROM json_each(?3)) RETURNING value`)
+    const inOtherAccounts = db.prepare('SELECT 1 FROM person_accounts WHERE person_id = ? AND account_id IS NOT ?')
+    const mainEmail = db.prepare('UPDATE people SET email = ?1 WHERE id = ?2 AND lower(email) = lower(?3)')
 
     const me = storePerson({ source: 'manual', id: 'me', name: 'Me' })
     const touched = new Set<number>()
@@ -79,6 +105,10 @@ export function importBatch(db: Db, original: Batch, options: AccountOptions = {
       const id = storePerson(p)
       touched.add(id)
       link(id, accounts.of(p))
+      if (WHOLE_CARDS.includes(p.source) && p.phones && p.emails && !inOtherAccounts.get(id, accounts.of(p) ?? null)) {
+        dropContacts.all(id, 'phone', JSON.stringify(p.phones))
+        for (const { value } of dropContacts.all(id, 'email', JSON.stringify(p.emails)) as { value: string }[]) mainEmail.run(p.emails[0] ?? null, id, value)
+      }
       for (const phone of p.phones ?? []) addContact.run(id, 'phone', phone)
       for (const email of p.emails ?? []) addContact.run(id, 'email', email)
     }
@@ -102,15 +132,27 @@ export function importBatch(db: Db, original: Batch, options: AccountOptions = {
       if (!person) throw new Error(`Message ${m.id} refers to unknown ${m.source} person ${m.personId}`)
       touched.add(person.id)
       if (person.id !== me) link(person.id, account)
-      const externalId = accounts.idOf('messages', m, account, m.sentAt, m.body)
+      let externalId = accounts.idOf('messages', m, account, m.sentAt, m.body)
+      if (ID_FROM_TEXT.includes(m.source) && !storedText.get(m.source, externalId)) {
+        const same = (sameMoment.all(m.source, person.id, m.fromMe ? 1 : 0, m.sentAt, lastMessage) as { id: string; body: string }[]).find((s) => s.body === m.body || hideSecrets(s.body) === m.body)
+        if (same) externalId = same.id
+      }
       insertMessage.run(person.id, m.source, externalId, m.fromMe ? 1 : 0, m.body, m.sentAt, group, m.threadAt ?? null, account)
       if (accounts.claimed.has(m.source) && accounts.follows(m.source, (accountOf.get(m.source, externalId) as { account: number | null }).account)) moveMessage.run(account, m.source, externalId)
-      if (!m.replace) continue
+      if (!m.replace && !m.repair) continue
+      const old = storedText.get(m.source, externalId) as { id: number; body: string }
+      if (old.body === m.body) continue
+      if (hideSecrets(old.body) === m.body) {
+        hide.run(m.body, old.id)
+        continue
+      }
+      if (!m.replace && !isPartOf(old.body, m.body)) continue
       const edited = edit.get(m.body, m.source, externalId) as { id: number } | undefined
       if (edited) forget.run(edited.id)
     }
     const notes = importNotes(db, batch.notes ?? [], accounts)
-    finishTasks(db, batch.finished ?? [], accounts)
+    finishTasks(db, batch, accounts)
+    closeNotes(db, batch.closed ?? [], accounts)
     const { touched: met, ...events } = importEvents(db, batch, accounts)
     // Rows that moved to the account they are really from leave people behind in the one that had them all.
     for (const account of accounts.claimed.values())
@@ -174,15 +216,19 @@ export function runRules(db: Db) {
 
 type Pending = { id: number; personId: number; groupId: number | null; source: string; fromMe: number; sentAt: string; text: string }
 
-/** Cuts unprocessed messages into chunks small enough for one request, each from one chat or one group, latest conversations first. */
-function pendingChunks(db: Db, source: string | null = null, asIfOn = false): Pending[][] {
+/**
+ * Cuts unprocessed messages into chunks small enough for one request, each from one chat or one group, latest conversations first. Leaves out
+ * what this model could not read a short while ago, or several times. What was only put back comes last, so that it holds nothing up.
+ */
+function pendingChunks(db: Db, source: string | null = null, asIfOn = false, model = llmConfig()?.model ?? ''): Pending[][] {
   const rows = db
     .prepare(
       `SELECT id, person_id AS personId, group_id AS groupId, channel AS source, from_me AS fromMe, sent_at AS sentAt, substr(clean_body, 1, ${MESSAGE_CHARS}) AS text
        FROM ${asIfOn ? AS_IF_ON : 'ai_messages'} WHERE extracted_at IS NULL AND clean_body IS NOT NULL AND (?1 IS NULL OR channel = ?1)
+         AND id NOT IN (SELECT message_id FROM extract_failures WHERE model = ?2 AND retry_at > ?3)
        ORDER BY max(sent_at) OVER (PARTITION BY group_id, iif(group_id IS NULL, person_id, NULL)) DESC, group_id, iif(group_id IS NULL, person_id, NULL), coalesce(thread_at, sent_at), sent_at, id`,
     )
-    .iterate(source) as Iterable<Pending>
+    .iterate(source, model, Date.now()) as Iterable<Pending>
   const chunks: Pending[][] = []
   let size = 0
   for (const row of rows) {
@@ -196,7 +242,34 @@ function pendingChunks(db: Db, source: string | null = null, asIfOn = false): Pe
       size += row.text.length
     }
   }
-  return chunks
+  const failed = new Set((db.prepare('SELECT message_id AS id FROM extract_failures WHERE model = ?').all(model) as { id: number }[]).map((r) => r.id))
+  if (!failed.size) return chunks
+  const last = (chunk: Pending[]) => Number(chunk.some((m) => failed.has(m.id)))
+  return chunks.sort((a, b) => last(a) - last(b))
+}
+
+const DAY_MS = 86_400_000
+/** How long to wait after each failure before paying for another try. After the last one, only an edit or another model gives a new one. */
+const RETRY_AFTER_DAYS = [1, 7]
+const NEVER = Date.UTC(9999, 0)
+
+/**
+ * Notes that these messages could not be read. `skipped` ones only wait behind the others. Neither is it a failure yet the first time in `doubt`:
+ * then nothing else was read either, so it can be the settings, and nobody should have to wait a day once those are right.
+ */
+function rememberFailure(db: Db, chunk: Pending[], model: string, why: 'failed' | 'doubt' | 'skipped', now = Date.now()) {
+  const known = db.prepare('SELECT failures FROM extract_failures WHERE message_id = ? AND model = ?')
+  const upsert = db.prepare(`INSERT INTO extract_failures VALUES (?, ?, ?, ?) ON CONFLICT (message_id) DO UPDATE SET
+    model = excluded.model, failures = excluded.failures, retry_at = excluded.retry_at`)
+  transaction(db, () => {
+    for (const { id } of chunk) {
+      const row = known.get(id, model) as { failures: number } | undefined
+      const before = row?.failures ?? 0
+      const later = why === 'skipped' || (why === 'doubt' && !row)
+      const days = RETRY_AFTER_DAYS[before]
+      upsert.run(id, model, later ? before : before + 1, later ? 0 : days === undefined ? NEVER : now + days * DAY_MS)
+    }
+  })
 }
 
 /** Whether a chunk has any real words from the other person. */
@@ -222,13 +295,20 @@ export type ExtractOptions = {
   onProgress?: (done: number, total: number) => void
 }
 
-/** Stage 3: asks the LLM for facts. Failed chunks stay pending, so running again resumes. */
+/** An answer that can't be used is paid for, so a chunk is only cut in half this often to find out what the matter is. */
+const MAX_PAID_CUTS = 2
+
+/**
+ * Stage 3: asks the LLM for facts. Failed chunks stay pending, so running again resumes. A chunk that the model refuses or can't answer is cut in
+ * half until the rest of it is read, and what is left is remembered, so that it neither stops the others nor costs something on every run.
+ */
 export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptions = {}) {
   const { source = null, limit = Infinity, concurrency = 6, onProgress } = options
   const insertFact = addFact(db)
   const markDone = db.prepare('UPDATE messages SET extracted_at = CURRENT_TIMESTAMP WHERE id = ?')
 
-  const all = pendingChunks(db, source)
+  const { model } = extractor
+  const all = pendingChunks(db, source, false, model)
   const useful = all.filter(worthReading)
   transaction(db, () => {
     for (const chunk of all) if (!worthReading(chunk)) for (const m of chunk) markDone.run(m.id)
@@ -245,9 +325,22 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
   let next = 0
   let done = 0
   let stop = false
+  let sent = 0
+  let read = 0
+  let failedInARow = 0
+  /** How often the most cut chunk among those was cut */
+  let deepest = 0
+  const workers = Math.min(concurrency, queue.length)
+  /** How often a chunk was cut out of a bigger one */
+  const cuts = new WeakMap<Pending[], number>()
+  const refused: Pending[] = []
+  const skipped: Pending[] = []
+  const forgetFailure = db.prepare('DELETE FROM extract_failures WHERE message_id = ?')
   const worker = async () => {
-    while (!stop && next < queue.length) {
+    // The pieces of a chunk are requests too, and the limit is what somebody wants to pay for.
+    while (!stop && next < queue.length && sent < limit) {
       let chunk = queue[next++]
+      const cut = cuts.get(chunk) ?? 0
       const check = unchanged(db)
       // Of a group, what the others wrote is still wanted.
       chunk = readable(chunk)
@@ -256,6 +349,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
         onProgress?.(++done, queue.length)
         continue
       }
+      sent++
       const hide = hideNames(db)
       const writers = [...new Set(chunk.filter((m) => !m.fromMe).map((m) => m.personId))]
       const lines: ChatLine[] = chunk.map((m) => ({
@@ -269,40 +363,71 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
         trace.end()
         result.tokens += tokens
         result.cost += cost
-        const stored = transaction(db, () => {
+        read++
+        failedInARow = deepest = 0
+        const stored = await whenFree(() => transaction(db, () => {
           // It was on its way when you kept somebody in it private. Nothing of it is stored.
           if (readable(chunk).length < chunk.length) return false
+          let found = 0
           for (const f of facts) {
             const { personId, id, fromMe, groupId } = chunk[f.line]
             // In a group, my messages are not in anybody's chat.
             if (groupId !== null && fromMe) continue
             const { changes } = insertFact.run(personId, id, f.kind, f.value, extractor.model)
-            result.facts += Number(changes)
+            found += Number(changes)
             if (changes) enqueueFor(db, personId, f.kind, Date.now(), groupId !== null)
           }
-          for (const m of chunk) markDone.run(m.id)
-          return true
-        })
+          for (const m of chunk) {
+            markDone.run(m.id)
+            forgetFailure.run(m.id)
+          }
+          return { found }
+        }))
         if (!stored) {
           queue.push(chunk)
           continue
         }
-      } catch (err) {
+        result.facts += stored.found
+      } catch (thrown) {
+        const err = thrown as ExtractionError
         trace.end(err)
+        // Every try was paid for, also those that led to nothing.
+        result.tokens += err?.tokens ?? 0
+        result.cost += err?.cost ?? 0
         if (err instanceof KeptPrivate) {
           // Stopped before a retry. Looks again whether it was about this chat.
           queue.push(chunk)
           continue
         }
-        result.failed++
-        result.error ||= err instanceof Error ? err.message : String(err)
-        // A bad key or model name will fail every time, so don't work through the queue.
-        if ((err as { fatal?: boolean })?.fatal) stop = true
+        // A bad key or model name will fail every time, so don't work through the queue. Many failures with nothing in between mean the same.
+        const problem = err?.problem
+        // That the pieces of an unusable chunk fail as well says nothing new.
+        if (!(problem === 'unusable' && cut)) failedInARow++
+        deepest = Math.max(deepest, cut)
+        // One bad message is refused again with every half it is in, and that by each of the workers at once. A service that refuses everything gets there too.
+        if (err?.fatal || failedInARow >= MAX_IN_A_ROW + (problem === 'refused' ? workers * (deepest + 1) - 1 : 0)) stop = true
+        if (!stop && problem && chunk.length > 1 && (problem === 'refused' || cut < MAX_PAID_CUTS)) {
+          const half = Math.ceil(chunk.length / 2)
+          const pieces = [chunk.slice(0, half), chunk.slice(half)]
+          for (const piece of pieces) cuts.set(piece, cut + 1)
+          // The good half of a refused one shows at once that the service works, and it costs nothing. What has to be paid for twice comes last.
+          if (problem === 'refused') queue.splice(next, 0, ...pieces)
+          else queue.push(...pieces)
+        } else {
+          result.failed++
+          result.error ||= err instanceof Error ? err.message : String(err)
+          if (problem === 'unusable') await whenFree(() => rememberFailure(db, chunk, model, 'failed'))
+          else if (problem) (chunk.length > 1 ? skipped : refused).push(...chunk)
+        }
       }
       onProgress?.(++done, queue.length)
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker))
-  result.remaining = pendingChunks(db, source).length
+  await Promise.all(Array.from({ length: workers }, worker))
+  // Pieces that were not sent any more. Their chat comes last next time, or it would hold up the others again.
+  skipped.push(...queue.slice(next).filter((chunk) => cuts.has(chunk)).flat())
+  if (skipped.length) await whenFree(() => rememberFailure(db, skipped, model, 'skipped'))
+  if (refused.length) await whenFree(() => rememberFailure(db, refused, model, read ? 'failed' : 'doubt'))
+  result.remaining = pendingChunks(db, source, false, model).length
   return result
 }

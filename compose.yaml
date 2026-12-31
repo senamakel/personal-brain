@@ -120,8 +120,12 @@ services:
       - ./server:/app/server:ro
       - ${BRAIN_DATA:-./data}:/app/data
       - ${SUPERBRAIN_CONFIG_DIR:-${HOME}/.config/superbrain}:/config:ro
-    networks: [app, langfuse]
-    env_file: .env.langfuse.local
+    # Langfuse is on this network too, and its databases are not.
+    networks: [app]
+    # Only the keys to record its calls. "pnpm stack" makes it. Without it nothing is recorded, and the rest works.
+    env_file:
+      - path: .env.langfuse-mcp.local
+        required: false
     environment:
       <<: *models
       BRAIN_HOST: 0.0.0.0 # inside the container. MCP_BIND decides who can reach it.

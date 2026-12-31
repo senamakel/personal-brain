@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { DeviceError } from '../device/snapshot.ts'
+import { hideSecrets } from '../ingest/secrets.ts'
 import { inline, link, pageUrl, webAddress, type Block, type Property, type Span } from './blocks.ts'
 import { findContacts, type Page } from './pages.ts'
 
@@ -14,7 +15,23 @@ const TRIES = 5
 type Row = Record<string, any>
 export type Options = { token: string; host?: string; pause?: number; onProgress?: (done: number, total: number) => void }
 
+/** The integration may not see it. */
 class Missing extends Error {}
+/** Asked for one thing, Notion refused, or could not be reached after several tries. */
+class Failed extends DeviceError {
+  /** Asking again would end the same way */
+  refused: boolean
+  constructor(message: string, refused: boolean) {
+    super(message)
+    this.refused = refused
+  }
+}
+/** After so many failures in a row it isn't about single pages any more. */
+const TROUBLES = 3
+/** How many of a property's values may come with a page. Beyond that they have to be asked for. */
+const VALUES = 25
+/** What stands for a block that the API can't show. The page still counts as complete, or it would never be updated again. */
+const UNSEEN = '[something that only Notion can show]'
 
 function client({ token, host = HOST, pause = PAUSE_MS }: Options) {
   let next = 0
@@ -42,7 +59,7 @@ function client({ token, host = HOST, pause = PAUSE_MS }: Options) {
       if (response?.status === 401) throw new DeviceError('Notion does not accept the NOTION_TOKEN. Copy it again from the integration\'s page.')
       if (response?.status === 403 || response?.status === 404) throw new Missing()
       const again = !response || response.status === 429 || response.status >= 500
-      if (!again || attempt === TRIES) throw new DeviceError(response ? `Notion answered with error ${response.status}. Try again later.` : 'Notion could not be reached. Check your connection and try again.')
+      if (!again || attempt === TRIES) throw new Failed(response ? `Notion answered with error ${response.status}. Try again later.` : 'Notion could not be reached. Check your connection and try again.', !again)
       const seconds = Number(response?.headers.get('retry-after'))
       await sleep(seconds > 0 ? Math.min(seconds, 120) * 1000 : pause * 2 ** attempt)
     }
@@ -120,7 +137,7 @@ function reader(users: People, me: Me) {
   return { spans, plain, value }
 }
 
-export type Fetched = { pages: Page[]; own: Set<string>; skipped: Record<string, number>; requests: number; reused: number; workspaces: Map<string, string> }
+export type Fetched = { pages: Page[]; own: Set<string>; skipped: Record<string, number>; requests: number; /** Pages that had to be downloaded */ asked: number; reused: number; /** Pages the app thought were in the trash, and that are not */ restored: number; /** Why it ended early, and how many pages were not read */ stopped?: { why: string; left: number }; workspaces: Map<string, string> }
 
 /**
  * Everything the token can see. `local` is what the app on this Mac has: a page that is complete there and not
@@ -129,7 +146,7 @@ export type Fetched = { pages: Page[]; own: Set<string>; skipped: Record<string,
 export async function fetchPages(
   options: Options,
   who: { ids?: Iterable<string>; email?: string; shared?: boolean; since?: string },
-  local: { pages: Page[]; gone: Set<string> } = { pages: [], gone: new Set() },
+  local: { pages: Page[]; gone: Set<string>; trashed?: Set<string> } = { pages: [], gone: new Set() },
 ): Promise<Fetched> {
   const api = client(options)
   const skipped: Record<string, number> = {}
@@ -160,8 +177,11 @@ export async function fetchPages(
   const bots = new Set(everyone.filter((u) => u.type === 'bot').map((u) => u.id))
 
   const sort = { timestamp: 'last_edited_time', direction: 'descending' }
-  const found = new Map((await api.all('search', { filter: { property: 'object', value: 'page' }, sort })).filter((p) => p.object === 'page').map((p) => [p.id as string, p]))
-  const sources = new Map((await api.all('search', { filter: { property: 'object', value: 'data_source' }, sort })).filter((d) => d.object === 'data_source').map((d) => [d.id as string, d]))
+  const search = (value: string) => api.all('search', { filter: { property: 'object', value }, sort }).catch((err) => {
+    throw err instanceof Missing ? new DeviceError('Your integration may not read pages. Open its settings in Notion, and under Capabilities allow "Read content".') : err
+  })
+  const found = new Map((await search('page')).filter((p) => p.object === 'page').map((p) => [p.id as string, p]))
+  const sources = new Map((await search('data_source')).filter((d) => d.object === 'data_source').map((d) => [d.id as string, d]))
   if (!found.size) throw new DeviceError('Your integration can\'t see any page yet. In Notion, open a page, then "..." > Connections, and add it. That includes the pages inside.')
 
   const titleOf = (p: Row) => plain((Object.values(p.properties ?? {}).find((x: any) => x.type === 'title') as Row | undefined)?.title)
@@ -176,18 +196,29 @@ export async function fetchPages(
       if (title && title !== path[0]) path.unshift(title)
       parent = source ? source.database_parent : above?.parent
     }
-    return path.map((p) => p.slice(0, 100))
+    return path.map((p) => hideSecrets(p).slice(0, 100))
+  }
+
+  let troubles = 0
+  /** One thing that can't be read is no reason to lose everything else. Undefined if it can't. */
+  async function attempt(path: string): Promise<Row[] | undefined> {
+    try {
+      const rows = await api.all(path)
+      troubles = 0
+      return rows
+    } catch (err) {
+      if (!(err instanceof Missing) && !(err instanceof Failed)) throw err
+      if (err instanceof Missing || err.refused) troubles = 0
+      else if (++troubles === TROUBLES) throw err
+    }
   }
 
   /** The blocks inside of a block or page, with everything below them. */
   async function blocksOf(id: string, state: { partial: boolean; people: Set<string>; page: string }, open = new Set<string>()): Promise<Block[]> {
     if (open.has(id) || open.size > 30) return []
     const within = new Set(open).add(id)
-    let rows: Row[]
-    try {
-      rows = await api.all(`blocks/${encodeURIComponent(id)}/children`)
-    } catch (err) {
-      if (!(err instanceof Missing)) throw err
+    const rows = await attempt(`blocks/${encodeURIComponent(id)}/children`)
+    if (!rows) {
       state.partial = true
       return []
     }
@@ -208,13 +239,9 @@ export async function fetchPages(
       else if (type === 'equation') line(v.expression && `$${v.expression}$`)
       else if (type === 'divider') out.push({ kind: 'divider' })
       else if (type === 'table') {
-        try {
-          const lines = b.has_children ? await api.all(`blocks/${b.id}/children`) : []
-          out.push({ kind: 'table', header: v.has_column_header === true, rows: lines.map((l) => (l.table_row?.cells ?? []).map((c: unknown) => inline(spans(c, state.people, state.page)))) })
-        } catch (err) {
-          if (!(err instanceof Missing)) throw err
-          state.partial = true
-        }
+        const lines = b.has_children ? await attempt(`blocks/${b.id}/children`) : []
+        if (lines) out.push({ kind: 'table', header: v.has_column_header === true, rows: lines.map((l) => (l.table_row?.cells ?? []).map((c: unknown) => inline(spans(c, state.people, state.page)))) })
+        else state.partial = true
       } else if (type === 'child_page' || type === 'child_database') line(link(v.title || 'Untitled', pageUrl(b.id)))
       else if (type === 'link_to_page') {
         const id = v.page_id ?? v.database_id
@@ -225,7 +252,7 @@ export async function fetchPages(
         for (const part of [v.children?.summary_block_id, v.children?.notes_block_id]) if (part) parts.push(...await blocksOf(part, state, within))
         if (v.children?.transcript_block_id) skip('transcript of a meeting (its notes and summary are kept)')
         out.push({ kind: 'heading', level: 3, text: plain(v.title) || 'Meeting', children: parts })
-      } else if (type === 'unsupported') state.partial = true
+      } else if (type === 'unsupported') line(UNSEEN)
       else if (!NOTHING.has(type)) {
         const caption = [v.name, inline(spans(v.caption, state.people))].filter(Boolean).join(', ').replace(/[[\]]/g, '')
         // The address of a file in Notion stops working after an hour, and until then anybody could open it.
@@ -243,10 +270,14 @@ export async function fetchPages(
   const pages = new Map<string, Page>(here)
   const wanted: Page[] = []
   const lists = new Map<string, { id: string; name: string; properties: (Property & { type: string })[] }[]>()
-  let reused = 0
+  let [reused, restored] = [0, 0]
   for (const [id, row] of found) {
-    if (row.in_trash || row.archived) { if (!local.gone.has(id)) skip('page in the trash'); pages.delete(id); continue }
-    if (row.is_template || local.gone.has(id)) { if (!local.gone.has(id)) skip('template'); continue }
+    // The app's copy can be from before somebody took it out of the trash.
+    const back = local.trashed?.has(id) && !row.in_trash && !row.archived
+    const gone = local.gone.has(id) && !back
+    if (row.in_trash || row.archived) { if (!gone) skip('page in the trash'); pages.delete(id); continue }
+    if (back) restored++
+    if (row.is_template || gone) { if (!gone) skip('template'); continue }
     const old = here.get(id)
     const editedAt = Date.parse(row.last_edited_time)
     const people = new Set<string>()
@@ -268,14 +299,50 @@ export async function fetchPages(
     wanted.push(page)
   }
 
+  /** Values of a property that were left out of the page, because there are many. */
+  async function allValues(page: Page, people: Set<string>) {
+    for (const [name, p] of Object.entries((found.get(page.id)!.properties ?? {}) as Row)) {
+      const given = p[p.type]
+      if (!['relation', 'people', 'rich_text'].includes(p.type) || !Array.isArray(given) || !(p.has_more === true || given.length >= VALUES)) continue
+      const property = page.properties.find((x) => x.name === name)
+      // It is written for an address already, or not: that depends on the version.
+      const key = /^(?:[\w.~-]|%[\da-f]{2})+$/i.test(p.id ?? '') ? p.id : encodeURIComponent(p.id ?? '')
+      const items = key && await attempt(`pages/${encodeURIComponent(page.id)}/properties/${key}`)
+      const values = (items || []).flatMap((item: Row) => item[item.type] ?? [])
+      if (!property) continue
+      if (values.length >= given.length) property.text = value({ ...p, [p.type]: values }, people, titles)
+      else if (p.has_more === true) property.text += ', and more that is only in Notion'
+    }
+  }
+
+  let stopped: Fetched['stopped']
   for (const [i, page] of wanted.entries()) {
     const state = { partial: false, people: new Set(page.people), page: page.id }
-    page.blocks = await blocksOf(page.id, state)
+    try {
+      await allValues(page, state.people)
+      page.blocks = await blocksOf(page.id, state)
+      // Nothing but what can't be shown is no text.
+      if (page.blocks.length && page.blocks.every((b) => b.kind === 'text' && b.text === UNSEEN)) [page.blocks, state.partial] = [[], true]
+    } catch (err) {
+      if (!(err instanceof Failed)) throw err
+      // What was read so far is kept, and what the app has.
+      stopped = { why: err.message, left: wanted.length - i }
+      for (const rest of wanted.slice(i)) {
+        const old = here.get(rest.id)
+        if (old) pages.set(rest.id, old)
+        else rest.partial = true
+        rest.blocks = []
+      }
+      break
+    }
     page.partial = state.partial
     page.people = [...state.people]
+    // Its older text is better than none.
+    const old = here.get(page.id)
+    if (page.partial && !page.blocks.length && old?.blocks.length) pages.set(page.id, old)
     options.onProgress?.(i + 1, wanted.length)
   }
   const contacts = new Map([...lists.values()].flatMap((l) => [...findContacts(l)]))
   for (const [id, contact] of contacts) if (pages.has(id)) pages.get(id)!.contact = contact
-  return { pages: [...pages.values()], own: me.own, skipped, requests: api.requests(), reused, workspaces }
+  return { pages: [...pages.values()], own: me.own, skipped, requests: api.requests(), asked: wanted.length, reused, restored, ...(stopped && { stopped }), workspaces }
 }

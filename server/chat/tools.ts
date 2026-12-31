@@ -39,6 +39,18 @@ const says = (...parts: (string | false | null | undefined)[]) => parts.filter(B
 const quoted = (text?: string) => text && `"${text}"`
 const from = (source?: string) => source && `from ${sourceLabel(source)}`
 
+/** SQLite calls both columns of "SELECT a.name, b.name" just "name", and in an object the second would replace the first. */
+export function distinct(columns: string[]) {
+  const used = new Set(columns)
+  return columns.map((name, i) => {
+    if (columns.indexOf(name) === i) return name
+    let n = 2
+    while (used.has(`${name}_${n}`)) n++
+    used.add(`${name}_${n}`)
+    return `${name}_${n}`
+  })
+}
+
 /** The tools, for one answer. All of them only read, except the last three, which store a suggestion for you to confirm. */
 export function chatTools(ctx: ToolContext): ClientTool[] {
   const { today } = ctx
@@ -229,7 +241,8 @@ Dates are ISO 8601 text in UTC. role and company are often NULL. To cite people,
       label: (a) => `Asked the database: ${a.purpose}`,
       run: async ({ sql }) => {
         const { columns, rows, cut_off } = await runSql(db, sql, ctx.signal)
-        return { cut_off, ...(cut_off && { warning: 'There are more rows. Count with SQL, not by hand.' }), rows: rows.map((r) => Object.fromEntries(r.map((v, i) => [columns[i], v]))) }
+        const names = distinct(columns)
+        return { cut_off, ...(cut_off && { warning: 'There are more rows. Count with SQL, not by hand.' }), rows: rows.map((r) => Object.fromEntries(r.map((v, i) => [names[i], v]))) }
       },
       found: (r) => some(r.rows.length, 'row') + (r.cut_off ? ' and more' : ''),
     }),
