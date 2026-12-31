@@ -3,7 +3,7 @@ import { ChevronRight, CircleAlert } from 'lucide-react'
 import { Accounts, type AddAccount } from '@/components/accounts'
 import { SourceAccess, type AiSource } from '@/components/ai-access'
 import { CopyCommand } from '@/components/copy-command'
-import { Answer, CARD, LINK, Meter, Note, PageHeader } from '@/components/panel'
+import { Answer, CARD, LINK, Meter, Note, PageHeader, Scroll } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
 import { ACCOUNT, type Account } from '@/lib/api'
 import type { Destination } from '@/lib/ai'
@@ -67,9 +67,11 @@ export function Sources() {
   return (
     <>
       <PageHeader title="Sources">What is in your brain, where it came from, and how fresh it is.</PageHeader>
-      <Answer query={query} className="flex flex-col gap-2">
-        {(data) => <Lists {...data} />}
-      </Answer>
+      <Scroll>
+        <Answer query={query} className="flex flex-col gap-2">
+          {(data) => <Lists {...data} />}
+        </Answer>
+      </Scroll>
     </>
   )
 }

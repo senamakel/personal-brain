@@ -128,6 +128,7 @@ It never pushes; that is still up to you.
 
 - Square corners: no `rounded-*` classes.
 - Compact and minimal. Spacing comes from Tailwind's scale, which `src/index.css` tightens on wide screens.
+- On a screen with room (`fit:`), a page's header and filters stay and the rest scrolls: put it in `Scroll`, and `FIT` on everything between the page and it (`src/components/panel.tsx`). A phone scrolls the whole page.
 - Surfaces, borders and text are black, grey and white, using the theme's tokens. Icons are colourful: each page and stage has
   its own colour, and actions use `text-remove` (red: delete, dismiss), `text-confirm` (green: done, add), `text-edit` (blue),
   `text-again` (orange: retry, undo) and `text-agent` (violet). Closing a panel stays grey. Colour never says something alone.

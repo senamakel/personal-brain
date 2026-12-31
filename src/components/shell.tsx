@@ -114,9 +114,9 @@ export function Shell({ current, children }: { current: string; children: ReactN
             <ScopeSwitcher />
           </div>
         </div>
-        {/* A page starts at its top, so each gets its own scroll container. */}
+        {/* A page starts at its top, so each gets its own scroll container. With `fit:` its panes scroll, and this only when they don't fit, see FIT and Scroll in panel.tsx. */}
         <main key={current} className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
-          {fullPage ? children : <div className="mx-auto flex max-w-[1500px] flex-col gap-2 p-2 pb-10 md:p-3">{children}</div>}
+          {fullPage ? children : <div className="mx-auto flex max-w-[1500px] flex-col gap-2 p-2 pb-10 md:p-3 fit:h-full fit:pb-3">{children}</div>}
         </main>
       </div>
       {!fullPage && <ChatPanel />}

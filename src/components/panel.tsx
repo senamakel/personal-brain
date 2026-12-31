@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Query } from '@/lib/query'
@@ -11,6 +11,18 @@ export const CARD = ' border border-white/[0.07] bg-card'
 export const ROW =
   ' transition-colors hover:bg-white/5 focus-visible:bg-white/5 focus-visible:outline-2 focus-visible:outline-ring'
 export const LINK = ' underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring'
+
+/** Passes the height that is left on to a `Scroll` inside. Everything between the page and its `Scroll` needs it. */
+export const FIT = ' fit:flex fit:min-h-0 fit:flex-col'
+/** A table's head, which stays while its rows scroll */
+export const HEAD = 'border-b border-white/[0.07] text-xs text-muted-foreground fit:sticky fit:top-0 fit:z-20 fit:bg-card fit:shadow-[0_1px_0_rgb(255_255_255/0.07)]'
+
+/** The part of a page that scrolls while the rest stays. Goes back to its top when `about` changes, because it then shows something else. */
+export function Scroll({ about, className, children }: { about?: string; className?: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => void box.current?.scrollTo({ top: 0 }), [about])
+  return <div ref={box} className={cn('relative fit:min-h-0 fit:overflow-y-auto [scrollbar-width:thin]', className)}>{children}</div>
+}
 
 export function Panel({ title, action, children, className }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (

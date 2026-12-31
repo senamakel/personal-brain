@@ -6,6 +6,8 @@
 - Settings are kept in `~/.config/superbrain/config.json`, and `.env` still works
 - Your own messages have a colour. Under Appearance you can change it, the text size, the colours of the galaxy and whether things move
 - `pnpm ingest:notion --token <name>` for several Notion workspaces
+- Lists, notes and tables scroll on their own while the title and filters of the page stay in place. On a phone the whole page still scrolls
+- My world stacks its panels, so a long one leaves no gap below its neighbours
 
 ## 0.0.1 (2026-12-31)
 

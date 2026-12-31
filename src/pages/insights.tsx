@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { InsightRow } from '@/components/insight'
-import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
+import { Answer, CARD, Chip, FIT, Note, PageHeader, Scroll } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 import { INSIGHT, type Insight } from '@/lib/api'
 import { useQuery } from '@/lib/query'
@@ -40,21 +40,23 @@ export function Insights() {
           </Chip>
         ))}
       </div>
-      <div className={cn(CARD, 'px-4 md:px-6')}>
-        <Answer query={query} className="min-h-24">
-          {({ insights }) =>
-            insights.length === 0 ? (
-              <div className="py-8">
-                <Note>{NONE[status]}</Note>
-              </div>
-            ) : (
-              <ul>
-                {insights.map((i) => (
-                  <InsightRow key={i.id} insight={i} onMoved={(insight, to) => setMoved({ insight, to })} />
-                ))}
-              </ul>
-            )
-          }
+      <div className={cn(CARD, FIT, 'fit:min-h-40')}>
+        <Answer query={query} className={FIT}>
+          {({ insights }) => (
+            <Scroll about={JSON.stringify([scope, status])} className="min-h-24 px-4 md:px-6">
+              {insights.length === 0 ? (
+                <div className="py-8">
+                  <Note>{NONE[status]}</Note>
+                </div>
+              ) : (
+                <ul>
+                  {insights.map((i) => (
+                    <InsightRow key={i.id} insight={i} onMoved={(insight, to) => setMoved({ insight, to })} />
+                  ))}
+                </ul>
+              )}
+            </Scroll>
+          )}
         </Answer>
       </div>
       {moved && (

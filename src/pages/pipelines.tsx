@@ -1,7 +1,7 @@
 import { Bot, Check, CircleAlert, Download, FileSearch, ScanText, Sparkles, WandSparkles, type LucideIcon } from 'lucide-react'
 import { AccountProgress } from '@/components/accounts'
 import { CopyCommand } from '@/components/copy-command'
-import { Answer, CARD, LINK, Note, PageHeader } from '@/components/panel'
+import { Answer, CARD, LINK, Note, PageHeader, Scroll } from '@/components/panel'
 import { SourceLabel } from '@/components/source-icon'
 import { ACCOUNT, type Account } from '@/lib/api'
 import { ago, plural, short } from '@/lib/format'
@@ -47,9 +47,11 @@ export function Pipelines() {
       <PageHeader title="Pipelines">
         Your sources, the stages each one goes through, and what works on every stage. Everything runs from your terminal; this page only watches.
       </PageHeader>
-      <Answer query={query} className="flex flex-col gap-4 md:gap-5">
-        {({ pipelines }) => <Lanes pipelines={pipelines} />}
-      </Answer>
+      <Scroll>
+        <Answer query={query} className="flex flex-col gap-4 md:gap-5">
+          {({ pipelines }) => <Lanes pipelines={pipelines} />}
+        </Answer>
+      </Scroll>
     </>
   )
 }

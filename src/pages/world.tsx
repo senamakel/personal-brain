@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { Plus, X } from 'lucide-react'
-import { CARD, LINK, Note, PageHeader, Panel, ROW } from '@/components/panel'
+import { CARD, LINK, Note, PageHeader, Scroll, Panel, ROW } from '@/components/panel'
 import { PropsEditor } from '@/components/props-editor'
 import { SourceLabel } from '@/components/source-icon'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import type { NameCount, Note as NoteType } from '@/lib/api'
 import { useQuery } from '@/lib/query'
 import { hrefTo } from '@/lib/router'
+import { stack, useColumns } from '@/lib/stack'
 import { splitTags, tagsOf } from '@/lib/tags'
 import { cn } from '@/lib/utils'
 import { useBrain } from '@/store'
@@ -19,6 +20,9 @@ const KINDS = [
 ]
 const isMainKind = (kind: string) => KINDS.some((k) => k.kind === kind)
 
+/** About how many notes fit in the height of a panel's title and edges */
+const HEADER_ROWS = 2
+
 /** What you are working on now. */
 export function World() {
   const notes = useBrain((s) => s.notes)
@@ -27,6 +31,12 @@ export function World() {
   const open = notes.filter((n) => !n.done)
   const others = open.filter((n) => !isMainKind(n.kind))
   const done = notes.filter((n) => n.done)
+  const columns = useColumns()
+  const panels: { title: string; notes: NoteType[]; add?: string; hint?: string }[] = [
+    ...KINDS.map((k) => ({ title: k.group, notes: open.filter((n) => n.kind === k.kind), add: k.kind, hint: k.hint })),
+    ...(others.length > 0 ? [{ title: 'Other notes', notes: others }] : []),
+    ...(done.length > 0 ? [{ title: 'Finished', notes: done }] : []),
+  ]
   const start = (kind: string) => {
     setKind(kind)
     field.current?.focus()
@@ -39,31 +49,32 @@ export function World() {
       </PageHeader>
       <AddNote kind={kind} setKind={setKind} field={field} />
       <FromOtherApps />
-      <div className="grid items-start gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
-        {KINDS.map((k) => (
-          <Panel
-            key={k.kind}
-            title={k.group}
-            action={
-              <Button variant="ghost" size="icon-sm" aria-label={`Add a ${k.kind}`} onClick={() => start(k.kind)}>
-                <Plus className="text-confirm" />
-              </Button>
-            }
-          >
-            <NoteList notes={open.filter((n) => n.kind === k.kind)} hint={k.hint} />
-          </Panel>
-        ))}
-        {others.length > 0 && (
-          <Panel title="Other notes">
-            <NoteList notes={others} />
-          </Panel>
-        )}
-        {done.length > 0 && (
-          <Panel title="Finished">
-            <NoteList notes={done} />
-          </Panel>
-        )}
-      </div>
+      <Scroll>
+        <div className="flex items-start gap-2">
+          {stack(panels.map((p) => HEADER_ROWS + Math.max(p.notes.length, 1)), columns).map((items, column) => (
+            <div key={column} className="flex min-w-0 flex-1 flex-col gap-2">
+              {items.map((i) => {
+                const { title, notes, add, hint } = panels[i]
+                return (
+                  <Panel
+                    key={title}
+                    title={title}
+                    action={
+                      add && (
+                        <Button variant="ghost" size="icon-sm" aria-label={`Add a ${add}`} onClick={() => start(add)}>
+                          <Plus className="text-confirm" />
+                        </Button>
+                      )
+                    }
+                  >
+                    <NoteList notes={notes} hint={hint} />
+                  </Panel>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      </Scroll>
     </>
   )
 }

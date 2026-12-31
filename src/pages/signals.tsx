@@ -2,7 +2,7 @@ import { LinkedText } from '@/components/linked-text'
 import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
 import { Score } from '@/components/insight'
 import { KindIcon } from '@/components/kind-icon'
-import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
+import { Answer, CARD, Chip, FIT, HEAD, Note, PageHeader, Scroll } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { OpenInLink } from '@/components/open-in'
 import { SourceIcon, SourceLabel } from '@/components/source-icon'
@@ -89,59 +89,61 @@ export function Signals() {
           Include people I never wrote to
         </label>
       </div>
-      <div className={cn(CARD, 'overflow-hidden')}>
-        <Answer query={query}>
+      <div className={cn(CARD, FIT, 'overflow-hidden fit:min-h-40')}>
+        <Answer query={query} className={FIT}>
           {({ facts, total }) => (
             <>
-              {total === 0 ? (
-                <div className="flex flex-col items-start gap-1 p-8">
-                  <Note>Nothing found{everyone ? '' : ' from people you have written to'}.</Note>
-                  {!everyone && <Note>Tick "Include people I never wrote to" to see the rest. It is mostly sales pitches.</Note>}
-                </div>
-              ) : (
-                <table className="w-full table-fixed text-left text-sm">
-                  <caption className="px-4 pt-3 text-left text-xs text-muted-foreground md:px-5">
-                    {plural(total, 'fact')}, {newest ? 'newest first' : 'highest weight first'}. Weight is how recent it is, times how much you wrote to the person. Needs and plans halve every 3 months, offers every year.
-                  </caption>
-                  <thead className="border-b border-white/[0.07] text-xs text-muted-foreground">
-                    <tr>
-                      <th scope="col" className="w-16 py-2.5 pr-2 pl-4 font-medium md:w-20 md:pl-5">Weight</th>
-                      <th scope="col" className="w-[4.5rem] px-2 py-2.5 font-medium md:w-32">Kind</th>
-                      <th scope="col" className="px-2 py-2.5 font-medium">What</th>
-                      <th scope="col" className="w-28 px-2 py-2.5 font-medium max-md:pr-4 md:w-60">Who</th>
-                      <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium md:table-cell">When</th>
-                      <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium lg:table-cell">Source</th>
-                      <th scope="col" className="hidden w-40 px-2 py-2.5 font-medium xl:table-cell">Found by</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {facts.map((f) => (
-                      <tr key={f.id} className="relative border-t border-white/[0.05] align-top transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
-                        <td className="py-2.5 pr-2 pl-4 md:pl-5"><Score value={f.weight} label="Weight" /></td>
-                        <td className="px-2 py-2.5">
-                          <span className="flex items-center gap-2 text-muted-foreground capitalize">
-                            <KindIcon kind={f.kind} />
-                            <span className="truncate">{f.kind}</span>
-                          </span>
-                        </td>
-                        <td className="px-2 py-2.5 break-words">
-                          <span className={cn(f.stale && 'text-muted-foreground')}><LinkedText>{f.value}</LinkedText></span>
-                          <span className="block text-xs text-muted-foreground md:hidden"><When at={f.saidAt} stale={f.stale} /></span>
-                        </td>
-                        <td className="px-2 py-2.5 max-md:pr-4">
-                          <PersonLink id={f.person.id} className="after:absolute after:inset-0">
-                            <span className="block truncate font-medium">{f.person.name}</span>
-                          </PersonLink>
-                          <span className="block truncate text-xs text-muted-foreground"><SourceIcon source={f.person.source} alone className="mr-1.5 lg:hidden" />{jobOf(f.person)}</span>
-                        </td>
-                        <td className="hidden px-2 py-2.5 text-xs text-muted-foreground md:table-cell"><When at={f.saidAt} stale={f.stale} stacked /></td>
-                        <td className="hidden truncate px-2 py-2.5 text-muted-foreground lg:table-cell"><OpenInLink to={f.person.openIn} name={f.person.name}><SourceLabel source={f.person.source} /></OpenInLink></td>
-                        <td className="hidden truncate px-2 py-2.5 text-muted-foreground xl:table-cell">{f.origin === 'rule' ? 'A rule' : f.origin}</td>
+              <Scroll about={JSON.stringify([kind, params.get('q'), scope, everyone, age, newest, page])}>
+                {total === 0 ? (
+                  <div className="flex flex-col items-start gap-1 p-8">
+                    <Note>Nothing found{everyone ? '' : ' from people you have written to'}.</Note>
+                    {!everyone && <Note>Tick "Include people I never wrote to" to see the rest. It is mostly sales pitches.</Note>}
+                  </div>
+                ) : (
+                  <table className="w-full table-fixed text-left text-sm">
+                    <caption className="px-4 pt-3 text-left text-xs text-muted-foreground md:px-5">
+                      {plural(total, 'fact')}, {newest ? 'newest first' : 'highest weight first'}. Weight is how recent it is, times how much you wrote to the person. Needs and plans halve every 3 months, offers every year.
+                    </caption>
+                    <thead className={HEAD}>
+                      <tr>
+                        <th scope="col" className="w-16 py-2.5 pr-2 pl-4 font-medium md:w-20 md:pl-5">Weight</th>
+                        <th scope="col" className="w-[4.5rem] px-2 py-2.5 font-medium md:w-32">Kind</th>
+                        <th scope="col" className="px-2 py-2.5 font-medium">What</th>
+                        <th scope="col" className="w-28 px-2 py-2.5 font-medium max-md:pr-4 md:w-60">Who</th>
+                        <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium md:table-cell">When</th>
+                        <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium lg:table-cell">Source</th>
+                        <th scope="col" className="hidden w-40 px-2 py-2.5 font-medium xl:table-cell">Found by</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                    </thead>
+                    <tbody>
+                      {facts.map((f) => (
+                        <tr key={f.id} className="relative border-t border-white/[0.05] align-top transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
+                          <td className="py-2.5 pr-2 pl-4 md:pl-5"><Score value={f.weight} label="Weight" /></td>
+                          <td className="px-2 py-2.5">
+                            <span className="flex items-center gap-2 text-muted-foreground capitalize">
+                              <KindIcon kind={f.kind} />
+                              <span className="truncate">{f.kind}</span>
+                            </span>
+                          </td>
+                          <td className="px-2 py-2.5 break-words">
+                            <span className={cn(f.stale && 'text-muted-foreground')}><LinkedText>{f.value}</LinkedText></span>
+                            <span className="block text-xs text-muted-foreground md:hidden"><When at={f.saidAt} stale={f.stale} /></span>
+                          </td>
+                          <td className="px-2 py-2.5 max-md:pr-4">
+                            <PersonLink id={f.person.id} className="after:absolute after:inset-0">
+                              <span className="block truncate font-medium">{f.person.name}</span>
+                            </PersonLink>
+                            <span className="block truncate text-xs text-muted-foreground"><SourceIcon source={f.person.source} alone className="mr-1.5 lg:hidden" />{jobOf(f.person)}</span>
+                          </td>
+                          <td className="hidden px-2 py-2.5 text-xs text-muted-foreground md:table-cell"><When at={f.saidAt} stale={f.stale} stacked /></td>
+                          <td className="hidden truncate px-2 py-2.5 text-muted-foreground lg:table-cell"><OpenInLink to={f.person.openIn} name={f.person.name}><SourceLabel source={f.person.source} /></OpenInLink></td>
+                          <td className="hidden truncate px-2 py-2.5 text-muted-foreground xl:table-cell">{f.origin === 'rule' ? 'A rule' : f.origin}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </Scroll>
               <Pager page={page} total={total} />
             </>
           )}

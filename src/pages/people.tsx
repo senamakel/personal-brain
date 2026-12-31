@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { ArrowDown, Lock } from 'lucide-react'
 import { FilterInput, PAGE_SIZE, Pager, SELECT, usePage } from '@/components/filters'
-import { Answer, CARD, Chip, Note, PageHeader } from '@/components/panel'
+import { Answer, CARD, Chip, FIT, HEAD, Note, PageHeader, Scroll } from '@/components/panel'
 import { OpenInLink } from '@/components/open-in'
 import { Initials, PersonLink } from '@/components/person'
 import { moveTick, PrivacyResult, SelectionBar, useSelection } from '@/components/privacy-review'
@@ -117,89 +117,91 @@ export function People() {
       </div>
       <PrivacyResult selection={selection} />
       {/* Not overflow-hidden, or the bar at the bottom could not stick. */}
-      <div className={CARD}>
-        <Answer query={query}>
+      <div className={cn(CARD, FIT, 'fit:min-h-40')}>
+        <Answer query={query} className={FIT}>
           {({ peoplePage: { total, people } }) => (
             <>
-              {total === 0 ? (
-                <div className="p-8">
-                  <Note>{params.get('q') || tag || talkedTo || scope || onlyPrivate ? 'Nobody matches these filters.' : 'Nobody here yet. Import a source and its people are listed here.'}</Note>
-                </div>
-              ) : (
-                <table className="w-full table-fixed text-left text-sm">
-                  <thead className="border-b border-white/[0.07] text-xs text-muted-foreground">
-                    <tr>
-                      <th scope="col" className="w-9 pl-4 md:w-10 md:pl-5">
-                        <input
-                          type="checkbox"
-                          aria-label="Select everyone on this page"
-                          className="block size-4 accent-foreground"
-                          checked={people.filter((p) => !p.isMe).every((p) => selection.picked.has(p.id))}
-                          onChange={(e) => selection.set(people.filter((p) => !p.isMe), e.target.checked)}
-                        />
-                      </th>
-                      {heading('NAME', 'Name', 'md:w-[34%]')}
-                      <th scope="col" className="hidden px-2 py-2.5 font-medium lg:table-cell">Tags</th>
-                      {heading('MESSAGES', 'Messages', 'w-24 text-right')}
-                      {heading('RECENT', 'Last contact', 'w-28 pr-4 md:w-44 md:pl-6')}
-                      <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium md:table-cell">Source</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {people.map((p, index) => (
-                      // The link covers its whole row.
-                      <tr key={p.id} className="relative border-t border-white/[0.05] transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
-                        <td className="relative z-10 pl-4 md:pl-5">
-                          {!p.isMe && (
-                            // The label makes the whole cell a target.
-                            <label className="-my-1 -ml-4 flex h-11 items-center pl-4 md:-ml-5 md:pl-5">
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${p.name}`}
-                                className="size-4 accent-foreground"
-                                checked={selection.picked.has(p.id)}
-                                onChange={(e) => selection.toggle(people, index, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)}
-                                onKeyDown={(e) => moveTick(e, (to) => selection.set(people.slice(Math.min(index, to), Math.max(index, to) + 1), true))}
-                              />
-                            </label>
-                          )}
-                        </td>
-                        <td className="p-2">
-                          <PersonLink id={p.id} className="flex items-center gap-3 after:absolute after:inset-0">
-                            <Initials name={p.name} className="max-sm:hidden" />
-                            <span className="min-w-0">
-                              <span className="flex items-center gap-1.5 font-medium">
-                                <span className="truncate">{p.name}</span>
-                                {p.aiPrivate && <Lock role="img" aria-label="Kept away from AI" className="size-3 shrink-0 text-muted-foreground" />}
-                              </span>
-                              <span className="block h-4 truncate text-xs text-muted-foreground"><SourceIcon source={p.source} alone className="mr-1.5 md:hidden" />{jobOf(p)}</span>
-                            </span>
-                          </PersonLink>
-                        </td>
-                        <td className="hidden px-2 lg:table-cell">
-                          <span className="flex max-h-6 flex-wrap gap-1.5 overflow-hidden">
-                            {p.tags.map((t) => (
-                              <span key={t} className="max-w-32 truncate bg-white/10 px-2 py-0.5 text-xs">
-                                #{t}
-                              </span>
-                            ))}
-                          </span>
-                        </td>
-                        <td className={cn('px-2 text-right tabular-nums', !p.messageCount && 'text-muted-foreground')}>{p.messageCount.toLocaleString('en')}</td>
-                        <td className="pr-4 pl-2 md:pl-6">
-                          {p.lastContactAt && (
-                            <time dateTime={p.lastContactAt} title={toDate(p.lastContactAt).toLocaleString('en')} className="block">
-                              {ago(p.lastContactAt)}
-                            </time>
-                          )}
-                          {!p.talkedTo && <span className="block text-xs text-muted-foreground">{p.meetingCount ? plural(p.meetingCount, 'meeting') : p.callCount ? plural(p.callCount, 'call') : p.messageCount ? 'You never replied' : 'No messages'}</span>}
-                        </td>
-                        <td className="hidden truncate px-2 text-muted-foreground md:table-cell"><OpenInLink to={p.openIn} name={p.name}><SourceLabel source={p.source} /></OpenInLink></td>
+              <Scroll about={JSON.stringify([filters, page, sort])}>
+                {total === 0 ? (
+                  <div className="p-8">
+                    <Note>{params.get('q') || tag || talkedTo || scope || onlyPrivate ? 'Nobody matches these filters.' : 'Nobody here yet. Import a source and its people are listed here.'}</Note>
+                  </div>
+                ) : (
+                  <table className="w-full table-fixed text-left text-sm">
+                    <thead className={HEAD}>
+                      <tr>
+                        <th scope="col" className="w-9 pl-4 md:w-10 md:pl-5">
+                          <input
+                            type="checkbox"
+                            aria-label="Select everyone on this page"
+                            className="block size-4 accent-foreground"
+                            checked={people.filter((p) => !p.isMe).every((p) => selection.picked.has(p.id))}
+                            onChange={(e) => selection.set(people.filter((p) => !p.isMe), e.target.checked)}
+                          />
+                        </th>
+                        {heading('NAME', 'Name', 'md:w-[34%]')}
+                        <th scope="col" className="hidden px-2 py-2.5 font-medium lg:table-cell">Tags</th>
+                        {heading('MESSAGES', 'Messages', 'w-24 text-right')}
+                        {heading('RECENT', 'Last contact', 'w-28 pr-4 md:w-44 md:pl-6')}
+                        <th scope="col" className="hidden w-44 px-2 py-2.5 font-medium md:table-cell">Source</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                    </thead>
+                    <tbody>
+                      {people.map((p, index) => (
+                        // The link covers its whole row.
+                        <tr key={p.id} className="relative border-t border-white/[0.05] transition-colors first:border-t-0 focus-within:bg-white/[0.04] hover:bg-white/[0.04]">
+                          <td className="relative z-10 pl-4 md:pl-5">
+                            {!p.isMe && (
+                              // The label makes the whole cell a target.
+                              <label className="-my-1 -ml-4 flex h-11 items-center pl-4 md:-ml-5 md:pl-5">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select ${p.name}`}
+                                  className="size-4 accent-foreground"
+                                  checked={selection.picked.has(p.id)}
+                                  onChange={(e) => selection.toggle(people, index, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)}
+                                  onKeyDown={(e) => moveTick(e, (to) => selection.set(people.slice(Math.min(index, to), Math.max(index, to) + 1), true))}
+                                />
+                              </label>
+                            )}
+                          </td>
+                          <td className="p-2">
+                            <PersonLink id={p.id} className="flex items-center gap-3 after:absolute after:inset-0">
+                              <Initials name={p.name} className="max-sm:hidden" />
+                              <span className="min-w-0">
+                                <span className="flex items-center gap-1.5 font-medium">
+                                  <span className="truncate">{p.name}</span>
+                                  {p.aiPrivate && <Lock role="img" aria-label="Kept away from AI" className="size-3 shrink-0 text-muted-foreground" />}
+                                </span>
+                                <span className="block h-4 truncate text-xs text-muted-foreground"><SourceIcon source={p.source} alone className="mr-1.5 md:hidden" />{jobOf(p)}</span>
+                              </span>
+                            </PersonLink>
+                          </td>
+                          <td className="hidden px-2 lg:table-cell">
+                            <span className="flex max-h-6 flex-wrap gap-1.5 overflow-hidden">
+                              {p.tags.map((t) => (
+                                <span key={t} className="max-w-32 truncate bg-white/10 px-2 py-0.5 text-xs">
+                                  #{t}
+                                </span>
+                              ))}
+                            </span>
+                          </td>
+                          <td className={cn('px-2 text-right tabular-nums', !p.messageCount && 'text-muted-foreground')}>{p.messageCount.toLocaleString('en')}</td>
+                          <td className="pr-4 pl-2 md:pl-6">
+                            {p.lastContactAt && (
+                              <time dateTime={p.lastContactAt} title={toDate(p.lastContactAt).toLocaleString('en')} className="block">
+                                {ago(p.lastContactAt)}
+                              </time>
+                            )}
+                            {!p.talkedTo && <span className="block text-xs text-muted-foreground">{p.meetingCount ? plural(p.meetingCount, 'meeting') : p.callCount ? plural(p.callCount, 'call') : p.messageCount ? 'You never replied' : 'No messages'}</span>}
+                          </td>
+                          <td className="hidden truncate px-2 text-muted-foreground md:table-cell"><OpenInLink to={p.openIn} name={p.name}><SourceLabel source={p.source} /></OpenInLink></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </Scroll>
               <Pager page={page} total={total} />
               <SelectionBar selection={selection} />
             </>

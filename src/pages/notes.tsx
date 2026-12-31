@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { ArrowLeft, Check, Lock } from 'lucide-react'
 import { FilterInput, PAGE_SIZE, Pager, usePage } from '@/components/filters'
 import { Markdown } from '@/components/markdown'
-import { Answer, CARD, Chip, LINK, Note, PageHeader, ROW } from '@/components/panel'
+import { Answer, CARD, Chip, FIT, LINK, Note, PageHeader, ROW, Scroll } from '@/components/panel'
 import { WebLink } from '@/components/linked-text'
 import { PersonLink } from '@/components/person'
 import { SourceIcon, SourceLabel, sourceName } from '@/components/source-icon'
@@ -85,29 +85,31 @@ export function Notes() {
           </Note>
         </div>
       ) : (
-        <div className="grid items-start gap-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <section aria-label="Notes" className={cn(CARD, 'min-w-0', open && 'max-lg:hidden')}>
-            <Answer query={query}>
+        <div className="grid items-start gap-2 fit:min-h-60 fit:flex-1 fit:grid-rows-1 fit:items-stretch lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <section aria-label="Notes" className={cn(CARD, FIT, 'min-w-0', open && 'max-lg:hidden')}>
+            <Answer query={query} className={cn(FIT, 'fit:flex-1')}>
               {({ importedNotes: { total, notes } }) => (
                 <>
-                  {total === 0 && <div className="p-5"><Note>{search ? 'No note has all of these words.' : 'There are none.'}</Note></div>}
-                  <ul>
-                    {notes.map((n) => (
-                      <li key={n.id} className="border-t border-white/[0.05] first:border-t-0">
-                        <a href={hrefWith({ note: n.id })} aria-current={n.id === open || undefined} className={cn(ROW, 'flex gap-3 px-4 py-2.5 text-sm', n.id === open && 'bg-white/[0.08]')}>
-                          <SourceIcon source={n.scope} alone className="mt-0.5 size-4" />
-                          <span className="min-w-0 flex-1">
-                            <span className={cn('block truncate font-medium', n.done && 'text-muted-foreground line-through')}>{n.title}</span>
-                            <span className="block truncate text-xs text-muted-foreground">
-                              {[details(n), preview(n)].filter(Boolean).join(' · ')}
+                  <Scroll about={JSON.stringify([search, source, kept, page])} className="fit:flex-1">
+                    {total === 0 && <div className="p-5"><Note>{search ? 'No note has all of these words.' : 'There are none.'}</Note></div>}
+                    <ul>
+                      {notes.map((n) => (
+                        <li key={n.id} className="border-t border-white/[0.05] first:border-t-0">
+                          <a href={hrefWith({ note: n.id })} aria-current={n.id === open || undefined} className={cn(ROW, 'flex gap-3 px-4 py-2.5 text-sm', n.id === open && 'bg-white/[0.08]')}>
+                            <SourceIcon source={n.scope} alone className="mt-0.5 size-4" />
+                            <span className="min-w-0 flex-1">
+                              <span className={cn('block truncate font-medium', n.done && 'text-muted-foreground line-through')}>{n.title}</span>
+                              <span className="block truncate text-xs text-muted-foreground">
+                                {[details(n), preview(n)].filter(Boolean).join(' · ')}
+                              </span>
                             </span>
-                          </span>
-                          {n.privateBecause && <Lock aria-label="Kept away from AI" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
-                          {n.copyId && <Check aria-label="In My world" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
+                            {n.privateBecause && <Lock aria-label="Kept away from AI" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
+                            {n.copyId && <Check aria-label="In My world" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </Scroll>
                   <Pager page={page} total={total} />
                 </>
               )}
@@ -122,17 +124,18 @@ export function Notes() {
 
 function Reader({ id }: { id: string }) {
   const query = useQuery<{ note: OpenNote | null }>(ONE, { id })
-  const top = useRef<HTMLElement>(null)
-  // The list can be scrolled far down, and on a phone it is gone.
+  // On a phone the list can be scrolled far down, and is gone now. Elsewhere the note has its own scrolling.
   useEffect(() => void document.querySelector('main')?.scrollTo({ top: 0 }), [])
   return (
-    <section ref={top} aria-label="Note" className={cn(CARD, 'min-w-0 p-4 md:p-5 lg:sticky lg:top-3')}>
+    <section aria-label="Note" className={cn(CARD, FIT, 'min-w-0')}>
+      <Scroll className="p-4 fit:flex-1 md:p-5">
       <a href={hrefWith({ note: null })} className={cn(LINK, '-mt-1 mb-3 inline-flex h-9 items-center gap-2 text-sm text-muted-foreground lg:hidden')}>
         <ArrowLeft className="size-4" /> All notes
       </a>
       <Answer query={query}>
         {({ note }) => (note && note.scope !== 'world' ? <Open note={note} /> : <Note>This note isn't here any more.</Note>)}
       </Answer>
+      </Scroll>
     </section>
   )
 }

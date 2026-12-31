@@ -3,7 +3,7 @@ import { ExternalLink } from 'lucide-react'
 import { ColumnChart, COST, RECEIVED, SENT, type Series } from '@/components/charts'
 import { LangfuseStatus } from '@/components/langfuse-status'
 import { CopyCommand } from '@/components/copy-command'
-import { Answer, CARD, Chip, LINK, Note, PageHeader, Panel, Total } from '@/components/panel'
+import { Answer, CARD, Chip, LINK, Note, PageHeader, Scroll, Panel, Total } from '@/components/panel'
 import { PersonLink } from '@/components/person'
 import { SourceLabel } from '@/components/source-icon'
 import type { PersonRef } from '@/lib/api'
@@ -61,15 +61,17 @@ export function Usage() {
           ))}
         </div>
       </div>
-      <Answer query={query} className="flex flex-col gap-3">
-        {({ usage }) => (
-          <>
-            {usage.traced && <LangfuseStatus />}
-            {usage.traced ? <Numbers traced={usage.traced} range={range} /> : <Missing status={usage.status} problem={usage.problem} />}
-            <NotCounted untraced={usage.untraced} />
-          </>
-        )}
-      </Answer>
+      <Scroll>
+        <Answer query={query} className="flex flex-col gap-3">
+          {({ usage }) => (
+            <>
+              {usage.traced && <LangfuseStatus />}
+              {usage.traced ? <Numbers traced={usage.traced} range={range} /> : <Missing status={usage.status} problem={usage.problem} />}
+              <NotCounted untraced={usage.untraced} />
+            </>
+          )}
+        </Answer>
+      </Scroll>
     </>
   )
 }

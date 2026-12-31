@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, CircleOff, KeyRound, Laptop, Network, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
-import { Answer, CARD, Chip, Note, PageHeader, Panel } from '@/components/panel'
+import { Answer, CARD, Chip, Note, PageHeader, Scroll, Panel } from '@/components/panel'
 import { Switch } from '@/components/switch'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,24 +30,26 @@ export function Mcp() {
       <PageHeader title="MCP">
         Let Claude, or another assistant that speaks MCP, look things up in your brain. It can only read, and it needs a key that you make here.
       </PageHeader>
-      <Answer query={query} className="flex flex-col gap-3">
-        {({ mcp: { on, server, docker, keys } }) => (
-          <>
-            <Power on={on} />
-            <State on={on} server={server} docker={docker} keys={keys.length} />
-            <div className="grid items-start gap-3 xl:grid-cols-2">
-              <div className="flex min-w-0 flex-col gap-3">
-                <Keys keys={keys} fresh={fresh} setFresh={setFresh} />
-                <Reading />
+      <Scroll>
+        <Answer query={query} className="flex flex-col gap-3">
+          {({ mcp: { on, server, docker, keys } }) => (
+            <>
+              <Power on={on} />
+              <State on={on} server={server} docker={docker} keys={keys.length} />
+              <div className="grid items-start gap-3 xl:grid-cols-2">
+                <div className="flex min-w-0 flex-col gap-3">
+                  <Keys keys={keys} fresh={fresh} setFresh={setFresh} />
+                  <Reading />
+                </div>
+                <div className="flex min-w-0 flex-col gap-3">
+                  <Connect on={on} server={server ?? DEFAULT} secret={fresh?.secret ?? null} />
+                  <Listening server={server} docker={docker} />
+                </div>
               </div>
-              <div className="flex min-w-0 flex-col gap-3">
-                <Connect on={on} server={server ?? DEFAULT} secret={fresh?.secret ?? null} />
-                <Listening server={server} docker={docker} />
-              </div>
-            </div>
-          </>
-        )}
-      </Answer>
+            </>
+          )}
+        </Answer>
+      </Scroll>
     </>
   )
 }

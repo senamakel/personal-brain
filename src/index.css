@@ -4,6 +4,8 @@
 @import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
+/* Room for panes that scroll on their own, below a page's header. On a phone or in a low window the whole page scrolls instead. */
+@custom-variant fit (@media (min-width: 48rem) and (min-height: 36rem));
 
 @theme inline {
     --font-heading: var(--font-sans);

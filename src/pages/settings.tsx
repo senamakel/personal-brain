@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, Cloud, FlaskConical, KeyRound, Laptop, LoaderCircle, Plus, Server, Trash2 } from 'lucide-react'
 import { CopyCommand } from '@/components/copy-command'
 import { SELECT } from '@/components/filters'
-import { LINK, Answer, CARD, Note, PageHeader, Panel } from '@/components/panel'
+import { LINK, Answer, CARD, Note, PageHeader, Scroll, Panel } from '@/components/panel'
 import { ModelPicker, useChoices } from '@/components/model-picker'
 import { Switch } from '@/components/switch'
 import { Button } from '@/components/ui/button'
@@ -27,24 +27,26 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings">Which AI Superbrain uses, the keys it needs, and how it looks. Every change is saved at once and works right away.</PageHeader>
-      <Answer query={query} className="flex flex-col gap-3">
-        {({ settings }) => (
-          <>
-            {settings.problem && <Problem>{settings.problem}</Problem>}
-            <div className="grid items-start gap-3 xl:grid-cols-2">
-              <div className="flex min-w-0 flex-col gap-3">
-                <Service settings={settings} />
-                <Models settings={settings} />
+      <Scroll>
+        <Answer query={query} className="flex flex-col gap-3">
+          {({ settings }) => (
+            <>
+              {settings.problem && <Problem>{settings.problem}</Problem>}
+              <div className="grid items-start gap-3 xl:grid-cols-2">
+                <div className="flex min-w-0 flex-col gap-3">
+                  <Service settings={settings} />
+                  <Models settings={settings} />
+                </div>
+                <div className="flex min-w-0 flex-col gap-3">
+                  <Look />
+                  <Tokens keys={settings.keys.filter((k) => /_TOKEN/.test(k.name))} />
+                  <Rest settings={settings} />
+                </div>
               </div>
-              <div className="flex min-w-0 flex-col gap-3">
-                <Look />
-                <Tokens keys={settings.keys.filter((k) => /_TOKEN/.test(k.name))} />
-                <Rest settings={settings} />
-              </div>
-            </div>
-          </>
-        )}
-      </Answer>
+            </>
+          )}
+        </Answer>
+      </Scroll>
     </>
   )
 }
