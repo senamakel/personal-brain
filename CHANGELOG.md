@@ -10,9 +10,9 @@
 - Progress shows what comes next over all apps
 - A new design, made around what people come to do. See [Design](docs/design.md)
 - The dashboard opens on Today: what is worth doing, with a button to write to the person, what people told you, who is drifting away, and your goals
-- Eight places in the menu instead of twelve pages, with tabs. On a phone the main ones are at the bottom. All links from before still work
+- Nine places in the menu instead of twelve pages, with tabs. On a phone the main ones are at the bottom. All links from before still work
 - A person opens with how long ago you talked, what they need and what you said. Tags and the AI switch come last, and the top always says whether AI may read them
-- The galaxy is now People, Map
+- The galaxy is now Map, below My world in the menu
 - Three themes under Settings, Appearance: Warm graphite, Black and Plum
 - An empty brain says what to do next, step by step
 - Fixed: a note of My world that you make private is no longer sent with an earlier answer that quotes it, or during a running agent job

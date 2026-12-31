@@ -108,5 +108,5 @@ test('an address nobody knows opens Today', async () => {
 
 test('a phone has the main places within reach, and the others in the menu', async () => {
   await show(<App />)
-  expect(within(screen.getByRole('navigation', { name: 'Main pages' })).getAllByRole('link').map((l) => l.textContent)).toEqual(PLACES.filter((p) => !p.below).map((p) => p.name))
+  expect(within(screen.getByRole('navigation', { name: 'Main pages' })).getAllByRole('link').map((l) => l.textContent)).toEqual(PLACES.filter((p) => !p.below && !p.menuOnly).map((p) => p.name))
 })

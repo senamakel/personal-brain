@@ -1,6 +1,6 @@
 # People
 
-Everybody you know from the apps you brought in. The place has three tabs: **Everyone**, **Groups** and **Map**.
+Everybody you know from the apps you brought in. The place has two tabs: **Everyone** and **Groups**. The [map](#the-map) has its own place in the menu.
 
 Somebody you know from two apps is there twice, once for each. Superbrain doesn't merge them.
 
@@ -62,7 +62,7 @@ Tag a group `#private` and no AI reads any of it.
 
 ## The map
 
-Everybody at once, as a galaxy. You are the star in the middle.
+Everybody at once, as a galaxy. **Map** is in the menu, below My world. You are the star in the middle.
 
 ![The map](../assets/overview.webp)
 

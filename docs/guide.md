@@ -15,7 +15,7 @@ pnpm demo   # the same with a made-up network, on http://localhost:5174 (separat
 
 The dashboard opens on **Today**: what is worth doing now, with a button to write to the person, what people told you, and who is drifting away. Why each page is the way it is, is in [Design](design.md).
 
-**People, Map** shows everyone as a galaxy. The logos around you are your sources: click one to see only its people, or its notes if it has no people.
+**Map**, below My world in the menu, shows everyone as a galaxy. The logos around you are your sources: click one to see only its people, or its notes if it has no people.
 You are the star in the middle and the sooner you last talked to someone, the closer
 they are. People with something in common share an arm, joined as a constellation: click its name to
 light it up. Give someone a `topic: Climate` property to put them in a constellation of your own.

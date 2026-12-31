@@ -19,7 +19,7 @@ Replace them when somebody has talked to real users.
 ## What follows
 
 1. **Start with what to do.** Today lists what is worth doing, with the button that does it. Counts are not news.
-2. **Eight places instead of twelve.** What people come for is on top: Today, Ask, People, Opportunities, My world. What keeps it running is below: Your data, Settings and Docs. Pages that belong together are tabs of one place. Every old address still works.
+2. **Nine places instead of twelve.** What people come for is on top: Today, Ask, People, Opportunities, My world, Map. What keeps it running is below: Your data, Settings and Docs. Pages that belong together are tabs of one place. Every old address still works.
 3. **A person comes first, their settings last.** Who, how long ago, what they need, what you said. Then details, tags and AI. Whether AI may read them is always said at the top.
 4. **Say it in words somebody would use.** "Reading your messages", not "Extract facts". The technical word may stand where Jun needs it to search the docs.
 5. **An empty page says what to do next**, and which step you are at.
@@ -34,9 +34,10 @@ Replace them when somebody has talked to real users.
 | --- | --- | --- |
 | Today | | `#/` |
 | Ask | | `#/chat` |
-| People | Everyone, Groups, Map | `#/people`, `#/groups`, `#/map` |
+| People | Everyone, Groups | `#/people`, `#/groups` |
 | Opportunities | For you, Needs and offers | `#/insights`, `#/signals` |
 | My world | Goals and tasks, Notes from apps | `#/world`, `#/notes` |
+| Map | | `#/map`, on a phone only in the menu |
 | Your data | Sources, Progress, Usage | `#/sources`, `#/pipelines`, `#/usage` |
 | Settings | Your AI, Appearance, Assistants | `#/settings`, `#/appearance`, `#/mcp` |
 | Docs | | `#/docs` |

@@ -79,7 +79,7 @@ function Tabs({ current }: { current: string }) {
 /** Within reach of a thumb. The rest is in the menu. */
 const PhoneTabs = ({ current }: { current: string }) => (
   <nav aria-label="Main pages" className="grid shrink-0 grid-cols-5 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
-    {PLACES.filter((p) => !p.below).map((p) => <PlaceLink key={p.name} place={p} current={current} className="h-14 flex-col justify-center gap-1 rounded-none text-[11px]" />)}
+    {PLACES.filter((p) => !p.below && !p.menuOnly).map((p) => <PlaceLink key={p.name} place={p} current={current} className="h-14 flex-col justify-center gap-1 rounded-none text-[11px]" />)}
   </nav>
 )
 
