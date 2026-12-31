@@ -127,8 +127,9 @@ export const appleMail: DeviceSource = {
       }
     }
     if (broken > rows.length / 100) throw new DeviceError(`${broken} of ${rows.length} mails could not be read. Mail probably stores them in a new way that this version doesn't know yet, so nothing was read.`)
-    if (box.total && !box.own().size) throw new DeviceError('No mail on this Mac is in a folder for sent mail, so it is not clear which address is yours.')
-    const batch = box.toBatch('Mail', 'apple-mail', { ...options, me: myAddresses(options.dir ?? deviceDir()) })
+    const me = myAddresses(options.dir ?? deviceDir())
+    if (box.total && !box.own(me).size) throw new DeviceError('No mail on this Mac is in a folder for sent mail, so it is not clear which address is yours.')
+    const batch = box.toBatch('Mail', 'apple-mail', { ...options, me })
     if (missing) skip(batch, 'not downloaded to this Mac', missing)
     if (broken) skip(batch, 'could not be read', broken)
     return batch

@@ -90,7 +90,7 @@ export function toBatch(reader: Reader, messages: Iterable<RawMessage>, options:
     source, id: c.id, name: cleanName(c.name) ?? 'Group without a name', members: c.memberCount, people: (c.members ?? []).filter((h) => added.has(h)),
   }))
   batch.chats = [...chats.values()].map((c) => ({
-    id: c.id, group: c.group, messages: c.messages, name: c.group ? c.name || 'Group' : (c.handle && (book?.find(c.handle)?.name ?? names?.get(c.handle)?.name)) || c.name || c.handle || c.id,
+    id: c.id, group: c.group, messages: c.messages, ...(without?.has(c.id) && { out: true }), name: c.group ? c.name || 'Group' : (c.handle && (book?.find(c.handle)?.name ?? names?.get(c.handle)?.name)) || c.name || c.handle || c.id,
   }))
   checkDates(app, batch.messages)
   return batch
