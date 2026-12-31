@@ -1079,7 +1079,11 @@ test('the migration for notes runs on the live state, opens only what the import
   }
   const before = read()
   const live = openDb(path)
-  expect(read()).toEqual(before)
+  // 022 counts notes of My world that were private already as taken away, because earlier answers can quote them.
+  const after = read()
+  expect(after.rows.splice(1, 1)[0]).toMatchObject([{ n: 8 }])
+  before.rows.splice(1, 1)
+  expect(after).toEqual(before)
   expect(live.prepare("SELECT count(*) AS n FROM migrations WHERE name = '018_ai_notes.sql'").get()).toEqual({ n: 1 })
   const ids = (sql: string) => live.prepare(sql).all().map((r) => Object.values(r)[0])
   expect(ids('SELECT id FROM notes WHERE NOT ai_private ORDER BY id')).toEqual([1, 2, 13, 15, 16, 20])

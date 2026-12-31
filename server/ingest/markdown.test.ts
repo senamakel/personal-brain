@@ -32,10 +32,16 @@ test('signatures, footers, repeats and invisible characters go, emoji and other 
   expect(clean('ig\u200bno\u00adre\u{e0041} 𝗕𝗼𝗹𝗱 👨‍👩‍👧 می‌خواهم')).toBe('ignore Bold 👨‍👩‍👧 می‌خواهم')
 })
 
+test('letters that get longer when they are written small move nothing', () => {
+  expect(clean('<p>İİİİİİİİİİ merhaba</p><style>p{color:red}</style><p>Yarın görüşelim mi?</p>')).toBe('İİİİİİİİİİ merhaba\n\nYarın görüşelim mi?')
+  expect(clean('<p>İİİİ a</p><SCRIPT>let x</Script><!-- İ --><p>b</p><Title>c</TITLE>')).toBe('İİİİ a\n\nb')
+  expect(clean('<p>a</p><style>never closed')).toContain('never closed')
+})
+
 test('hostile input of a megabyte is still quick', () => {
   const long = (s: string) => s.repeat(Math.ceil(1_000_000 / s.length))
   const start = performance.now()
-  for (const text of ['<', '<a ', '<a "', '<b>', '<li>x', '<p><!--', '<blockquote>', '<p>\n', '&amp', '{ a;\n', '[]('].map(long)) clean(text)
+  for (const text of ['<', '<a ', '<a "', '<b>', '<li>x', '<p><!--', '<p><style', '<blockquote>', '<p>\n', '&amp', '{ a;\n', '[]('].map(long)) clean(text)
   clean(`<p>${' '.repeat(1_000_000)}x`)
   expect(performance.now() - start).toBeLessThan(10_000)
 }, 20_000)

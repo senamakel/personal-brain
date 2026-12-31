@@ -76,7 +76,7 @@ async function main() {
   if (path) {
     const source = detectSource(path)
     const { added, skipped } = importFile(db, source, path, { me: values.me, account: values.account, accountName: values['account-name'] })
-    console.log(`Import (${source.name}): ${added.people} new people, ${added.messages} new messages${added.notes ? `, ${added.notes} new notes (private)` : ''}${added.events ? `, ${added.events} new meetings and calls` : ''}`)
+    console.log(`Import (${source.name}): ${added.people} new people, ${added.messages} new messages${added.notes ? `, ${added.notes} new notes` : ''}${added.events ? `, ${added.events} new meetings and calls` : ''}`)
     if (added.strangers) console.log(`  not stored ${added.strangers}: calls with a number nobody in your brain has`)
     if (added.nameless) console.log(`  not added ${added.nameless}: people you met once, whose invitation has no name`)
     for (const [reason, n] of Object.entries(skipped)) console.log(`  skipped ${n}: ${reason}`)

@@ -15,10 +15,10 @@ const ONE_TIME = [
 /** Nobody chats about a code in a whole page, but such a page may well have a number in it. */
 const MAX_CODE_CHARS = 400
 
-const AMOUNT = /(?:[$€£¥₹₺₽₩]|\b(?:usd|eur|gbp|inr|rs|aed|chf|try|sgd|cad|aud|jpy)\b\.?)\s?\d|\d[\d.,]*\s?(?:[$€£¥₹₺₽₩]|\b(?:usd|eur|gbp|inr|aed|chf|try|sgd|cad|aud|jpy|tl)\b)/i
+const AMOUNT = /(?:[$€£¥₹₺₽₩]|\b(?:usd|eur|gbp|inr|rs|aed|chf|try|sgd|cad|aud|jpy)\b\.?)\s?\d|(?<!\d)\d[\d.,]{0,40}\s?(?:[$€£¥₹₺₽₩]|\b(?:usd|eur|gbp|inr|aed|chf|try|sgd|cad|aud|jpy|tl)\b)/i
 const BOOKED = /\b(?:debited|credited|withdrawn|withdrawal|spent|purchase|transaction|charged|declined|abgebucht|gutschrift|kartenzahlung|umsatz|compra|cargo|retiro|harcama)\b/i
 /** "XX1234", "**** 1234", "ending in 1234" or a balance: only a bank writes like this. */
-const MASKED = /(?:[x*•]{2,}[ -]?\d{2,6}\b)|\bend(?:ing|s) (?:in|with)? ?\d{3,4}\b|\b(?:avl|avbl|available|current|remaining)\.? (?:bal|balance|credit|limit)\b|\bupi ref\b/i
+const MASKED = /(?:(?<![x*•])[x*•]{2,}[ -]?\d{2,6}\b)|\bend(?:ing|s) (?:in|with)? ?\d{3,4}\b|\b(?:avl|avbl|available|current|remaining)\.? (?:bal|balance|credit|limit)\b|\bupi ref\b/i
 const AUTOMATIC = /\b(?:dear|your (?:a\/c|account|card)|if not (?:you|done)|not you\?|call \d|ref(?:erence)?\.? ?(?:no|id|#|:)|(?:ihr|sehr geehrte)|su (?:cuenta|tarjeta))/i
 const ACCOUNT = /\b(?:a\/c|acct|account|card|karte|konto|tarjeta|cuenta|kart|upi)\b/i
 

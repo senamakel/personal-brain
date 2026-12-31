@@ -122,6 +122,8 @@ export function readZip(path: string | Buffer, limit = MAX_FILE): Entry[] {
           }),
         stream: () => {
           const from = open(data)
+          // "From here to before here" is no part of a file.
+          if (packed === 0) return Readable.from([] as Buffer[])
           const file = typeof path === 'string' ? createReadStream(path, { start: from, end: from + packed - 1, highWaterMark: 1 << 20 }) : Readable.from([path.subarray(from, from + packed)])
           if (method === 0) return file
           const out = createInflateRaw({ chunkSize: 1 << 20 })

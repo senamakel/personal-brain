@@ -1,4 +1,5 @@
 import { decodeEntities } from '../ingest/html.ts'
+import { hideSecrets } from '../ingest/secrets.ts'
 import { link, webAddress, type Block } from '../notion/blocks.ts'
 import { readZip, type Entry } from './zip.ts'
 
@@ -8,6 +9,8 @@ import { readZip, type Entry } from './zip.ts'
 const MAX_PART = 32 * 1024 * 1024
 const MAX_ALL = 96 * 1024 * 1024
 const MOST_SLIDES = 500
+const MOST_SHEETS = 20
+const missing = (count: number, what: string): Block[] => (count > 0 ? [{ kind: 'text', text: `(${count.toLocaleString('en')} more ${what} only in the file)` }] : [])
 
 /** The parts of a file by name. Throws if it is no zip, or wants to become larger than any real one. */
 function open(file: Buffer) {
@@ -140,10 +143,11 @@ export function readPptx(file: Buffer): Block[] {
   const { names, read } = open(file)
   const slides = names.map((n) => /^ppt\/slides\/slide(\d+)\.xml$/.exec(n)).filter((m) => m !== null).sort((a, b) => Number(a[1]) - Number(b[1]))
   if (!names.includes('ppt/presentation.xml')) throw new Error('Not a presentation')
-  return slides.slice(0, MOST_SLIDES).flatMap(([name, number]) => {
+  const found = slides.slice(0, MOST_SLIDES).flatMap(([name, number]) => {
     const blocks = paragraphs(read(name))
     return blocks.length ? [{ kind: 'heading', text: `Slide ${number}`, level: 2 } as const, ...blocks] : []
   })
+  return [...found, ...missing(slides.length - MOST_SLIDES, 'slides')]
 }
 
 /** How much of a table is kept: enough to know what it is about. */
@@ -151,17 +155,23 @@ export const ROWS = 50
 export const COLUMNS = 20
 const CELL_CHARS = 300
 const TABLE_CHARS = 12_000
+/** Hidden before it is cut, or half a key could be left at the end. */
+const shorten = (cell: string) => {
+  if (cell.length <= CELL_CHARS) return cell
+  const safe = hideSecrets(cell.slice(0, 4 * CELL_CHARS))
+  return safe.length > CELL_CHARS || cell.length > 4 * CELL_CHARS ? `${safe.slice(0, CELL_CHARS)}…` : safe
+}
 /** The head of a table, and a line about what is missing. `more` is how many rows were not even given. */
 export function headOf(all: string[][], more = 0): Block[] {
   const filled = all.filter((r) => r.some((c) => c.trim()))
   const wide = Math.max(0, ...filled.map((r) => r.findLastIndex((c) => c.trim()) + 1))
-  const head = filled.slice(0, ROWS).map((r) => r.slice(0, Math.min(COLUMNS, wide)).map((c) => (c.length > CELL_CHARS ? `${c.slice(0, CELL_CHARS)}…` : c)))
+  const head = filled.slice(0, ROWS).map((r) => r.slice(0, Math.min(COLUMNS, wide)).map(shorten))
   let chars = 0
   const rows = head.filter((r, y) => (chars += r.join(' | ').length) <= TABLE_CHARS || y === 0)
   if (!rows.length) return []
   const left = filled.length - rows.length + more
-  const missing = [left && `${left.toLocaleString('en')} more rows`, wide > COLUMNS && `${wide - COLUMNS} more columns`].filter(Boolean).join(' and ')
-  return [{ kind: 'table', rows, header: true }, ...(missing ? [{ kind: 'text', text: `(${missing} only in the file)` } as const] : [])]
+  const rest = [left && `${left.toLocaleString('en')} more rows`, wide > COLUMNS && `${wide - COLUMNS} more columns`].filter(Boolean).join(' and ')
+  return [{ kind: 'table', rows, header: true }, ...(rest ? [{ kind: 'text', text: `(${rest} only in the file)` } as const] : [])]
 }
 
 const DATE_FORMATS = [[14, 22], [27, 36], [45, 47], [50, 58]]
@@ -209,7 +219,7 @@ export function readXlsx(file: Buffer): Block[] {
     else if (p.kind === 'text' && shared.length) shared[shared.length - 1] += p.text
   }
   const dates = dateStyles(read('xl/styles.xml'))
-  const found = sheets.slice(0, 20).flatMap(({ name, path }) => {
+  const found = sheets.slice(0, MOST_SHEETS).flatMap(({ name, path }) => {
     const rows: string[][] = []
     let more = 0
     let row: string[] = []
@@ -231,7 +241,7 @@ export function readXlsx(file: Buffer): Block[] {
         if (!text || at > 16_384) continue
         const number = type === 'n' ? Number(text) : NaN
         while (row.length < at) row.push('')
-        row[at] = type === 's' ? shared[Number(text)] ?? '' : type === 'b' ? (text === '1' ? 'yes' : 'no') : Number.isNaN(number) ? text : date ? toDate(number, from1904) : String(Number(number.toPrecision(12)))
+        row[at] = type === 's' ? shared[Number(text)] ?? '' : type === 'b' ? (text === '1' ? 'yes' : 'no') : Number.isNaN(number) ? text : date ? toDate(number, from1904) : String(Number(number.toPrecision(15)))
       } else if (p.name === 'row' && row.some((c) => c?.trim())) {
         if (rows.length < ROWS) rows.push(row)
         else more++
@@ -240,5 +250,8 @@ export function readXlsx(file: Buffer): Block[] {
     const blocks = headOf(rows, more)
     return blocks.length ? [{ name, blocks }] : []
   })
-  return found.flatMap(({ name, blocks }) => (found.length > 1 ? [{ kind: 'heading', text: name, level: 2 } as const, ...blocks] : blocks))
+  return [
+    ...found.flatMap(({ name, blocks }) => (found.length > 1 ? [{ kind: 'heading', text: name, level: 2 } as const, ...blocks] : blocks)),
+    ...missing(sheets.length - MOST_SHEETS, 'sheets'),
+  ]
 }

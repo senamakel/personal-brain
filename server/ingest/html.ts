@@ -26,15 +26,18 @@ export function decodeEntities(text: string) {
 
 /** Removes everything from one marker to another. Not a regex: many unclosed markers would make that slow. */
 function dropBetween(text: string, from: string, to: string) {
-  const lower = text.toLowerCase()
+  // Not in a copy in small letters: some letters get longer there, and then every position after them is wrong.
+  const [start, end] = [from, to].map((marker) => new RegExp(marker.replace(/[^\w\s]/g, '\\$&'), 'gi'))
   let out = ''
   let at = 0
   for (;;) {
-    const start = lower.indexOf(from, at)
-    const end = start < 0 ? -1 : lower.indexOf(to, start + from.length)
-    if (end < 0) return out + text.slice(at)
-    out += text.slice(at, start)
-    at = end + to.length
+    start.lastIndex = at
+    const opened = start.exec(text)
+    if (!opened) return out + text.slice(at)
+    end.lastIndex = start.lastIndex
+    if (!end.exec(text)) return out + text.slice(at)
+    out += text.slice(at, opened.index)
+    at = end.lastIndex
   }
 }
 

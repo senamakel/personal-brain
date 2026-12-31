@@ -40,6 +40,8 @@ docker compose stop
 ```
 
 Langfuse is on http://localhost:3300. Sign in as `me@brain.local` with the password in `.env.langfuse.local`.
+`pnpm stack` also writes `.env.langfuse-mcp.local`, with only the keys the MCP server needs to record its calls. After updating from an older version, run it once:
+until then `docker compose up` works, but questions to `ask` over MCP are not recorded.
 `docker compose down -v` deletes its traces, and never touches `data/`. If a port is taken, set `WEB_PORT`, `API_PORT` or
 `LANGFUSE_PORT` in `.env`.
 
@@ -104,7 +106,7 @@ pnpm ingest path/to/export
 
 The stages are:
 
-1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent [WhatsApp groups](device.md#groups) and [Slack channels](slack.md#import).
+1. **Import** people and messages. Re-importing a newer export only adds what's new. Group chats are skipped, except LinkedIn messages other people sent there (kept as a group, not as a chat with you), [WhatsApp groups](device.md#groups) and [Slack channels](slack.md#import).
 2. **Rules** turn HTML into Markdown, strip code, signatures and blobs, then pull out emails, phone numbers and links.
 3. **LLM** (`openai/gpt-oss-20b` by default) extracts roles, needs, offers, plans and so on, each linked to its message.
 
@@ -169,7 +171,7 @@ numbers and sign-in links with `[secret]`, and keeps the rest of the message. Th
 When in doubt it hides. What it can't recognise is a password that looks like a normal word and that nobody calls a password.
 
 To apply newer rules to what is already in the database, back it up, stop the app, and run `docker compose run --rm scrub --dry-run`, then the same without
-`--dry-run`. Without Docker it is `pnpm scrub`. Older backups and the requests already recorded in Langfuse keep what they had.
+`--dry-run`. Without Docker it is `pnpm scrub`. If it says that something else is using the database, stop that and run it again. Older backups and the requests already recorded in Langfuse keep what they had.
 
 ## Keep people and sources away from AI
 

@@ -82,7 +82,7 @@ export function choicesFrom(endpoints: Endpoint[], embedding: Set<string>, use: 
 
 /** The models to choose from for one use, at the service that is set. */
 export async function listModels(use: Use, env = process.env): Promise<Choice[]> {
-  const baseUrl = (use === 'EMBED' && env.EMBED_BASE_URL ? env.EMBED_BASE_URL : (env.LLM_BASE_URL ?? OPENROUTER)).replace(/\/+$/, '')
+  const baseUrl = (use === 'EMBED' && env.EMBED_BASE_URL ? env.EMBED_BASE_URL : (env.LLM_BASE_URL || OPENROUTER)).replace(/\/+$/, '')
   if (baseUrl === OPENROUTER) {
     const { hosts, embedding } = await openRouterList()
     return choicesFrom(hosts, embedding, use)

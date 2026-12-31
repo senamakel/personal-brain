@@ -29,8 +29,8 @@ export type History = {
   messages: Stored[]
 }
 
-/** Raise this after changing what is kept or left out: everything is then read again. */
-const VERSION = 1
+/** Raise this after changing what is kept or left out: everything is then read again. Files of version 1 can lack the weeks before a --since. */
+const VERSION = 2
 
 /**
  * What was read from Slack, one private file for each conversation. So a run that stops can go on, a dry run
@@ -43,7 +43,7 @@ export function openStore(dir: string, team: string) {
       if (!existsSync(path(conversation))) return undefined
       try {
         const history = JSON.parse(readFileSync(path(conversation), 'utf8')) as History
-        return history.version === VERSION ? history : undefined
+        return Array.isArray(history.messages) && [1, VERSION].includes(history.version) ? history : undefined
       } catch {
         return undefined
       }
@@ -52,6 +52,9 @@ export function openStore(dir: string, team: string) {
   }
 }
 export type Store = ReturnType<typeof openStore>
+
+/** Whether nothing is missing in between. An older file only helps with what Slack doesn't show any more. */
+export const isSound = (history: History) => history.version === VERSION
 
 /** Ids become file names. */
 export function safeId(id: unknown): string {

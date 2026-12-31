@@ -542,6 +542,21 @@ test('leaves out mail that is in the Google export already', () => {
   expect(batch.messages).toHaveLength(1)
   expect(batch.skipped).toMatchObject({ 'already in your Gmail export': 1 })
 })
+test('knows who you are when all mail you sent is in the Google export', () => {
+  fixture.makeMail(home, [...mails().slice(0, 2), { id: 7, urls: [ALL], bytes: mail({ 'Message-ID': '<seven@x>', 'List-Unsubscribe': undefined, Subject: 'Offer' }, 'Unsubscribe any time') }])
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'gmail-ids.txt'), `${mailId(new Mail(mails()[0].bytes!))}\n`)
+  // Without the list of your addresses, the mail you sent still says it.
+  const batch = appleMail.read(options)
+  expect(batch.skipped).toMatchObject({ 'already in your Gmail export': 1 })
+  expect(batch.own).toContain(ME)
+  // You wrote to Ada, so what looks automatic from her is not left out.
+  expect(batch.messages.map((m) => m.personId)).toEqual(['ada@orbit.example', 'ada@orbit.example'])
+  rmSync(join(home, 'Library/Mail'), { recursive: true })
+  fixture.makeMail(home, mails().map((m) => ({ ...m, urls: [ALL] })))
+  writeFileSync(join(dir, 'my-addresses.txt'), `${ME}\n`)
+  expect(appleMail.read(options).messages.length).toBeGreaterThan(0)
+})
 test('stops if Mail stores its mails in another way', () => {
   fixture.makeMail(home, mails().map((m) => ({ ...m, urls: [ALL] })))
   expect(() => appleMail.read(options)).toThrow('which address is yours')

@@ -66,17 +66,29 @@ export const linkedin: Source = {
       ?? rows.find((r) => isMe(r['TO']) && profileId(r['RECIPIENT PROFILE URLS']))?.['RECIPIENT PROFILE URLS'])
     if (mine) batch.accounts = [{ source, handle: mine, name: me }]
 
+    /** Conversations with more than one other person. Their messages say nothing about how close you are to whoever wrote them. */
+    const inGroup = new Map<string, { name?: string; members: number; people: Set<string> }>()
+    const recipientsOf = (row: Row) => (row['RECIPIENT PROFILE URLS'] ?? '').split(',').filter((u) => u.trim())
+    for (const row of rows) {
+      const recipients = recipientsOf(row)
+      if (recipients.length < 2) continue
+      const group = inGroup.get(row['CONVERSATION ID']) ?? { members: 0, people: new Set() }
+      inGroup.set(row['CONVERSATION ID'], { name: row['CONVERSATION TITLE']?.trim() || group.name, members: Math.max(group.members, recipients.length + 1), people: group.people })
+    }
+
     const known = new Set(batch.people.map((p) => p.id))
     for (const row of rows) {
       const body = row['CONTENT']?.trim()
-      const fromMe = isMe(row['FROM'])
-      const recipients = (row['RECIPIENT PROFILE URLS'] ?? '').split(',').filter((u) => u.trim())
+      // Older messages can still have the name you had then.
+      const fromMe = isMe(row['FROM']) || (mine !== undefined && profileId(row['SENDER PROFILE URL']) === mine)
+      const recipients = recipientsOf(row)
+      const group = inGroup.get(row['CONVERSATION ID'])
       const sentAt = new Date(row['DATE'].replace(' UTC', 'Z').replace(' ', 'T'))
       const id = profileId(fromMe ? recipients[0] : row['SENDER PROFILE URL'])
 
       if (row['FOLDER'] === 'SPAM') skip(batch, 'in the spam folder')
       else if (!body) skip(batch, 'empty')
-      else if (fromMe && recipients.length > 1) skip(batch, 'my message to a group')
+      else if (fromMe && group) skip(batch, 'my message to a group')
       else if (!id) skip(batch, 'no profile (ads, deleted accounts)')
       else if (Number.isNaN(sentAt.getTime())) skip(batch, 'unreadable date')
       else {
@@ -84,13 +96,16 @@ export const linkedin: Source = {
           known.add(id)
           batch.people.push({ source, id, name: (fromMe ? row['TO'] : row['FROM']).trim() || id })
         }
-        // The export has no message ids, so derive one from the content.
+        // The export has no message ids, so derive one from the content. After a change of name it is another one, which importBatch knows.
         const hash = createHash('sha256')
           .update(JSON.stringify([row['CONVERSATION ID'], row['DATE'], row['FROM'], body]))
           .digest('hex')
-        batch.messages.push({ source, id: hash, personId: id, fromMe, body, sentAt: sentAt.toISOString() })
+        group?.people.add(id)
+        batch.messages.push({ source, id: hash, personId: id, ...(group && { groupId: row['CONVERSATION ID'] }), fromMe, body, sentAt: sentAt.toISOString() })
       }
     }
+    const groups = [...inGroup].filter(([, g]) => g.people.size)
+    if (groups.length) batch.groups = groups.map(([id, g]) => ({ source, id, name: g.name ?? 'Group without a name', members: g.members, people: [...g.people] }))
     return batch
   },
 }

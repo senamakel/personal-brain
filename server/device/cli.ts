@@ -110,6 +110,8 @@ export function toJsonl(original: DeviceBatch) {
     ...(batch.notes ?? []).map((note) => ({ type: 'note', ...note })),
     ...(batch.events ?? []).map((event) => ({ type: 'event', ...event })),
     ...(batch.finished ?? []).map((task) => ({ type: 'finished', ...task })),
+    ...(batch.present ?? []).map((p) => ({ type: 'present', ...p })),
+    ...(batch.closed ?? []).map((c) => ({ type: 'closed', ...c })),
     ...(batch.complete ?? []).map((c) => ({ type: 'complete', ...c })),
   ]
   return lines.map((line) => JSON.stringify(line)).join('\n') + '\n'
@@ -125,7 +127,7 @@ export function leftOut(dir: string, source: string) {
   return new Set(readFileSync(path, 'utf8').split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1).trim().split('\t')[0]))
 }
 export function chatList(chats: Chat[], out: Set<string>) {
-  const line = (c: Chat) => `${out.has(c.id) ? '-' : ' '}${c.id}\t${c.messages}\t${c.group ? 'group' : 'chat'}\t${hideSecrets(c.name).replace(/\s+/g, ' ')}`
+  const line = (c: Chat) => `${c.out || out.has(c.id) ? '-' : ' '}${c.id}\t${c.messages}\t${c.group ? 'group' : 'chat'}\t${hideSecrets(c.name).replace(/\s+/g, ' ')}`
   return `# Put a "-" in front of a chat to leave it out. Columns: id, messages with text, kind, name.\n${[...chats].sort((a, b) => b.messages - a.messages).map(line).join('\n')}\n`
 }
 
@@ -266,6 +268,8 @@ export function main(args: string[], home = homedir(), dir = deviceDir()) {
     const batch = source.read(options)
     if (values.choose) {
       if (!batch.chats.length) throw new DeviceError(`${source.label} has no chats to choose from.`)
+      // One that isn't in the app right now stays left out for when it is back.
+      for (const id of options.without) if (!batch.chats.some((c) => c.id === id)) batch.chats.push({ id, name: 'Not there now', group: false, messages: 0 })
       writePrivate(choicesPath(dir, source.name), chatList(batch.chats, options.without))
       console.log(`Open ${relative(process.cwd(), choicesPath(dir, source.name))} and put a "-" in front of every chat you want to leave out.`)
       continue

@@ -45,7 +45,7 @@ test('people search matches company', async () => {
 
 test('message search is full-text and tolerates FTS syntax', async () => {
   await gql(`mutation { addMessages(input: [
-    { personId: 1, channel: "email", body: "raising a seed round", sentAt: "2026-01-01T00:00:00Z" }
+    { personId: 1, channel: "manual", body: "raising a seed round", sentAt: "2026-01-01T00:00:00Z" }
   ]) }`)
   const q = 'query ($q: String!) { searchMessages(query: $q) { fromMe person { name } } }'
   expect((await gql(q, { q: 'seed raising' })).data.searchMessages).toEqual([
@@ -57,8 +57,8 @@ test('message search is full-text and tolerates FTS syntax', async () => {
 
 test('a failing message batch is rolled back', async () => {
   const res = await gql(`mutation { addMessages(input: [
-    { personId: 1, channel: "email", body: "kept?", sentAt: "2026-01-01T00:00:00Z" },
-    { personId: 999, channel: "email", body: "no such person", sentAt: "2026-01-01T00:00:00Z" }
+    { personId: 1, channel: "manual", body: "kept?", sentAt: "2026-01-01T00:00:00Z" },
+    { personId: 999, channel: "manual", body: "no such person", sentAt: "2026-01-01T00:00:00Z" }
   ]) }`)
   expect(res.errors).toHaveLength(1)
   expect((await gql('{ person(id: 1) { messages { id } } }')).data.person.messages).toEqual([])
@@ -267,7 +267,44 @@ test('the graph counts everybody at once instead of asking for each person', asy
   expect(asked).toBeLessThan(5)
   const nothing = { messageCount: 0, lastMessageAt: null, talkedTo: false, meetingCount: 0, callCount: 0, lastContactAt: null }
   expect(data.graph.people.slice(0, 2)).toEqual([
-    { id: '1', messageCount: 2, lastMessageAt: '2026-01-03T00:00:00Z', talkedTo: true, meetingCount: 0, callCount: 0, lastContactAt: '2026-01-03T00:00:00Z' },
+    { id: '1', messageCount: 2, lastMessageAt: '2026-01-03T00:00:00.000Z', talkedTo: true, meetingCount: 0, callCount: 0, lastContactAt: '2026-01-03T00:00:00.000Z' },
     { id: '2', ...nothing },
   ])
+})
+
+test('messages need a real time and the source of their person, and are stored with one spelling of the time', async () => {
+  const add = (sentAt: string, channel = 'manual') => gql('mutation ($m: [MessageInput!]!) { addMessages(input: $m) }', { m: [{ personId: 1, channel, body: 'x', sentAt }] })
+  for (const bad of ['yesterday', '', '2026-13-01', '2026-02-30T10:00:00Z', '2026-05-01T25:00:00Z', '1', 'May 1, 2026']) expect((await add(bad)).errors?.[0].message, bad).toContain('sentAt must be')
+  expect((await add('2026-05-01', 'telegram')).errors[0].message).toContain('"manual" for person 1')
+  expect(db.prepare('SELECT count(*) AS n FROM messages').get()).toEqual({ n: 0 })
+  for (const good of ['2026-05-01', '2026-05-01T09:30:00Z', '2026-05-01T09:30:00+02:00', '2026-05-01 09:30', '2028-02-29T00:00:00Z']) expect((await add(good)).errors, good).toBeUndefined()
+  expect(db.prepare('SELECT sent_at AS at FROM messages ORDER BY id').all().map((r) => r.at)).toEqual(['2026-05-01T00:00:00.000Z', '2026-05-01T09:30:00.000Z', '2026-05-01T07:30:00.000Z', '2026-05-01T09:30:00.000Z', '2028-02-29T00:00:00.000Z'])
+})
+
+test('a person needs a name', async () => {
+  expect((await gql('mutation { addPerson(input: { name: "  " }) { id } }')).errors[0].message).toContain('needs a name')
+})
+
+test('a note that is private from the start never counts as one taken away', async () => {
+  const taken = () => db.prepare('SELECT n FROM ai_restrictions').get()!.n
+  const before = taken()
+  const add = 'mutation ($p: Props) { addNote(input: { title: "Doctor" }, props: $p) { id tags } }'
+  expect((await gql(add, { p: { tags: ['Private'] } })).data.addNote.tags).toEqual(['private'])
+  expect(db.prepare('SELECT ai_private AS p FROM notes').get()).toEqual({ p: 1 })
+  expect(taken()).toBe(before)
+  expect((await gql(add, { p: { Tags: ['private'] } })).errors[0].message).toContain('lower case')
+  expect(db.prepare('SELECT count(*) AS n FROM notes').get()).toEqual({ n: 1 })
+})
+
+test('making a note of My world private stops what is being sent, once', async () => {
+  const taken = () => Number(db.prepare('SELECT n FROM ai_restrictions').get()!.n)
+  const { data } = await gql('mutation { addNote(input: { title: "Plan" }) { id } }')
+  const before = taken()
+  const tag = (tags: string[]) => gql('mutation ($id: ID!, $p: Props!) { setProps(on: NOTE, id: $id, props: $p) }', { id: data.addNote.id, p: { tags } })
+  await tag(['work'])
+  expect(taken()).toBe(before)
+  await tag(['work', 'private'])
+  expect(taken()).toBe(before + 1)
+  await tag(['private'])
+  expect(taken()).toBe(before + 1)
 })

@@ -61,6 +61,15 @@ const tryParse = (text: string) => {
   }
 }
 
+/**
+ * The search index keeps old words until it is packed, and the file keeps old pages until it is written anew. The log next to it has them too,
+ * for as long as another program has the database open. Returns whether everything is gone.
+ */
+export function pack(db: Db) {
+  db.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild'); INSERT INTO documents_fts(documents_fts) VALUES ('rebuild'); VACUUM")
+  return (db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }).busy === 0
+}
+
 function main() {
   const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } })
   if (values.help) return console.log(HELP)
@@ -70,8 +79,7 @@ function main() {
   if (values['dry-run']) return
   runRules(db)
   buildDocuments(db)
-  // The search index keeps old words until it is packed, and the file keeps old pages until it is written anew.
-  db.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild'); INSERT INTO documents_fts(documents_fts) VALUES ('rebuild'); VACUUM")
+  if (!pack(db)) console.log('Something else is using the database, so the file next to it (brain.db-wal) can still have them. Stop the app and run this again.')
   console.log('Done. Backups you made before still have them, and so do requests already recorded in Langfuse.')
 }
 

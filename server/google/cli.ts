@@ -11,7 +11,7 @@ import type { Contact, DeviceBatch } from '../device/types.ts'
 import { chatAddress, readGoogleChat } from './chat.ts'
 import { readCards, readGoogleContacts } from './contacts.ts'
 import { readDrive } from './drive.ts'
-import { readGmail } from './gmail.ts'
+import { NoOwner, readGmail } from './gmail.ts'
 import { readKeep } from './keep.ts'
 import { canonical } from '../mail/mailbox.ts'
 import { addMyAddresses, myAddresses } from '../mail/own.ts'
@@ -114,11 +114,17 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
   const own = new Set(me.map((a) => canonical(a.toLowerCase())))
   const start = performance.now()
   // First, because the mail says whose addresses and whose account all of this is.
-  const box = !chosen.includes('gmail') ? undefined : await readGmail(takeout.mboxes, (share) => {
+  const read = !chosen.includes('gmail') ? undefined : await readGmail(takeout.mboxes, (share) => {
     if (process.stderr.isTTY) process.stderr.write(`\rReading mail: ${Math.round(share * 100)}%`)
+  }, me).catch((err) => {
+    // The rest of the export needs no mail. If you asked for the mail, it is what you want to hear about.
+    if (!(err instanceof NoOwner) || names.includes('gmail') || chosen.length === 1) throw err
+    console.log(`\nGmail is left out. ${err.message}`)
+    return undefined
   })
+  const box = read?.box
   const seconds = Math.round((performance.now() - start) / 1000)
-  if (box && process.stderr.isTTY) process.stderr.write('\r\x1b[K')
+  if (chosen.includes('gmail') && process.stderr.isTTY) process.stderr.write('\r\x1b[K')
   for (const address of box?.own(me) ?? []) own.add(address)
   handle ??= box?.handleOf('', me)
   if (chosen.includes('google-contacts')) finish('google-contacts', readGoogleContacts(takeout.contacts, { country, wide }).batch)
@@ -127,6 +133,7 @@ export async function main(args: string[], home = homedir(), dir = deviceDir()) 
     if (!values.choose) {
       const files = Object.entries(box.attachments).sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${n(count)} ${kind}`)
       console.log(`  read ${n(box.total)} mails in ${seconds} seconds; your own addresses: ${n(box.own(me).size)}`)
+      if (!read!.labelled) console.log('  no mail is marked as sent in a language this command knows, so yours is told by your address. Drafts and trash may be in here: look with --choose')
       if (files.length) console.log(`  attached files, not opened: ${files.join(', ')}`)
       // So that "pnpm ingest:device apple-mail" can leave out what is in here. Only hashes.
       if (!values['dry-run']) writePrivate(idsPath(dir), withIds(idsPath(dir), box.handleOf('', me) ?? '', box.ids))
