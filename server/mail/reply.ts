@@ -240,7 +240,7 @@ export const shortLinks = (text: string) =>
     // "example.com<https://example.com/>", as Outlook writes a link in plain text.
     .replace(/(https?:\/\/[^\s<>]+)\s?<https?:\/\/[^\s<>]*>/g, '$1')
     .replace(/\s?<(?:mailto|tel):[^\s<>]*>/g, '')
-    .replace(/\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g, (all, label: string, url: string) => (url.length > MAX_URL ? label : all))
+    .replace(/\[([^\]\n]{0,300})\]\((https?:\/\/[^)\s]+)\)/g, (all, label: string, url: string) => (url.length > MAX_URL ? label : all))
     .replace(/<?(https?:\/\/[^\s<>)\]]+)>?/g, (all, url: string) => (url.length > MAX_URL ? '[link]' : all))
     .replace(/\?[^\s?)>\]]+/g, (query) => (query.includes('=') ? withoutTracking(query) : query))
     .replace(/\[(?:cid|image|inline image)[^\]\n]{0,200}\]/gi, '')
@@ -255,7 +255,8 @@ export function letterText(body: Body): Letter {
   const source = usePlain ? plain : fromHtml(body.html!)
   const { text, forwarded, kept } = stripQuotes(source.slice(0, 200_000).replace(/\u00a0/g, ' '))
   const letter = stripSignature(text)
-  const own = shortLinks(letter.text).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+  // Only from where the spaces begin: starting again at each of them makes a long row of them slow.
+  const own = shortLinks(letter.text).replace(/(?<![ \t])[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
   // Some capitals got longer when they were written small, which moved where a hidden part was cut out.
   return { text: own.slice(0, MAX_CHARS), forwarded, kept: kept || letter.kept || (!usePlain && body.html!.includes('İ')) }
 }

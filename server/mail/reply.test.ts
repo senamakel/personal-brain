@@ -100,6 +100,6 @@ test('takes tracking out of links without breaking them', () => {
 
 test('takes long and hostile letters in short time', () => {
   const start = performance.now()
-  for (const body of ['Thanks!\n'.repeat(20_000), 'a '.repeat(100_000), `${'Thanks '.repeat(20_000)}\nI`, 'this message '.repeat(15_000), '?a=b'.repeat(40_000), 'received '.repeat(20_000) + ' confidential email', '1'.repeat(200_000)]) text(body)
+  for (const body of ['Thanks!\n'.repeat(20_000), 'a '.repeat(100_000), `${'Thanks '.repeat(20_000)}\nI`, 'this message '.repeat(15_000), '?a=b'.repeat(40_000), 'received '.repeat(20_000) + ' confidential email', '1'.repeat(200_000), `Hi${' '.repeat(190_000)}x`, '['.repeat(190_000)]) text(body)
   expect(performance.now() - start).toBeLessThan(4_000)
 })
