@@ -32,7 +32,7 @@ them is not opened, see [what else is in an export](#what-else-is-in-an-export).
 | `--answered` | only mail with people you wrote to yourself |
 | `--groups known` | also mail to more than ten people, what people you wrote to sent to mailing lists, and Google Chat groups with what people you know wrote there. `all` or a number of members takes more people from chat groups. The default is `none` |
 | `--wide` | also shared addresses such as `support@`, mail that only looks automatic, and addresses Google saved by itself |
-| `--me me@old.example` | another address of your own. Those you send from are found without it |
+| `--me me@old.example` | another address of your own. Those you send from are found without it, unless Gmail is in a language whose word for "Sent" isn't known |
 | `--country DE` | where phone numbers without a country code are from |
 
 `--since`, `--choose`, `--answered`, `--groups`, `--wide` and `--country` work for `apple-mail` too.
@@ -80,15 +80,16 @@ The name of a folder in Drive doesn't count, unless it has `#private` in it. Who
 | Read | What is kept |
 | --- | --- |
 | `.docx`, also your Google Docs | headings, paragraphs, lists, links and tables. No comments, footnotes, headers or pictures |
-| `.xlsx`, also your Google Sheets, `.csv`, `.tsv` | of each sheet the first 50 rows and 20 columns, up to about 12,000 characters, and how many rows are missing |
-| `.pptx`, also your Google Slides | the text on the slides, without speaker notes |
+| `.xlsx`, also your Google Sheets, `.csv`, `.tsv` | of each sheet the first 50 rows and 20 columns, up to about 12,000 characters, and how many rows are missing. The first 20 sheets, and how many more there are |
+| `.pptx`, also your Google Slides | the text on the first 500 slides, without speaker notes, and how many more there are |
 | `.txt`, `.md`, `.html` | the text |
 
 A document of more than 200,000 characters is cut there. Everything else is left out and counted by reason: pictures, video and sound, PDFs (reading them would take a large extra package), archives,
-design files, databases and code, and other office formats. If you need one of those, save it as `.docx` or `.xlsx` in Drive first. The same text in two files is stored once.
+design files, databases and code, and other office formats. If you need one of those, save it as `.docx` or `.xlsx` in Drive first. The same text in two files is stored once, and stays private if one of the two is.
 
 Files that keep passwords or keys are left out whole: those named like one (`.env`, `.pem`, `.kdbx`, "Passwords", "Recovery codes" and so on, or in a folder named like that, so "Password reset plan.docx" stays out
 too), and those with hardly anything else in them, such as a table with a column of passwords. In all others, single passwords and keys are replaced with `[secret]`.
+What is below a title, heading or line such as "Wifi password", "PIN" or "Backup codes" is hidden too, also in Keep. Ordinary sentences there stay.
 
 The export has no links to the files or notes, so there is nothing to open them with.
 
@@ -113,12 +114,16 @@ and `apple-mail` leaves out what is in it. So do Google first. `--clean` keeps t
 A note from Keep is known by when it was made, and a file from Drive by its folder and name. So importing a newer export updates their text, and what you changed about them here stays. A file you renamed or
 moved in Drive comes in a second time, and what you deleted there stays here.
 
+A contact is known by the first address or number. Somebody who only had a name and gets one stays the same person, unless two contacts have that name.
+
 A mail that is already imported is never changed, also not when a newer version cleans it better.
 
 ## Limits
 
 - Dates of files from Drive have no time zone in the export and can be some hours off.
 - In an export in another language, Drive is only found if its folder is called "Drive" or "Google Drive".
+- Labels of Gmail are known in about twenty languages. In others no mail counts as sent: add `--me` with your address, and yours is told by that. Drafts and trash can't be told apart there.
+  Without `--me` Gmail is left out with a message, and the rest of the export is still read.
 - The rules for sensitive mail know common wordings in a few languages and will miss some. Look at the people with `--choose` before you let a model read anything.
 - Google Chat exports have dates in the language of the account, and only English ones can be read.
 - Google's contacts file seems to stop at 1,000 entries. Those in a group, which are all that you saved, are still complete.
