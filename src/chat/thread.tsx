@@ -1,16 +1,17 @@
 import { useEffect, useRef } from 'react'
 import { ActionBarPrimitive, AuiIf, ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { ArrowDown, ArrowUp, Check, CircleAlert, Copy, Pencil, RotateCw, Square } from 'lucide-react'
-import { CopyCommand } from '@/components/copy-command'
+import { LINK } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 import { SourceLabel } from '@/components/source-icon'
 import { dollars } from '@/lib/format'
+import { hrefTo } from '@/lib/router'
 import { useBrain } from '@/store'
 import { ChangeCard } from './change-card'
 import { Markdown } from './markdown'
 import type { Shown } from './runtime'
 import { useChatPanel } from './state'
-import { NO_MESSAGES, useChat } from './store'
+import { isLoading, NO_MESSAGES, useChat } from './store'
 import { Steps } from './steps'
 import { peopleIn, type Change, type Step } from './stream'
 
@@ -25,15 +26,25 @@ const SUGGESTIONS = [
 const MAX_QUESTION = 4_000
 const FIELD = 'max-h-48 w-full resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground [scrollbar-width:thin]'
 
+const NotLoaded = ({ chat }: { chat: string }) => (
+  <div role="alert" className="flex flex-col items-start gap-3 py-6">
+    <p>This conversation didn't load.</p>
+    <Button variant="outline" size="sm" onClick={() => void useChat.getState().open(chat)}>
+      <RotateCw className="text-again" /> Try again
+    </Button>
+  </div>
+)
+
 export function Thread() {
+  const broken = useChat((s) => (s.broken === s.current ? s.broken : null))
   const opened = useChat((s) => s.opened)
-  const loading = useChat((s) => !s.current.startsWith('new') && !s.messages[s.current])
+  const loading = useChat(isLoading)
   return (
     <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col text-sm">
       {/* Each conversation starts at its own end. */}
       <ThreadPrimitive.Viewport key={opened} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4 [scrollbar-width:thin]">
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
-          {loading ? <p role="status" className="py-6 text-muted-foreground">Loading the conversation</p> : <AuiIf condition={(s) => s.thread.isEmpty}><Empty /></AuiIf>}
+          {loading && broken ? <NotLoaded chat={broken} /> : loading ? <p role="status" className="py-6 text-muted-foreground">Loading the conversation</p> : <AuiIf condition={(s) => s.thread.isEmpty}><Empty /></AuiIf>}
           <ThreadPrimitive.Messages>{({ message }) => (message.role === 'user' ? <Question /> : <Answer />)}</ThreadPrimitive.Messages>
           <ThreadPrimitive.ViewportFooter className="sticky bottom-0 mt-auto flex flex-col bg-background pt-2 pb-3">
             <ThreadPrimitive.ScrollToBottom asChild>
@@ -59,9 +70,8 @@ function Empty() {
       <div className="my-auto flex flex-col gap-3 py-8">
         <h2 className="text-base font-semibold">The chat needs a model</h2>
         <p className="text-pretty text-muted-foreground">
-          Put an OpenRouter key into the file .env as OPENROUTER_API_KEY, or point LLM_BASE_URL to a model on this computer. Then start the app again:
+          Choose one in <a href={hrefTo('settings')} className={`${LINK} text-foreground underline decoration-white/25`}>Settings</a>: with an OpenRouter key, or on this computer. It works right away.
         </p>
-        <CopyCommand command="pnpm stack" />
       </div>
     )
   }

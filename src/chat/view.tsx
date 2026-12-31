@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { History, Maximize2, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { hrefTo } from '@/lib/router'
+import { useBrain } from '@/store'
 import { Conversations } from './conversations'
 import { ChatRuntime } from './runtime'
 import { toggleChat } from './state'
@@ -13,7 +14,9 @@ export default function ChatView({ panel = false }: { panel?: boolean }) {
   const [listing, setListing] = useState(false)
   const title = useChat((s) => s.chats.find((c) => c.id === s.current)?.title)
   const { load, startNew } = useChat.getState()
-  useEffect(() => void load(), [load])
+  // Again after every edit: the page beside it may be Settings, where the model is chosen.
+  const version = useBrain((s) => s.version)
+  useEffect(() => void load(), [load, version])
   useMentioned()
 
   const begin = () => {
