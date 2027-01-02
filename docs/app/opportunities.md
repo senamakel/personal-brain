@@ -24,7 +24,7 @@ Open **messages behind this** and read them. A second AI already checked each fi
 
 ### Where finds come from
 
-From the step **Look for opportunities** on [Progress](progress.md). It costs a little, so it never starts by itself. Superbrain only compares people from the same app.
+From the step **Look for opportunities** on [Progress](progress.md). It costs a little, so it never starts by itself. Superbrain compares people from all the apps that your AI may read. Before it tells you to answer somebody, it checks whether you already did in another app. It knows them there by the same number, address or full name.
 
 ## Needs and offers
 

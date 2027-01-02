@@ -19,7 +19,13 @@ export function runSql(db: Db, sql: string, signal?: AbortSignal, timeout = TIME
       if (signal?.aborted) return reject(new DOMException('Stopped', 'AbortError'))
       if (err?.killed) return reject(new Error(`The query took longer than ${timeout / 1000} seconds. Make it simpler.`))
       if (err) return reject(new Error('The query could not be run'))
-      const answer = JSON.parse(stdout) as SqlAnswer | { error: string }
+      let answer: SqlAnswer | { error: string }
+      try {
+        answer = JSON.parse(stdout)
+      } catch {
+        // It ended without an error, but before it had written everything. Thrown here, nobody would catch it, and it would end the server.
+        return reject(new Error('The query could not be run'))
+      }
       if ('error' in answer) reject(new Error(answer.error))
       else resolve(answer)
     })

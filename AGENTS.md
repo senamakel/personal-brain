@@ -81,12 +81,12 @@ When asked to find something useful in the network:
    model, so confirm them against the message in `messageId`.
 3. Use `search` for what somebody might say in other words, and `searchMessages` for exact ones: it matches every word.
 4. Record each finding with `addInsight`. Set `personId` and `messageId` to the evidence,
-   `otherPersonIds` to anyone else involved (a match has two people, from the same source), and `score` from 0 to 1 for how valuable it is.
+   `otherPersonIds` to anyone else involved (a match has two people, from any source, and never the same person in two apps), and `score` from 0 to 1 for how valuable it is.
 
 `pnpm worker --once` runs the built-in agents (`server/agents/`). It sends chats to a model and spends
 money, so only run it when asked. They follow the rules below, enforced in code where possible: only
-`clean_body`, open world notes and what `ai_notes` and `ai_events` have go to a model, tools only read and stay within one
-source, every proposal cites messages from the people involved, and nothing becomes an insight without the critic. Keep it that way when you change them.
+`clean_body`, open world notes and what `ai_notes` and `ai_events` have go to a model, tools only read, the matchmaker
+looks at every source that is on, a follow-up only at what the user and that one person wrote to each other in any app (`visibleElsewhere`), every proposal cites messages from the people involved, and nothing becomes an insight without the critic. Keep it that way when you change them.
 
 The chat (`server/chat/`, see `docs/chat.md`) answers the user's questions over all sources. Its tools only read. What it
 suggests is stored in `chat_changes`, and only the user may confirm it: never call `decideChange` yourself.

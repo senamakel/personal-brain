@@ -257,7 +257,7 @@ pnpm worker --once --again 2027-01-15T09:00Z  # everyone again, after My world c
 Ingesting a new need, offer or plan queues a job for that person. Three small LangChain agents work
 through them:
 
-- The **matchmaker** looks for someone who offers what they need, or needs what they offer.
+- The **matchmaker** looks for someone who offers what they need, or needs what they offer, in every source that is on.
 - The **follow-up** agent looks for a promise you haven't kept, a question you never answered,
   or a plan with a date coming up.
 - For people you never answered, the follow-up agent takes a **second look** instead: it skips the sales
@@ -265,6 +265,9 @@ through them:
   second look, are matched with others.
 - The **critic** rereads the cited messages and rejects whatever they don't support. Only what
   it approves shows up on **Today** and under **Opportunities**.
+
+All of them also see the latest messages, meetings and calls with the same person in your other sources, matched by exactly the same phone number, email address or full name.
+A question you answered by mail is then no loose end on LinkedIn. Nobody is merged, and two people with the same full name can be taken for one here.
 
 Agents and critic never see email addresses or phone numbers, in messages as well as in names, roles and your notes. A title or text with a link, web address or phone
 number in it is not accepted as an insight. Somebody who passes the second look is queued for the matchmaker right away if there is something to match,

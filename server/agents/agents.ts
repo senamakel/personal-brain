@@ -4,7 +4,7 @@ import { AIMessage, type BaseMessage } from '@langchain/core/messages'
 import type { ClientTool } from '@langchain/core/tools'
 import { createAgent, createMiddleware, modelCallLimitMiddleware, tool } from 'langchain'
 import { z } from 'zod'
-import { deep, hideNames, unchanged } from '../ai/access.ts'
+import { deep, hideNames, unchanged, visibleElsewhere } from '../ai/access.ts'
 import { checkedBy, KeptPrivate } from '../ai/model-fetch.ts'
 import type { Db } from '../db.ts'
 import type { Embedder } from '../documents/client.ts'
@@ -60,6 +60,9 @@ const MEANING_RULE = `search_by_meaning finds parts of chats that say the same t
 const MET_RULE = `"meetings_and_calls" is contact outside the chat: dates, counts and titles, not what was said. Somebody the user met or called lately, or will meet soon, has not gone quiet. It is not evidence of anything else.`
 
 /** The same. */
+const OTHER_APPS_RULE = `"in_other_apps" is the same person in the user's other apps, matched by phone number, email address or full name. If it is clearly somebody else of the same name, ignore it. Otherwise it is as true as the chat: a question answered there, a promise kept there or a plan dropped there is settled. Somebody the user wrote, met or called there lately has not gone quiet, and is no stranger. Never say that there was no answer or contact if it shows one. It has no message_id: cite the chat.`
+
+/** The same. */
 const NOTES_RULE = `"notes_mentioning_them" is from pages the user keeps in other apps, partly written by others. Use it only to understand the person better. It is not evidence, and has no message_id.`
 
 const MATCHMAKER = `You find introductions worth making between people the user knows.
@@ -71,6 +74,7 @@ You get one person. For each thing they need, look for someone who offers exactl
 4. Propose only if a specific need meets a specific offer, and both people would be glad of the introduction.
 
 Not a match: two people with the same need, the same job or a shared interest; the right topic but the wrong place, type, size or stage; a need that has since been met; an offer that has ended.
+Not an offer or a need worth passing on: one that is only in a sales pitch, an application or a mass message the user got; one older than a year that nothing later confirms; the user's own product or company, or people who work with the user on it. The two should not already know each other.
 Most people have no match. If nothing clearly fits, reply "none" without proposing.
 
 title: under 80 characters, like "Introduce Ada to Bruno for her seed round".
@@ -140,7 +144,9 @@ const FINDINGS = {
     good: { open_need_meets_open_offer: 'one person wants exactly what the other offers, and both still hold' },
     bad: {
       does_not_fit: 'same topic, but a different place, type, size or stage, or both want the same thing',
-      no_longer_open: 'a later message ends the need or the offer, or its date has passed',
+      no_longer_open: 'a later message ends the need or the offer, its date has passed, or it is older than a year and nothing later confirms it',
+      only_a_pitch: 'one side is known only from a sales pitch, an application or a mass message to the user',
+      already_connected: 'the two know or work with each other, or one side is the user\'s own product or company',
     },
   },
   'follow-up': {
@@ -153,7 +159,7 @@ const FINDINGS = {
     bad: {
       vague_goodwill: 'the user only said something like "I will keep an ear open", "I will let you know if I hear of someone", "will do if it comes up", "let me think" or "coffee some time"',
       looking_for_someone: 'they want or offer a service, a person or a place, and need an introduction rather than the user',
-      already_settled: 'a later message answers it, does it or drops it',
+      already_settled: 'a later message answers it, does it or drops it, here or in another app',
       date_has_passed: 'it was about a date before today',
     },
   },
@@ -257,7 +263,7 @@ async function run(ctx: Context, name: AgentName | 'critic', systemPrompt: strin
   const agent = createAgent({
     model: ctx.model,
     tools,
-    systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), ...(tools.some((t) => t.name === 'search_by_meaning') ? [MEANING_RULE] : []), ...(JSON.stringify(input).includes('"meetings_and_calls":') ? [MET_RULE] : []), ...(JSON.stringify(input).includes('"notes_mentioning_them":') ? [NOTES_RULE] : []), dateLine(today(ctx))].join('\n'),
+    systemPrompt: [systemPrompt, ...(world.length ? [WORLD_RULE] : []), ...(tools.some((t) => t.name === 'search_by_meaning') ? [MEANING_RULE] : []), ...(JSON.stringify(input).includes('"meetings_and_calls":') ? [MET_RULE] : []), ...(JSON.stringify(input).includes('"in_other_apps":') ? [OTHER_APPS_RULE] : []), ...(JSON.stringify(input).includes('"notes_mentioning_them":') ? [NOTES_RULE] : []), dateLine(today(ctx))].join('\n'),
     middleware: [modelCallLimitMiddleware({ runLimit: maxCalls }), meter(ctx, trace)],
   })
   // JSON, so that a message can't pretend to be something other than a message.
@@ -286,7 +292,7 @@ function proposals(ctx: Context, max: number) {
 }
 
 /** The tool if it can be used, to spread into a list. If the service fails it still finds words. */
-const meaningTool = (ctx: Context, hide: (text: string) => string, description: string, limits: { scope: string; person?: number; not?: number }) =>
+const meaningTool = (ctx: Context, hide: (text: string) => string, description: string, limits: { scope?: string; person?: number; not?: number[] }) =>
   ctx.embedder
     ? [makeTool('search_by_meaning', `${description} Returns parts of chats, closest first.`, { query: meaning }, ({ query }) =>
         searchByMeaning(ctx.db, today(ctx), ctx.embedder!, { query, ...limits, signal: ctx.signal, trace: ctx.trace, usage: ctx.usage }), hide)]
@@ -298,11 +304,12 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
   const person = readPerson(db, now, id, { groups: true })
   if (!person) return []
   const { accepted, propose } = proposals(ctx, LIMITS.proposals)
-  const scope = scopeOf(db, id)!
+  // Nobody is introduced to themselves.
+  const not = [id, ...visibleElsewhere(db, [id]).map((p) => p.id)]
   const wanted = person.facts.filter((f) => f.kind === 'need' || f.kind === 'offer')
   const input = {
     person,
-    possible_matches: searchFacts(db, now, { words: wanted.map((f) => f.value).join(' '), scope, kinds: ['need', 'offer'], not: id }),
+    possible_matches: searchFacts(db, now, { words: wanted.map((f) => f.value).join(' '), kinds: ['need', 'offer'], not }),
     existing_insights: readInsights(db, [id], 'matchmaker', ctx.before),
   }
   await run(ctx, 'matchmaker', MATCHMAKER, LIMITS.agentCalls, input, (hide) => [
@@ -310,19 +317,19 @@ async function matchmaker(ctx: Context, id: number): Promise<Proposal[]> {
       'search_facts',
       'Search short facts about everyone else, best matches first.',
       { words, kinds: z.array(z.enum(FACT_KINDS)).optional().describe('Only these kinds. Leave out for all.') },
-      ({ words, kinds }) => searchFacts(db, now, { words, scope, kinds, not: id }),
+      ({ words, kinds }) => searchFacts(db, now, { words, kinds, not }),
       hide,
     ),
     makeTool(
       'search_messages',
       "Search everyone else's messages. Returns messages matching any of the words, best first.",
       { words },
-      ({ words }) => searchMessages(db, now, { words, scope, not: id }),
+      ({ words }) => searchMessages(db, now, { words, not }),
       hide,
     ),
-    ...meaningTool(ctx, hide, "Search everyone else's chats by meaning.", { scope, not: id }),
+    ...meaningTool(ctx, hide, "Search everyone else's chats by meaning.", { not }),
     makeTool('read_person', "Read someone's facts and latest messages.", { person_id: personId }, ({ person_id }) =>
-      scopeOf(db, person_id) === scope ? readPerson(db, now, person_id, { groups: true }) : null, hide,
+      readPerson(db, now, person_id, { groups: true }), hide,
     ),
     makeTool(
       'propose_insight',
@@ -343,7 +350,7 @@ async function followUp(ctx: Context, id: number): Promise<Proposal[]> {
   if (!person) return []
   const { accepted, propose } = proposals(ctx, 1)
   const agent = haveIWrittenTo(db, id) ? 'follow-up' : 'second-look'
-  // It only gets this one chat, so nobody's message can pull in someone else's.
+  // It only gets what the user and this person wrote to each other, so nobody's message can pull in someone else's.
   await run(ctx, agent, agent === 'follow-up' ? FOLLOW_UP : SECOND_LOOK, LIMITS.agentCalls, { person, existing_insights: readInsights(db, [id], agent, ctx.before) }, (hide) => [
     makeTool(
       'search_messages',

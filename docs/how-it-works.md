@@ -19,8 +19,8 @@ flowchart LR
 1. **Import.** Your apps and exports are read on your computer into one SQLite file. Passwords, API keys, private keys, wallet recovery phrases and card numbers are cut out before anything is stored.
 2. **Clean.** Plain code strips markup, code and signatures, so that a model later reads only what somebody wrote.
 3. **Extract.** A small, cheap model picks out roles, needs, offers and plans. Each one stays tied to the message it came from.
-4. **Match.** The matchmaker looks for two people who should meet.
-5. **Follow up.** Another agent looks for loose ends, such as promises, and takes a second look at people you never answered.
+4. **Match.** The matchmaker looks for two people who should meet, also if you know them from different apps.
+5. **Follow up.** Another agent looks for loose ends, such as promises, and takes a second look at people you never answered. Both check what you wrote with the same person in your other apps.
 6. **Doubt.** A critic rereads the evidence and turns down what it doesn't support. Only what passes becomes an insight.
 
 Tell the agents what you are working on under **My world**. They use it to judge what is worth your time, never as evidence.

@@ -1,3 +1,4 @@
+import { sameElsewhere } from '../ai/access.ts'
 import type { Db } from '../db.ts'
 import { rebuild } from '../documents/build.ts'
 import { hideContacts } from '../documents/text.ts'
@@ -41,13 +42,13 @@ export function problemWith(db: Db, p: Proposal, before = ''): string | null {
   const people = JSON.stringify(p.personIds)
   const found = db
     .prepare(
-      `SELECT count(*) AS n, count(DISTINCT source) AS scopes FROM ai_people WHERE id IN (SELECT value FROM json_each(?)) AND NOT (source = 'manual' AND external_id IS 'me')`,
+      `SELECT count(*) AS n FROM ai_people WHERE id IN (SELECT value FROM json_each(?)) AND NOT (source = 'manual' AND external_id IS 'me')`,
     )
-    .get(people) as { n: number; scopes: number }
+    .get(people) as { n: number }
   if (found.n !== new Set(p.personIds).size) return 'no such person'
-  if (found.scopes > 1) return 'the two people are from different sources'
 
   if (p.agent === 'matchmaker') {
+    if (everywhere(db, p.personIds[0]).includes(p.personIds[1])) return 'both are the same person, in two apps'
     const known = db.prepare(`SELECT count(*) AS n FROM people p WHERE id IN (SELECT value FROM json_each(?)) AND ${worthMatching('p.id')}`)
     if ((known.get(people) as { n: number }).n !== found.n) return 'the user does not know them both'
   }
@@ -71,17 +72,21 @@ export function problemWith(db: Db, p: Proposal, before = ''): string | null {
   return recorded(db, p, counts('i', '?2'), before) === undefined ? null : 'this is already recorded, look for something else'
 }
 
+/** Somebody's ids in all apps */
+const everywhere = (db: Db, id: number) => [id, ...sameElsewhere(db, [id]).map((p) => p.id)]
+
 const recorded = (db: Db, p: Proposal, which: string, before: string) =>
   (
     p.agent === 'matchmaker'
       ? db.prepare(
           `SELECT id FROM insights i WHERE created_by = 'matchmaker' AND ${which}
-             AND 2 = (SELECT count(*) FROM insight_people WHERE insight_id = i.id AND person_id IN (SELECT value FROM json_each(?1))) ORDER BY id`,
-        ).get(JSON.stringify(p.personIds), before)
+             AND EXISTS (SELECT 1 FROM insight_people WHERE insight_id = i.id AND person_id IN (SELECT value FROM json_each(?1)))
+             AND EXISTS (SELECT 1 FROM insight_people WHERE insight_id = i.id AND person_id IN (SELECT value FROM json_each(?3))) ORDER BY id`,
+        ).get(JSON.stringify(everywhere(db, p.personIds[0])), before, JSON.stringify(everywhere(db, p.personIds[1])))
       : db.prepare(
           `SELECT id FROM insights i JOIN insight_messages c ON c.insight_id = i.id
-           WHERE created_by = ?3 AND ${which} AND c.message_id IN (SELECT value FROM json_each(?1)) ORDER BY id`,
-        ).get(JSON.stringify(p.messageIds), before, p.agent)
+           WHERE created_by IN ('follow-up', 'second-look') AND ${which} AND c.message_id IN (SELECT value FROM json_each(?1)) ORDER BY id`,
+        ).get(JSON.stringify(p.messageIds), before)
   ) as { id: number } | undefined
 
 /**

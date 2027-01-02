@@ -40,6 +40,9 @@ export function sameElsewhere(db: Db, ids: (number | string)[]): Same[] {
     .all(JSON.stringify(ids)) as Same[]
 }
 
+/** The same, but only whom a model may see. For the agents, which look at a person as a whole. */
+export const visibleElsewhere = (db: Db, ids: (number | string)[]) => sameElsewhere(db, ids).filter((p) => maySeePerson(db, p.id))
+
 type Tagged = { person: number; tags: string[] }
 const taggedPrivate = (db: Db, ids: (number | string)[]): Tagged[] =>
   (db.prepare("SELECT id, props FROM people WHERE id IN (SELECT value FROM json_each(?)) AND props LIKE '%private%' ORDER BY id").all(JSON.stringify(ids)) as { id: number; props: string }[])

@@ -48,6 +48,8 @@ ${Object.entries(KINDS).map(([k, v]) => `- ${k}: ${v}`).join('\n')}
 
 Rules:
 - Only what the messages clearly state. Never guess or infer.
+- Automatic mail, such as a notification, receipt or newsletter, comes from a service: what it says about ME or about somebody it names is not a fact about THEM.
+- Somebody THEM recommends, represents or writes about is not THEM.
 - Skip small talk, logistics and anything trivial. Returning no facts is normal.
 - value: a short, self-contained English phrase with the specifics (names, amounts, dates).
 - line: the number of the line that states the fact.

@@ -9,6 +9,7 @@ import { startTrace } from '../tracing.ts'
 import { CLEAN_VERSION, compact, toMarkdown } from './clean.ts'
 import type { ChatLine, ExtractionError, Extractor } from './llm.ts'
 import { extractRules } from './rules.ts'
+import { isMachine } from '../mail/mailbox.ts'
 import { hideSecrets } from './secrets.ts'
 import { isSensitiveIn } from './sensitive.ts'
 import { importAccounts, type AccountOptions } from './accounts.ts'
@@ -195,7 +196,10 @@ export function runRules(db: Db) {
   let last = 0
   for (;;) {
     const rows = pending.all(last, CLEAN_VERSION, RULES_BATCH) as { id: number; person_id: number; channel: string; from_me: number; body: string }[]
-    if (rows.length === 0) return { messages, facts }
+    if (rows.length === 0) {
+      forgetServices(db)
+      return { messages, facts }
+    }
     transaction(db, () => {
       for (const row of rows) {
         // An empty clean_body is one that no agent, chat, fact extractor or search document reads.
@@ -212,6 +216,22 @@ export function runRules(db: Db) {
     messages += rows.length
     last = rows.at(-1)!.id
   }
+}
+
+/** What only a person has. From the mail of a service, it is mostly about you or somebody else. */
+const PERSONAL = ['role', 'company', 'location', 'skill', 'interest', 'relationship']
+const SHARED = /^(?:support|team|news|info|hello|billing|updates|marketing|service|admin)$/i
+/** Whose mail a program sends: a no-reply or shared address, or "Ada via DocuSign". Nobody you ever wrote to. */
+function services(db: Db) {
+  const rows = db
+    .prepare(`SELECT id, name, email FROM people p WHERE (email LIKE '%@%' OR name LIKE '% via %') AND NOT EXISTS (SELECT 1 FROM direct_messages WHERE person_id = p.id AND from_me = 1)`)
+    .all() as { id: number; name: string; email: string | null }[]
+  return new Set(rows.filter(({ name, email }) => / via \S/i.test(name) || (email && (isMachine(email) || SHARED.test(email.split('@')[0])))).map((r) => r.id))
+}
+/** Removes what models took for facts about them before this was checked. */
+function forgetServices(db: Db) {
+  db.prepare(`DELETE FROM facts WHERE origin <> 'rule' AND message_id IS NOT NULL AND kind IN (SELECT value FROM json_each(?)) AND person_id IN (SELECT value FROM json_each(?))`)
+    .run(JSON.stringify(PERSONAL), JSON.stringify([...services(db)]))
 }
 
 type Pending = { id: number; personId: number; groupId: number | null; source: string; fromMe: number; sentAt: string; text: string }
@@ -308,6 +328,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
   const markDone = db.prepare('UPDATE messages SET extracted_at = CURRENT_TIMESTAMP WHERE id = ?')
 
   const { model } = extractor
+  const machines = services(db)
   const all = pendingChunks(db, source, false, model)
   const useful = all.filter(worthReading)
   transaction(db, () => {
@@ -373,6 +394,7 @@ export async function runLlm(db: Db, extractor: Extractor, options: ExtractOptio
             const { personId, id, fromMe, groupId } = chunk[f.line]
             // In a group, my messages are not in anybody's chat.
             if (groupId !== null && fromMe) continue
+            if (machines.has(personId) && PERSONAL.includes(f.kind)) continue
             const { changes } = insertFact.run(personId, id, f.kind, f.value, extractor.model)
             found += Number(changes)
             if (changes) enqueueFor(db, personId, f.kind, Date.now(), groupId !== null)
