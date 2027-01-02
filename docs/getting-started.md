@@ -19,7 +19,7 @@ pnpm demo      # http://localhost:5174
 Stop the demo with Ctrl+C, then:
 
 ```sh
-pnpm dev                        # http://localhost:5173
+pnpm dev                        # http://localhost:5555
 ```
 
 Open **Settings, Your AI** in the dashboard, choose where your AI runs, follow the steps there, and press **Check that it works**. Then, in another terminal:

@@ -58,6 +58,21 @@ Telegram Desktop as JSON instead (see the [guide](guide.md)). The ids are the on
 - `--country DE` is for phone numbers written without a country code. Without it they are not used, because the same
   number can exist in two countries.
 
+## Every day
+
+```sh
+pnpm daily                            # now: export, import and delete the files, for every source imported before
+pnpm daily --install --at 09:00       # every day, with launchd. Add the options you want, such as --wide or --ai
+pnpm daily --status
+pnpm daily --uninstall
+```
+
+It needs a running Superbrain, in Docker or not, and writes totals to `data/daily.log`. Nothing goes to a model without `--ai`, which then runs `pnpm ingest` and
+`pnpm embed` and costs money. The agents never run by themselves. Use `--wide` if you exported mail with it. `--country` can't be given: if you need it, keep exporting contacts by hand.
+Notion comes from its app on this Mac, without the API.
+
+launchd doesn't have the permission of your terminal, so Full Disk Access is needed for the `node` that `--install` names. That holds for every script run with this Node.
+
 ## Who becomes a person
 
 Everyone you have a direct chat with, everyone in your contacts, and people from your contacts who write in a group with you.

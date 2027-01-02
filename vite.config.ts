@@ -12,6 +12,7 @@ export default defineConfig({
   test: { include: ['{server,src}/**/*.test.{ts,tsx}'] },
   server: {
     host: process.env.BRAIN_HOST ?? '127.0.0.1',
+    port: 5555,
     proxy: Object.fromEntries(['/graphql', '/chat'].map((path) => [path, process.env.API_URL ?? `http://127.0.0.1:${process.env.PORT ?? 4000}`])),
   },
 })

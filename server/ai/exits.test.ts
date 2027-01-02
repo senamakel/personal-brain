@@ -11,14 +11,15 @@ test('nothing in the server makes requests except through modelFetch', () => {
   const root = fileURLToPath(new URL('..', import.meta.url))
   // None of these send any text of yours: the price list, whether your own Langfuse is there and what it counted, and Notion
   // and Slack, which are asked for your pages and messages by their ids. GitHub is asked which release is the newest,
-  // and an AI service which models it has. A test of a model sends its made-up sentence through modelFetch.
-  const allowed = ['ai/model-fetch.ts', 'ai/models.ts', 'documents/cli.ts', 'notion/api.ts', 'slack/api.ts', 'tracing.ts', 'updates.ts', 'usage.ts']
+  // and an AI service which models it has. The daily import asks Superbrain itself, on this computer, which apps are in it. A test of a model sends its made-up sentence through modelFetch.
+  const allowed = ['ai/model-fetch.ts', 'ai/models.ts', 'daily/cli.ts', 'documents/cli.ts', 'notion/api.ts', 'slack/api.ts', 'tracing.ts', 'updates.ts', 'usage.ts']
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
   expect(files.length).toBeGreaterThan(40)
   const read = (f: string) => readFileSync(root + f, 'utf8')
   const requests = /(?<![.\w])fetch\s*\(|globalThis\.fetch|(?:https?|http2|net|tls)\.(?:request|get|connect)\(|from '(?:undici|axios|openai|node:https|node:http2|node:net|node:tls)'/
   expect(files.filter((f) => requests.test(read(f))).sort()).toEqual(allowed)
   expect(read('notion/api.ts').match(/https?:\/\/[^'"`\s/]+/g)).toEqual(['https://api.notion.com'])
+  expect(read('daily/cli.ts').match(/https?:\/\/[^'"`\s/]+/g)).toEqual(['http://127.0.0.1:${process.env.API_PORT'])
   expect(read('slack/api.ts').match(/https?:\/\/[^'"`\s/]+/g)).toEqual(['https://slack.com'])
   expect(new Set(read('updates.ts').match(/https?:\/\/[^'"`\s/]+/g))).toEqual(new Set(['https://api.github.com', 'https://github.com']))
   expect(read('updates.ts')).not.toMatch(/body:|method:/)

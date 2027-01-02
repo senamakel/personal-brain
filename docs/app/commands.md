@@ -8,7 +8,7 @@ If you run it with Docker, put `docker compose run --rm` in front and leave out 
 
 | Command | What it does |
 | --- | --- |
-| `pnpm dev` | Starts Superbrain on http://localhost:5173. Ctrl+C stops it |
+| `pnpm dev` | Starts Superbrain on http://localhost:5555. Ctrl+C stops it |
 | `pnpm stack` | Starts all of it in Docker, with the counter for costs. `docker compose stop` stops it |
 | `pnpm demo` | Starts the demo with made-up people on http://localhost:5174 |
 | `pnpm mcp` | Starts the helper program for [assistants](assistants.md). With `pnpm stack` it runs already |
@@ -23,6 +23,8 @@ If you run it with Docker, put `docker compose run --rm` in front and leave out 
 | `pnpm ingest:google <folder>` | The same from a Google Takeout |
 | `pnpm ingest:notion` | The same from Notion |
 | `pnpm ingest:slack` | The same from Slack |
+| `pnpm daily` | Brings in what is new from every app on this Mac, and Slack, that you imported before |
+| `pnpm daily --install` | Does that every day at 09:00. `--at 18:30` is another time, `--ai` also lets your AI read it, which costs money, and `--uninstall` stops it |
 
 Add `--dry-run` to only count. For two accounts of one app, add `--account-name Work`.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The dashboard is now on http://localhost:5555 instead of 5173, which many other programs use. In Docker, `WEB_PORT` in `.env` still changes it
+- `pnpm daily --install` brings in what is new from the apps on your Mac and Slack every day, by itself. Your AI reads it only if you add `--ai`
 - Usage, under Your data, takes the place of Cost and shows everything your AI did: each helper, each model on the internet or on this computer, how much, how long and what it cost, what was used the most, what went wrong, and every single request. It works without Langfuse and Docker, and keeps only numbers. Counting begins with this version. Earlier requests are copied from Langfuse once, if you had it running, and the rest is one total
 - Docs of the whole app in plain words, in the app under Docs and in [docs/app](docs/app/README.md). You can search them, and the question mark at the top opens the chapter about the page you are on
 - Everything is easier to understand. Each page says in one sentence how things are and what comes next, and what only experts need is folded away

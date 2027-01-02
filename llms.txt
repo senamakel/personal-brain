@@ -27,11 +27,11 @@ git clone https://github.com/tinyhumansai/superbrain.git && cd superbrain
 pnpm install
 cp -n .env.example .env
 pnpm stack    # takes minutes the first time. Run it again after every change to .env
-# Stop here: the user opens http://localhost:5173/#/settings, chooses where the AI runs, follows the steps there, and presses "Check that it works"
+# Stop here: the user opens http://localhost:5555/#/settings, chooses where the AI runs, follows the steps there, and presses "Check that it works"
 curl -s http://127.0.0.1:4000/graphql -H 'content-type: application/json' -d '{"query":"{ settings { ready service } }"}'    # ready: true
 ```
 
-The dashboard is on http://localhost:5173. Without a key, importing and the dashboard still work. On the Settings page the user can also choose a
+The dashboard is on http://localhost:5555. Without a key, importing and the dashboard still work. On the Settings page the user can also choose a
 local model. `.env.example` has the ports. No Docker? Keep `pnpm dev` running instead, and below use `pnpm ingest`, `pnpm embed` and `pnpm worker`
 for `docker compose run --rm ingest`, `embed` and `worker`, and `node -e` for `docker compose run --rm --entrypoint node ingest -e`.
 
@@ -132,6 +132,9 @@ Back up, with a new file name each time. Then get new exports and repeat steps 2
 ```sh
 docker compose run --rm --entrypoint node ingest -e "import('./server/db.ts').then((d) => d.openDb().exec(\"VACUUM INTO 'data/backup-1.db'\"))"
 ```
+
+On a Mac, `pnpm daily --install` does this every day for device exports and Slack, with `--no-llm`. Offer it. Add `--wide` if mail was exported with it, and `--ai` only if the user
+agrees: **PAID**, it reads and embeds what is new each day. The user has to allow Full Disk Access for the `node` it names. `pnpm daily --status` tells how the last run ended.
 
 ## 6. Connect an assistant, if they want
 

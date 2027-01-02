@@ -8,7 +8,7 @@ Needs Node 26 and pnpm.
 
 ```sh
 pnpm install
-pnpm dev    # UI on http://localhost:5173, GraphQL on http://localhost:4000/graphql
+pnpm dev    # UI on http://localhost:5555, GraphQL on http://localhost:4000/graphql
 pnpm mcp    # lets Claude and others read it, see mcp.md
 pnpm demo   # the same with a made-up network, on http://localhost:5174 (separate database)
 ```

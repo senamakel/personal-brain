@@ -18,7 +18,7 @@ Press ⌘J, or Ctrl J, and ask. "Who did I promise something?" is a good first q
 
 ## Each week
 
-- Bring in what is new. New messages don't come in by themselves: import the app again, as you did the first time. Only what is new is added, read and paid for.
+- Bring in what is new. Import the app again, as you did the first time, or let it happen [every day by itself](your-apps.md#every-day-by-itself). Only what is new is added, read and paid for.
 - Open **Progress** and do what it says.
 - Look at your goals in **My world**. Tick off what is done, and add what is new.
 

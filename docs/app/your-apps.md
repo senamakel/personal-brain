@@ -36,7 +36,19 @@ Bring in people and chats first, and the calendar and calls last. Meetings are m
 
 ## Bring in what is new
 
-Nothing comes in by itself. Import the app again whenever you like: only what is new is added, and nothing is there twice. What you delete in an app stays in Superbrain.
+Import the app again whenever you like: only what is new is added, and nothing is there twice. What you delete in an app stays in Superbrain.
+
+### Every day, by itself
+
+On a Mac, Superbrain can do this every day for the apps it reads directly, and for Slack. Tell your coding agent:
+
+```
+Set up the daily import of Superbrain with pnpm daily --install. Ask me whether my AI should also read what is new, because that costs money.
+```
+
+It only takes apps you imported before. Superbrain has to be running at that time. If the Mac sleeps, it happens when it wakes up, and if something goes wrong, you get a notification. Allow **Full Disk Access** for the program that the command names, as described above. Every program that runs with it can then read those apps too.
+
+What comes from Google, LinkedIn and Telegram still needs a new file from you.
 
 ## Several accounts
 

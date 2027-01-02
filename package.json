@@ -17,6 +17,7 @@
     "ingest:slack": "node --env-file-if-exists=.env server/slack/cli.ts",
     "ingest:notion": "node --env-file-if-exists=.env server/notion/cli.ts",
     "ingest:google": "node server/google/cli.ts",
+    "daily": "node --env-file-if-exists=.env server/daily/cli.ts",
     "scrub": "node server/ingest/scrub.ts",
     "embed": "node --env-file-if-exists=.env --env-file-if-exists=.env.langfuse.local server/documents/cli.ts",
     "person": "node --env-file-if-exists=.env server/documents/person-cli.ts",

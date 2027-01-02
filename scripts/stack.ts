@@ -78,7 +78,7 @@ function main() {
   const status = run('up', '--build', '--detach', '--wait', ...process.argv.slice(2))
   if (status !== 0) process.exit(status)
   console.log(`
-Dashboard  http://localhost:${process.env.WEB_PORT ?? 5173}
+Dashboard  http://localhost:${process.env.WEB_PORT ?? 5555}
 GraphQL    http://localhost:${process.env.API_PORT ?? 4000}/graphql
 MCP        http://localhost:4100/mcp (for Claude and others: turn it on and make a key on the MCP page)
 Langfuse   http://localhost:${process.env.LANGFUSE_PORT ?? 3300} (me@brain.local, password in .env.langfuse.local)

@@ -4,7 +4,7 @@ Look for what you see. If nothing helps, tell your coding agent what the app say
 
 ## The page doesn't open
 
-Superbrain isn't running. Tell your coding agent "Start Superbrain", or type `pnpm dev` in its folder, or `pnpm stack` if you use Docker. Then open http://localhost:5173.
+Superbrain isn't running. Tell your coding agent "Start Superbrain", or type `pnpm dev` in its folder, or `pnpm stack` if you use Docker. Then open http://localhost:5555.
 
 ## It says that something didn't load
 
